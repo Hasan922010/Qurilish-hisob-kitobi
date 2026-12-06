@@ -166,7 +166,13 @@ export function MaterialCategoryPage() {
               onClick={() =>
                 downloadReport(
                   "excel",
-                  { report: "material", category: code, project: selectedProjectId },
+                  {
+                    report: "material",
+                    category: code,
+                    project: selectedProjectId,
+                    date_from: dateFrom,
+                    date_to: dateTo,
+                  },
                   `material_${code}.xlsx`
                 )
               }
@@ -180,7 +186,13 @@ export function MaterialCategoryPage() {
               onClick={() =>
                 downloadReport(
                   "pdf",
-                  { report: "material", category: code, project: selectedProjectId },
+                  {
+                    report: "material",
+                    category: code,
+                    project: selectedProjectId,
+                    date_from: dateFrom,
+                    date_to: dateTo,
+                  },
                   `material_${code}.pdf`
                 )
               }

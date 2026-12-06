@@ -7,7 +7,7 @@ from django.db.models.functions import Coalesce, ExtractMonth
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.base import Currency, PaymentMethod, quantize_money
+from apps.base import Currency, PaymentMethod, quantize_money, validate_cancel
 from apps.finance.models import (
     ProjectExpense,
     ProjectRevenue,
@@ -63,17 +63,6 @@ def _sum(qs, field: str) -> Decimal:
     return qs.aggregate(total=Coalesce(Sum(field), ZERO))["total"]
 
 
-def _check_cancel(obj, user, reason: str) -> str:
-    clean = (reason or "").strip()
-    if not clean:
-        raise ValidationError({"cancel_reason": "Bekor qilish sababi majburiy."})
-    if obj.is_cancelled:
-        raise ValidationError({"detail": "Bu yozuv allaqachon bekor qilingan."})
-    if user.role == UserRole.OPERATOR and obj.created_by_id != user.id:
-        raise PermissionDenied("Operator faqat o'zi kiritgan yozuvni bekor qila oladi.")
-    return clean
-
-
 @transaction.atomic
 def create_supplier_payment(validated_data: dict, user) -> SupplierPayment:
     income = validated_data.get("material_income")
@@ -108,8 +97,10 @@ def create_supplier_payment(validated_data: dict, user) -> SupplierPayment:
 def create_worker_payroll(validated_data: dict, user) -> WorkerPayroll:
     currency = validated_data.get("currency", Currency.UZS)
     rate = Decimal("1.00") if currency == Currency.UZS else validated_data.get("exchange_rate", Decimal("1.00"))
-    accrued = quantize_money(validated_data.get("accrued_amount_uzs", ZERO))
-    paid = quantize_money(validated_data.get("paid_amount_uzs", ZERO))
+    raw_accrued = Decimal(validated_data.get("accrued_amount_uzs", ZERO))
+    raw_paid = Decimal(validated_data.get("paid_amount_uzs", ZERO))
+    accrued = quantize_money(raw_accrued * rate)
+    paid = quantize_money(raw_paid * rate)
     if accrued == ZERO and paid == ZERO:
         raise ValidationError({"detail": "Hisoblangan haq yoki berilgan pul 0 dan katta bo'lishi kerak."})
 
@@ -176,7 +167,8 @@ def create_project_revenue(validated_data: dict, user) -> ProjectRevenue:
 
 @transaction.atomic
 def cancel_finance_record(obj, user, reason: str, model_label: str):
-    clean = _check_cancel(obj, user, reason)
+    obj = obj.__class__.objects.select_for_update().select_related("project").get(pk=obj.pk)
+    clean = validate_cancel(obj, user, reason)
     obj.is_cancelled = True
     obj.cancelled_at = timezone.now()
     obj.cancelled_by = user
@@ -419,32 +411,45 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
     today = timezone.localdate()
     daily = get_daily_expenses(user, today, project_id=project_id)
 
-    # Project comparison table
+    # Project comparison table (5 grouped queries instead of 7 per project)
     projects_qs = ConstructionProject.objects.filter(is_cancelled=False)
     if project_ids is not None:
         projects_qs = projects_qs.filter(id__in=project_ids)
+    projects_list = list(projects_qs)
+    pids = [p.id for p in projects_list]
+
+    def _grouped(model, field: str) -> dict[int, Decimal]:
+        qs = model.objects.filter(project_id__in=pids, is_cancelled=False)
+        if operator_user is not None:
+            qs = qs.filter(created_by=operator_user)
+        return {
+            r["project_id"]: r["s"]
+            for r in qs.values("project_id").annotate(s=Coalesce(Sum(field), ZERO))
+        }
+
+    incomes_by_p = _grouped(MaterialIncome, "total_price_uzs")
+    payments_by_p = _grouped(SupplierPayment, "amount_uzs")
+    expenses_by_p = _grouped(ProjectExpense, "amount_uzs")
+    revenues_by_p = _grouped(ProjectRevenue, "amount_uzs")
+    wp_qs = WorkerPayroll.objects.filter(project_id__in=pids, is_cancelled=False)
+    if operator_user is not None:
+        wp_qs = wp_qs.filter(created_by=operator_user)
+    payroll_by_p = {
+        r["project_id"]: (r["acc"], r["paid"])
+        for r in wp_qs.values("project_id").annotate(
+            acc=Coalesce(Sum("accrued_amount_uzs"), ZERO),
+            paid=Coalesce(Sum("paid_amount_uzs"), ZERO),
+        )
+    }
 
     comparison = []
-    for proj in projects_qs:
-        p_incomes = MaterialIncome.objects.filter(project=proj, is_cancelled=False)
-        p_payments = SupplierPayment.objects.filter(project=proj, is_cancelled=False)
-        p_payroll = WorkerPayroll.objects.filter(project=proj, is_cancelled=False)
-        p_expenses = ProjectExpense.objects.filter(project=proj, is_cancelled=False)
-        p_revenues = ProjectRevenue.objects.filter(project=proj, is_cancelled=False)
-        if operator_user is not None:
-            p_incomes = p_incomes.filter(created_by=operator_user)
-            p_payments = p_payments.filter(created_by=operator_user)
-            p_payroll = p_payroll.filter(created_by=operator_user)
-            p_expenses = p_expenses.filter(created_by=operator_user)
-            p_revenues = p_revenues.filter(created_by=operator_user)
-
-        mat_cost = _sum(p_incomes, "total_price_uzs")
-        mat_paid = _sum(p_payments, "amount_uzs")
-        pay_accrued = _sum(p_payroll, "accrued_amount_uzs")
-        pay_paid = _sum(p_payroll, "paid_amount_uzs")
-        ext_exp = _sum(p_expenses, "amount_uzs")
+    for proj in projects_list:
+        mat_cost = incomes_by_p.get(proj.id, ZERO)
+        mat_paid = payments_by_p.get(proj.id, ZERO)
+        pay_accrued, pay_paid = payroll_by_p.get(proj.id, (ZERO, ZERO))
+        ext_exp = expenses_by_p.get(proj.id, ZERO)
         tot_exp = mat_paid + pay_paid + ext_exp
-        tot_rev = _sum(p_revenues, "amount_uzs")
+        tot_rev = revenues_by_p.get(proj.id, ZERO)
         tot_debt = (mat_cost - mat_paid) + (pay_accrued - pay_paid)
 
         comparison.append(
@@ -580,6 +585,7 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
                 "payment_method": p.payment_method,
                 "amount_uzs": f"{p.amount_uzs:.2f}",
                 "date": p.date.isoformat(),
+                "created_at": p.created_at.isoformat(),
                 "created_by_name": (p.created_by.full_name or p.created_by.username) if p.created_by else "",
             }
         )
@@ -602,6 +608,7 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
                 "payment_method": w.payment_method,
                 "amount_uzs": f"{w.paid_amount_uzs:.2f}",
                 "date": w.date.isoformat(),
+                "created_at": w.created_at.isoformat(),
                 "created_by_name": (w.created_by.full_name or w.created_by.username) if w.created_by else "",
             }
         )
@@ -624,11 +631,12 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
                 "payment_method": e.payment_method,
                 "amount_uzs": f"{e.amount_uzs:.2f}",
                 "date": e.date.isoformat(),
+                "created_at": e.created_at.isoformat(),
                 "created_by_name": (e.created_by.full_name or e.created_by.username) if e.created_by else "",
             }
         )
 
-    items.sort(key=lambda x: x["id"], reverse=True)
+    items.sort(key=lambda x: (x["created_at"], x["raw_id"]), reverse=True)
     return {
         "date": target_date.isoformat(),
         "items": items,

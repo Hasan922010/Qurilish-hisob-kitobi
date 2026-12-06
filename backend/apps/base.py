@@ -1,10 +1,23 @@
 from decimal import Decimal, ROUND_HALF_UP
 from django.conf import settings
+from django.core.exceptions import PermissionDenied
 from django.db import models
+from rest_framework.exceptions import ValidationError
 
 
 def quantize_money(value: Decimal) -> Decimal:
     return Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def validate_cancel(obj, user, reason: str) -> str:
+    clean = (reason or "").strip()
+    if not clean:
+        raise ValidationError({"cancel_reason": "Bekor qilish sababi majburiy."})
+    if obj.is_cancelled:
+        raise ValidationError({"detail": "Bu yozuv allaqachon bekor qilingan."})
+    if user.role == "OPERATOR" and obj.created_by_id != user.id:
+        raise PermissionDenied("Operator faqat o'zi kiritgan yozuvni bekor qila oladi.")
+    return clean
 
 
 class Currency(models.TextChoices):

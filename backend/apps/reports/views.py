@@ -3,6 +3,8 @@ from decimal import Decimal
 import io
 from xml.sax.saxutils import escape as xml_escape
 
+from django.db.models import Q, Sum
+from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.utils import timezone
 from openpyxl import Workbook
@@ -12,14 +14,16 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.finance.services import (
+    _resolve_scope,
     get_daily_expenses,
     get_dashboard_summary,
     get_monthly_summary,
 )
-from apps.users.permissions import CanExportReports, scope_queryset
 from apps.warehouse.models import MaterialIncome
 
 THIN_GRAY = Side(border_style="thin", color="D1D5DB")
@@ -46,31 +50,60 @@ def _fmt_num(val) -> str:
         return str(val)
 
 
-def _build_report_rows(request):
+def _parse_iso_date(raw: str | None, field_name: str) -> date | None:
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        raise ValidationError({field_name: "Sana formati YYYY-MM-DD bo'lishi kerak."})
+
+
+def _build_report_rows(request, *, for_pdf: bool = False):
     report_type = request.query_params.get("report", "dashboard")
     project_raw = request.query_params.get("project")
     pid = int(project_raw) if project_raw and project_raw.isdigit() else None
+    project_ids, operator_user = _resolve_scope(request.user, pid)
+
     category_code = request.query_params.get("category", "")
-    raw_date = request.query_params.get("date")
+    target_date = _parse_iso_date(request.query_params.get("date"), "date") or timezone.localdate()
+    date_from = _parse_iso_date(request.query_params.get("date_from"), "date_from")
+    date_to = _parse_iso_date(request.query_params.get("date_to"), "date_to")
     raw_year = request.query_params.get("year")
-    target_date = date.fromisoformat(raw_date) if raw_date else timezone.localdate()
     year = int(raw_year) if raw_year and raw_year.isdigit() else timezone.localdate().year
 
     if report_type == "material" and category_code:
-        qs = MaterialIncome.objects.select_related("project", "material__category", "supplier", "created_by").filter(
-            material__category__code=category_code, is_cancelled=False
+        qs = (
+            MaterialIncome.objects.select_related("project", "material__category", "supplier", "created_by")
+            .filter(material__category__code=category_code, is_cancelled=False)
+            .annotate(
+                linked_paid_uzs=Coalesce(
+                    Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
+                    Decimal("0.00"),
+                )
+            )
+            .order_by("-date", "-id")
         )
-        qs = scope_queryset(qs, request.user, project_field="project", operator_own_only=True)
-        if pid:
-            qs = qs.filter(project_id=pid)
+        if project_ids is not None:
+            qs = qs.filter(project_id__in=project_ids)
+        if operator_user is not None:
+            qs = qs.filter(created_by=operator_user)
+        if date_from:
+            qs = qs.filter(date__gte=date_from)
+        if date_to:
+            qs = qs.filter(date__lte=date_to)
+        if for_pdf and qs.count() > 500:
+            raise ValidationError(
+                {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini (date_from/date_to) tanlang yoki Excel yuklab oling."}
+            )
         title = f"Material hisoboti: {category_code}"
         headers = ["#", "Sana", "Loyiha", "Yetkazib beruvchi", "Material", "Miqdor", "Narx", "Jami (UZS)", "To'langan (UZS)", "Qarz (UZS)", "Holati"]
         rows = []
         t_qty = Decimal("0.00")
         t_sum = Decimal("0.00")
         t_paid = Decimal("0.00")
-        for idx, inc in enumerate(qs[:1000], start=1):
-            paid = inc.paid_amount_uzs
+        for idx, inc in enumerate(qs.iterator(chunk_size=500), start=1):
+            paid = inc.linked_paid_uzs
             debt = inc.total_price_uzs - paid
             t_qty += inc.quantity
             t_sum += inc.total_price_uzs
@@ -197,10 +230,10 @@ def _build_report_rows(request):
 
 
 class ExcelExportView(APIView):
-    permission_classes = [CanExportReports]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        title, filename, headers, rows, total_row, money_cols = _build_report_rows(request)
+        title, filename, headers, rows, total_row, money_cols = _build_report_rows(request, for_pdf=False)
         wb = Workbook()
         ws = wb.active
         ws.title = "Hisobot"
@@ -249,10 +282,10 @@ class ExcelExportView(APIView):
 
 
 class PdfExportView(APIView):
-    permission_classes = [CanExportReports]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        title, filename, headers, rows, total_row, money_cols = _build_report_rows(request)
+        title, filename, headers, rows, total_row, money_cols = _build_report_rows(request, for_pdf=True)
         pdf_name = filename.replace(".xlsx", ".pdf")
         buf = io.BytesIO()
         doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=20, rightMargin=20, topMargin=24, bottomMargin=24)

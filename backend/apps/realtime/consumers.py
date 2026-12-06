@@ -18,7 +18,9 @@ class DashboardConsumer(AsyncJsonWebsocketConsumer):
         self.groups_joined: list[str] = []
         project_id = self.scope["url_route"]["kwargs"].get("project_id")
 
-        if user.role == UserRole.PROJECT_MANAGER:
+        if user.role == UserRole.OPERATOR:
+            self.groups_joined.append(f"operator_{user.id}")
+        elif user.role == UserRole.PROJECT_MANAGER:
             assigned_ids = await _get_assigned_project_ids(user)
             if project_id is not None:
                 if int(project_id) not in assigned_ids:

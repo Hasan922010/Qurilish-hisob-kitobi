@@ -196,6 +196,17 @@ export function OperatorDeskPage() {
     setError("");
   }, [tab]);
 
+  // Sync sidebar project filter into forms that do not have an active draft
+  useEffect(() => {
+    const pid = selectedProjectId ? String(selectedProjectId) : "";
+    if (!localStorage.getItem(DRAFT_PREFIX + "income")) setIncForm((p) => ({ ...p, project: pid }));
+    if (!localStorage.getItem(DRAFT_PREFIX + "expense")) setExpForm((p) => ({ ...p, project: pid }));
+    if (!localStorage.getItem(DRAFT_PREFIX + "transfer")) setTrForm((p) => ({ ...p, from_project: pid }));
+    if (!localStorage.getItem(DRAFT_PREFIX + "payment")) setPayForm((p) => ({ ...p, project: pid }));
+    if (!localStorage.getItem(DRAFT_PREFIX + "payroll")) setPrForm((p) => ({ ...p, project: pid }));
+    if (!localStorage.getItem(DRAFT_PREFIX + "revenue")) setRevForm((p) => ({ ...p, project: pid }));
+  }, [selectedProjectId]);
+
   const updateIncome = (patch: Partial<typeof incForm>) => {
     setIncForm((prev) => {
       const next = { ...prev, ...patch };

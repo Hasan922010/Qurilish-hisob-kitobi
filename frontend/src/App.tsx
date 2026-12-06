@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Layout } from "./components/Layout";
@@ -5,13 +6,18 @@ import { useAuthStore } from "./store/useAuthStore";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { MaterialCategoryPage } from "./pages/MaterialCategoryPage";
-import { MonthlyChartsPage } from "./pages/MonthlyChartsPage";
 import { DailyExpensesPage } from "./pages/DailyExpensesPage";
 import { PayrollPage } from "./pages/PayrollPage";
 import { OperatorDeskPage } from "./pages/OperatorDeskPage";
 import { ReportsPage } from "./pages/ReportsPage";
-import { AdminPanelPage } from "./pages/AdminPanelPage";
 import type { UserRole } from "./types";
+
+const MonthlyChartsPage = lazy(() =>
+  import("./pages/MonthlyChartsPage").then((m) => ({ default: m.MonthlyChartsPage }))
+);
+const AdminPanelPage = lazy(() =>
+  import("./pages/AdminPanelPage").then((m) => ({ default: m.AdminPanelPage }))
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -58,7 +64,14 @@ export function App() {
           >
             <Route index element={<DashboardPage />} />
             <Route path="materials/:code" element={<MaterialCategoryPage />} />
-            <Route path="monthly-charts" element={<MonthlyChartsPage />} />
+            <Route
+              path="monthly-charts"
+              element={
+                <Suspense fallback={<div className="p-4 text-gray-500">Yuklanmoqda...</div>}>
+                  <MonthlyChartsPage />
+                </Suspense>
+              }
+            />
             <Route path="daily-expenses" element={<DailyExpensesPage />} />
             <Route path="payroll" element={<PayrollPage />} />
             <Route path="reports" element={<ReportsPage />} />
@@ -74,7 +87,9 @@ export function App() {
               path="admin-panel"
               element={
                 <ProtectedRoute roles={["SUPERADMIN"]}>
-                  <AdminPanelPage />
+                  <Suspense fallback={<div className="p-4 text-gray-500">Yuklanmoqda...</div>}>
+                    <AdminPanelPage />
+                  </Suspense>
                 </ProtectedRoute>
               }
             />

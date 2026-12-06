@@ -2,7 +2,8 @@ import logging
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.db import transaction
-from apps.realtime.models import AuditAction, AuditLog
+from apps.realtime.models import AuditLog
+from apps.users.models import UserRole
 
 logger = logging.getLogger(__name__)
 
@@ -48,37 +49,27 @@ def record_audit_and_broadcast(
         project_ids.add(project.id)
     if extra_project_ids:
         project_ids.update(extra_project_ids)
+    operator_group = f"operator_{user.id}" if (user and user.role == UserRole.OPERATOR) else None
 
     def _push():
         channel_layer = get_channel_layer()
         if channel_layer is None:
             return
         try:
-            from apps.finance.services import get_dashboard_cards
+            groups = ["dashboard_all"] + [f"project_{pid}" for pid in project_ids]
+            if operator_group:
+                groups.append(operator_group)
 
-            all_cards = get_dashboard_cards(project_ids=None)
-            payload_all = {
+            payload = {
                 "event_type": event_type,
                 "project_id": project.id if project else None,
-                "updated_cards": all_cards,
                 "feed_item": feed_item,
             }
-            async_to_sync(channel_layer.group_send)(
-                "dashboard_all",
-                {"type": "dashboard.event", "payload": payload_all},
-            )
-            for pid in project_ids:
-                proj_cards = get_dashboard_cards(project_ids=[pid])
-                payload_proj = {
-                    "event_type": event_type,
-                    "project_id": pid,
-                    "updated_cards": proj_cards,
-                    "feed_item": feed_item,
-                }
+            for grp in groups:
                 async_to_sync(channel_layer.group_send)(
-                    f"project_{pid}",
-                    {"type": "dashboard.event", "payload": payload_proj},
+                    grp, {"type": "dashboard.event", "payload": payload}
                 )
+
             if low_stock_alert:
                 alert_payload = {
                     "event_type": "LOW_STOCK_ALERT",
@@ -86,14 +77,14 @@ def record_audit_and_broadcast(
                     "alert": low_stock_alert,
                     "feed_item": feed_item,
                 }
-                async_to_sync(channel_layer.group_send)(
-                    "dashboard_all",
-                    {"type": "dashboard.event", "payload": alert_payload},
-                )
+                alert_groups = ["dashboard_all"]
                 if low_stock_alert.get("project_id"):
+                    alert_groups.append(f"project_{low_stock_alert['project_id']}")
+                if operator_group:
+                    alert_groups.append(operator_group)
+                for grp in alert_groups:
                     async_to_sync(channel_layer.group_send)(
-                        f"project_{low_stock_alert['project_id']}",
-                        {"type": "dashboard.event", "payload": alert_payload},
+                        grp, {"type": "dashboard.event", "payload": alert_payload}
                     )
         except Exception as exc:
             logger.warning("WebSocket broadcast skipped: %s", exc)

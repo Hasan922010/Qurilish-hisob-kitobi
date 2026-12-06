@@ -1,10 +1,15 @@
+import asyncio
 from datetime import date
 from decimal import Decimal
+import io
 
+from channels.testing import WebsocketCommunicator
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
+from openpyxl import load_workbook
 from rest_framework import status
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.base import Currency, PaymentMethod
 from apps.finance.models import SupplierPayment
@@ -17,6 +22,7 @@ from apps.warehouse.models import (
     ProjectStock,
     Supplier,
 )
+from config.asgi import application as asgi_app
 
 
 class QurilishERPTests(TestCase):
@@ -245,3 +251,181 @@ class QurilishERPTests(TestCase):
         self.assertGreater(first_count, 20)
         call_command("seed_data")
         self.assertEqual(MaterialIncome.objects.count(), first_count)
+
+    def test_operator_isolation_and_double_cancel_blocked(self):
+        operator_b = User.objects.create_user("op2", password="password123", role=UserRole.OPERATOR, full_name="Oper 2")
+        self._auth(self.operator)
+        inc = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "10.00",
+                "unit_price": "500000.00",
+                "date": "2026-12-06",
+            },
+            format="json",
+        )
+        self.assertEqual(inc.status_code, status.HTTP_201_CREATED)
+        inc_id = inc.data["id"]
+
+        # Operator B cannot see or cancel Operator A's entry
+        self._auth(operator_b)
+        list_b = self.client.get("/api/warehouse/incomes/")
+        self.assertEqual(list_b.data["count"], 0)
+        cancel_b = self.client.post(f"/api/warehouse/incomes/{inc_id}/cancel/", {"cancel_reason": "Boshqa op"}, format="json")
+        self.assertEqual(cancel_b.status_code, status.HTTP_404_NOT_FOUND)
+
+        # Operator A cancels once -> 200; second cancel -> 400 (stock stays 0, never negative)
+        self._auth(self.operator)
+        self.assertEqual(
+            self.client.post(f"/api/warehouse/incomes/{inc_id}/cancel/", {"cancel_reason": "Xato"}, format="json").status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            self.client.post(f"/api/warehouse/incomes/{inc_id}/cancel/", {"cancel_reason": "Takror"}, format="json").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(ProjectStock.objects.get(project=self.proj_a, material=self.mat_beton).quantity_remaining, Decimal("0.00"))
+
+    def test_finance_cash_bank_math_usd_payroll_and_report_fixes(self):
+        self._auth(self.operator)
+        # 1. Revenue: 100M CASH + 200M BANK_TRANSFER
+        self.client.post(
+            "/api/finance/revenues/",
+            {
+                "project": self.proj_a.id,
+                "source_type": "APARTMENT_SALE",
+                "payer_name": "Xaridor 1",
+                "amount": "100000000.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-06",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/finance/revenues/",
+            {
+                "project": self.proj_a.id,
+                "source_type": "INVESTOR",
+                "payer_name": "Investor 1",
+                "amount": "200000000.00",
+                "payment_method": PaymentMethod.BANK_TRANSFER,
+                "date": "2026-12-06",
+            },
+            format="json",
+        )
+        # 2. USD WorkerPayroll: 1000 USD accrued, 400 USD paid @ 12500 -> 12.5M accrued, 5M paid CASH
+        wp = self.client.post(
+            "/api/finance/payroll/",
+            {
+                "project": self.proj_a.id,
+                "worker_or_brigade_name": "USD Brigada",
+                "accrued_amount_uzs": "1000.00",
+                "paid_amount_uzs": "400.00",
+                "currency": Currency.USD,
+                "exchange_rate": "12500.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-06",
+            },
+            format="json",
+        )
+        self.assertEqual(wp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Decimal(wp.data["accrued_amount_uzs"]), Decimal("12500000.00"))
+        self.assertEqual(Decimal(wp.data["paid_amount_uzs"]), Decimal("5000000.00"))
+
+        # 3. Material income (10M) with 2M paid on delivery + 3M follow-up linked SupplierPayment (BANK)
+        inc = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "10.00",
+                "unit_price": "1000000.00",
+                "paid_amount_uzs": "2000000.00",
+                "payment_method": PaymentMethod.BANK_TRANSFER,
+                "date": "2026-12-06",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/finance/supplier-payments/",
+            {
+                "project": self.proj_a.id,
+                "supplier": self.supplier.id,
+                "material_income": inc.data["id"],
+                "category": self.cat_beton.id,
+                "amount": "3000000.00",
+                "payment_method": PaymentMethod.BANK_TRANSFER,
+                "date": "2026-12-06",
+            },
+            format="json",
+        )
+
+        # Verify NAQD_PUL, SHOT_PUL, OPSHIY_SUMMA cards
+        self._auth(self.director)
+        dash = self.client.get("/api/finance/dashboard/").data
+        cards = {c["code"]: c for c in dash["cards"]}
+        self.assertEqual(cards["NAQD_PUL"]["expense_uzs"], "5000000.00")
+        self.assertEqual(cards["NAQD_PUL"]["balance_uzs"], "95000000.00")
+        self.assertEqual(cards["SHOT_PUL"]["expense_uzs"], "5000000.00")
+        self.assertEqual(cards["SHOT_PUL"]["balance_uzs"], "195000000.00")
+        self.assertEqual(cards["OPSHIY_SUMMA"]["net_balance_uzs"], "290000000.00")
+
+        # Verify Material Excel export reflects BOTH initial 2M and follow-up 3M (= 5M paid, 5M debt)
+        xls = self.client.get("/api/reports/export/excel/?report=material&category=BETON")
+        self.assertEqual(xls.status_code, status.HTTP_200_OK)
+        wb = load_workbook(io.BytesIO(xls.content))
+        ws = wb.active
+        self.assertEqual(ws.cell(row=4, column=9).value, 5000000.0)
+        self.assertEqual(ws.cell(row=4, column=10).value, 5000000.0)
+
+        # Bad ?date= returns 400 (not 500)
+        bad_date = self.client.get("/api/reports/export/excel/?report=daily&date=2026-99-99")
+        self.assertEqual(bad_date.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Prorab requesting unassigned project on material export gets 403 (consistent with dashboard)
+        self._auth(self.prorab)
+        forb_mat = self.client.get(f"/api/reports/export/excel/?report=material&category=BETON&project={self.proj_b.id}")
+        self.assertEqual(forb_mat.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class WebSocketAuthTests(TransactionTestCase):
+    def setUp(self):
+        self.proj_a = ConstructionProject.objects.create(
+            name="Chilonzor 12", code="CH-12", start_date=date(2026, 1, 1)
+        )
+        self.proj_b = ConstructionProject.objects.create(
+            name="Yunusobod 16", code="YN-16", start_date=date(2026, 1, 1)
+        )
+        self.operator = User.objects.create_user("ws_op", password="password123", role=UserRole.OPERATOR)
+        self.prorab = User.objects.create_user("ws_pm", password="password123", role=UserRole.PROJECT_MANAGER)
+        self.prorab.assigned_projects.set([self.proj_a])
+
+    def test_websocket_auth_and_operator_group_isolation(self):
+        async def _run():
+            # 1. Anonymous rejected with 4001
+            anon = WebsocketCommunicator(asgi_app, "/ws/dashboard/")
+            connected, code = await anon.connect()
+            self.assertFalse(connected)
+            self.assertEqual(code, 4001)
+
+            # 2. Operator joins only private operator_<id> group (NOT dashboard_all)
+            op_token = str(AccessToken.for_user(self.operator))
+            op_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?token={op_token}")
+            connected, _ = await op_comm.connect()
+            self.assertTrue(connected)
+            msg = await op_comm.receive_json_from()
+            self.assertEqual(msg["groups"], [f"operator_{self.operator.id}"])
+            await op_comm.disconnect()
+
+            # 3. Prorab rejected from unassigned project with 4003
+            pm_token = str(AccessToken.for_user(self.prorab))
+            pm_bad = WebsocketCommunicator(asgi_app, f"/ws/projects/{self.proj_b.id}/?token={pm_token}")
+            connected, code = await pm_bad.connect()
+            self.assertFalse(connected)
+            self.assertEqual(code, 4003)
+
+        asyncio.run(_run())

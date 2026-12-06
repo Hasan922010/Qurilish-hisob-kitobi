@@ -1,14 +1,12 @@
 from decimal import Decimal
-from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.base import Currency, quantize_money
+from apps.base import Currency, quantize_money, validate_cancel
 from apps.finance.models import SupplierPayment
 from apps.realtime.broadcast import record_audit_and_broadcast
 from apps.realtime.models import AuditAction
-from apps.users.models import UserRole
 from apps.warehouse.models import MaterialExpense, MaterialIncome, MaterialTransfer, ProjectStock
 
 
@@ -19,20 +17,13 @@ def _get_or_create_locked_stock(project_id: int, material_id: int) -> ProjectSto
         .first()
     )
     if stock is None:
-        stock = ProjectStock.objects.create(project_id=project_id, material_id=material_id)
-        stock = ProjectStock.objects.select_for_update().get(pk=stock.pk)
+        try:
+            with transaction.atomic():
+                ProjectStock.objects.create(project_id=project_id, material_id=material_id)
+        except IntegrityError:
+            pass
+        stock = ProjectStock.objects.select_for_update().get(project_id=project_id, material_id=material_id)
     return stock
-
-
-def _check_cancel_permission(obj, user, reason: str) -> str:
-    clean_reason = (reason or "").strip()
-    if not clean_reason:
-        raise ValidationError({"cancel_reason": "Bekor qilish sababi majburiy."})
-    if obj.is_cancelled:
-        raise ValidationError({"detail": "Bu yozuv allaqachon bekor qilingan."})
-    if user.role == UserRole.OPERATOR and obj.created_by_id != user.id:
-        raise PermissionDenied("Operator faqat o'zi kiritgan yozuvni bekor qila oladi.")
-    return clean_reason
 
 
 @transaction.atomic
@@ -98,7 +89,8 @@ def create_material_income(validated_data: dict, user) -> MaterialIncome:
 
 @transaction.atomic
 def cancel_material_income(income: MaterialIncome, user, reason: str) -> MaterialIncome:
-    clean_reason = _check_cancel_permission(income, user, reason)
+    income = MaterialIncome.objects.select_for_update().select_related("project", "material").get(pk=income.pk)
+    clean_reason = validate_cancel(income, user, reason)
     stock = _get_or_create_locked_stock(income.project_id, income.material_id)
 
     if stock.quantity_remaining < income.quantity:
@@ -220,7 +212,8 @@ def create_material_expense(validated_data: dict, user) -> MaterialExpense:
 
 @transaction.atomic
 def cancel_material_expense(expense: MaterialExpense, user, reason: str) -> MaterialExpense:
-    clean_reason = _check_cancel_permission(expense, user, reason)
+    expense = MaterialExpense.objects.select_for_update().select_related("project", "material").get(pk=expense.pk)
+    clean_reason = validate_cancel(expense, user, reason)
     stock = _get_or_create_locked_stock(expense.project_id, expense.material_id)
 
     stock.quantity_remaining = stock.quantity_remaining + expense.quantity
@@ -340,7 +333,12 @@ def create_material_transfer(validated_data: dict, user) -> MaterialTransfer:
 
 @transaction.atomic
 def cancel_material_transfer(transfer: MaterialTransfer, user, reason: str) -> MaterialTransfer:
-    clean_reason = _check_cancel_permission(transfer, user, reason)
+    transfer = (
+        MaterialTransfer.objects.select_for_update()
+        .select_related("from_project", "to_project", "material")
+        .get(pk=transfer.pk)
+    )
+    clean_reason = validate_cancel(transfer, user, reason)
 
     first_pid, second_pid = sorted([transfer.from_project_id, transfer.to_project_id])
     first_stock = _get_or_create_locked_stock(first_pid, transfer.material_id)

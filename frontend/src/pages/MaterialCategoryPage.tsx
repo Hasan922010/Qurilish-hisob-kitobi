@@ -195,6 +195,8 @@ export function MaterialCategoryPage() {
         {/* Filters Row */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E5E7EB]">
           <input
+            id="mat-date-from"
+            name="date_from"
             type="date"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
@@ -203,6 +205,8 @@ export function MaterialCategoryPage() {
           />
           <span className="text-gray-500 text-[12px]">—</span>
           <input
+            id="mat-date-to"
+            name="date_to"
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
@@ -210,6 +214,8 @@ export function MaterialCategoryPage() {
             className="excel-input text-[12px]"
           />
           <select
+            id="mat-supplier-filter"
+            name="supplier_filter"
             value={supplierId}
             onChange={(e) => setSupplierId(e.target.value)}
             aria-label="Yetkazib beruvchi filtri"
@@ -223,17 +229,22 @@ export function MaterialCategoryPage() {
             ))}
           </select>
           <div className="relative flex-1 min-w-[180px]">
-            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2" />
+            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2" aria-hidden="true" />
             <input
+              id="mat-search"
+              name="search"
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              aria-label="Nakladnoy, material yoki izoh bo'yicha qidirish"
               placeholder="Nakladnoy, material, izoh qidirish..."
               className="excel-input text-[12px] pl-8 w-full"
             />
           </div>
-          <label className="inline-flex items-center gap-1.5 text-[12px] text-gray-700 cursor-pointer">
+          <label htmlFor="mat-show-cancelled" className="inline-flex items-center gap-1.5 text-[12px] text-gray-700 cursor-pointer">
             <input
+              id="mat-show-cancelled"
+              name="show_cancelled"
               type="checkbox"
               checked={showCancelled}
               onChange={(e) => setShowCancelled(e.target.checked)}
@@ -277,7 +288,7 @@ export function MaterialCategoryPage() {
       </div>
 
       {/* Excel Sub-Tabs */}
-      <div className="flex border-b border-[#D1D5DB] gap-1">
+      <div className="flex border-b border-[#D1D5DB] gap-1" role="tablist" aria-label="Material bo'limlari">
         {(
           [
             ["incomes", "Kirimlar jadvali"],
@@ -289,6 +300,8 @@ export function MaterialCategoryPage() {
           <button
             key={key}
             type="button"
+            role="tab"
+            aria-selected={tab === key}
             onClick={() => setTab(key)}
             className={`px-3 py-1.5 text-[12px] font-semibold border border-b-0 ${
               tab === key
@@ -392,7 +405,7 @@ export function MaterialCategoryPage() {
                               title: `Kirim #${row.id} (${row.material_name})`,
                             });
                           }}
-                          className="inline-flex items-center gap-1 text-[11px] text-[#B91C1C] hover:underline"
+                          className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 border border-transparent hover:border-red-200"
                           title="Bekor qilish"
                         >
                           <Ban className="w-3.5 h-3.5" />
@@ -460,7 +473,7 @@ export function MaterialCategoryPage() {
                               title: `Sarf #${row.id} (${row.material_name})`,
                             });
                           }}
-                          className="text-[11px] text-[#B91C1C] hover:underline"
+                          className="inline-flex items-center min-h-[28px] px-2 py-1 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50"
                         >
                           Bekor
                         </button>
@@ -532,7 +545,7 @@ export function MaterialCategoryPage() {
                               title: `Ko'chirish #${row.id} (${row.material_name})`,
                             });
                           }}
-                          className="text-[11px] text-[#B91C1C] hover:underline"
+                          className="inline-flex items-center min-h-[28px] px-2 py-1 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50"
                         >
                           Bekor
                         </button>
@@ -599,7 +612,7 @@ export function MaterialCategoryPage() {
                               title: `To'lov #${row.id} (${row.supplier_name})`,
                             });
                           }}
-                          className="text-[11px] text-[#B91C1C] hover:underline"
+                          className="inline-flex items-center min-h-[28px] px-2 py-1 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50"
                         >
                           Bekor
                         </button>

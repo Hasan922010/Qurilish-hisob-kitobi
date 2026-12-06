@@ -93,7 +93,7 @@ export function DashboardPage() {
         >
           <div className="px-2.5 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB]">
             <div className="font-bold text-[13px] text-gray-900">{card.title}</div>
-            <div className="text-[11px] text-gray-500 mt-0.5">Texnika, transport, kommunal va boshqa</div>
+            <div className="text-[11px] text-gray-600 mt-0.5">Texnika, transport, kommunal va boshqa</div>
           </div>
           <div className="px-2.5 py-3 flex items-baseline justify-between">
             <span className="text-[11px] text-gray-500">Jami summa:</span>
@@ -289,9 +289,9 @@ export function DashboardPage() {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
         {/* Project Comparison Table */}
         <section className="xl:col-span-2 border border-[#D1D5DB] bg-white">
-          <div className="px-3 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB] font-bold text-[13px] text-gray-900">
+          <h2 className="px-3 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB] font-bold text-[13px] text-gray-900">
             Loyihalar solishtirma jadvali (UZS)
-          </div>
+          </h2>
           <div className="overflow-x-auto">
             <table className="excel-table">
               <thead>
@@ -359,7 +359,7 @@ export function DashboardPage() {
         {/* Compact Real-Time Live Feed */}
         <section className="border border-[#D1D5DB] bg-white flex flex-col">
           <div className="px-3 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB] flex items-center justify-between">
-            <span className="font-bold text-[13px] text-gray-900">Real-Time Jonli Lenta</span>
+            <h2 className="font-bold text-[13px] text-gray-900">Real-Time Jonli Lenta</h2>
             <span className="text-[11px] text-[#15803D] font-semibold">Oxirgi 15 amal</span>
           </div>
           <div className="divide-y divide-[#E5E7EB] max-h-80 overflow-y-auto">

@@ -97,7 +97,7 @@ class MaterialIncomeViewSet(viewsets.ModelViewSet):
                     Decimal("0.00"),
                 )
             )
-            .all()
+            .order_by("-date", "-id")
         )
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 

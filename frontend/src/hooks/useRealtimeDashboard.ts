@@ -88,12 +88,15 @@ export function useRealtimeDashboard() {
       };
     };
 
-    connect();
+    // Short defer avoids StrictMode double-mount closing a half-open socket in dev
+    timer = window.setTimeout(connect, 50);
 
     return () => {
       closedByEffect = true;
       if (timer) window.clearTimeout(timer);
-      socket?.close();
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.close();
+      }
       setWsConnected(false);
     };
   }, [accessToken, selectedProjectId, queryClient, setWsConnected, addToast]);

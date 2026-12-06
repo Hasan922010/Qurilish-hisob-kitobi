@@ -94,9 +94,11 @@ export function AdminPanelPage() {
         <h1 className="text-[16px] font-bold text-gray-900">
           Superadmin Boshqaruvi — Loyihalar va Foydalanuvchilar
         </h1>
-        <div className="flex gap-1.5">
+        <div className="flex gap-1.5" role="tablist" aria-label="Boshqaruv bo'limlari">
           <button
             type="button"
+            role="tab"
+            aria-selected={section === "projects"}
             onClick={() => setSection("projects")}
             className={section === "projects" ? "excel-btn-primary" : "excel-btn-secondary"}
           >
@@ -104,6 +106,8 @@ export function AdminPanelPage() {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={section === "users"}
             onClick={() => setSection("users")}
             className={section === "users" ? "excel-btn-primary" : "excel-btn-secondary"}
           >
@@ -122,6 +126,9 @@ export function AdminPanelPage() {
         <div className="space-y-3">
           <form onSubmit={createProject} className="border border-[#D1D5DB] bg-white p-3 grid grid-cols-1 md:grid-cols-4 gap-2.5">
             <input
+              id="admin-proj-name"
+              name="proj_name"
+              aria-label="Loyiha nomi"
               required
               placeholder="Loyiha nomi *"
               value={projForm.name}
@@ -129,6 +136,9 @@ export function AdminPanelPage() {
               className="excel-input"
             />
             <input
+              id="admin-proj-code"
+              name="proj_code"
+              aria-label="Loyiha kodi"
               required
               placeholder="Kod (masalan: MIRZO-14) *"
               value={projForm.code}
@@ -136,12 +146,18 @@ export function AdminPanelPage() {
               className="excel-input"
             />
             <input
+              id="admin-proj-address"
+              name="proj_address"
+              aria-label="Loyiha manzili"
               placeholder="Manzil"
               value={projForm.address}
               onChange={(e) => setProjForm({ ...projForm, address: e.target.value })}
               className="excel-input"
             />
             <input
+              id="admin-proj-budget"
+              name="proj_budget"
+              aria-label="Byudjet limiti (UZS)"
               type="number"
               placeholder="Byudjet limiti (UZS)"
               value={projForm.budget_limit}
@@ -149,6 +165,9 @@ export function AdminPanelPage() {
               className="excel-input text-right tabular-nums"
             />
             <input
+              id="admin-proj-floors"
+              name="proj_floors"
+              aria-label="Qavatlar soni"
               type="number"
               placeholder="Qavatlar"
               value={projForm.floors_count}
@@ -156,6 +175,9 @@ export function AdminPanelPage() {
               className="excel-input"
             />
             <input
+              id="admin-proj-blocks"
+              name="proj_blocks"
+              aria-label="Bloklar soni"
               type="number"
               placeholder="Bloklar"
               value={projForm.blocks_count}
@@ -163,6 +185,9 @@ export function AdminPanelPage() {
               className="excel-input"
             />
             <input
+              id="admin-proj-start-date"
+              name="proj_start_date"
+              aria-label="Boshlanish sanasi"
               type="date"
               required
               value={projForm.start_date}
@@ -206,6 +231,10 @@ export function AdminPanelPage() {
         <div className="space-y-3">
           <form onSubmit={createUser} className="border border-[#D1D5DB] bg-white p-3 grid grid-cols-1 md:grid-cols-3 gap-2.5">
             <input
+              id="admin-user-username"
+              name="username"
+              autoComplete="username"
+              aria-label="Foydalanuvchi logini"
               required
               placeholder="Login *"
               value={userForm.username}
@@ -213,6 +242,9 @@ export function AdminPanelPage() {
               className="excel-input"
             />
             <input
+              id="admin-user-fullname"
+              name="full_name"
+              aria-label="F.I.Sh"
               required
               placeholder="F.I.Sh *"
               value={userForm.full_name}
@@ -220,12 +252,18 @@ export function AdminPanelPage() {
               className="excel-input"
             />
             <input
+              id="admin-user-phone"
+              name="phone"
+              aria-label="Telefon raqami"
               placeholder="Telefon"
               value={userForm.phone}
               onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })}
               className="excel-input"
             />
             <select
+              id="admin-user-role"
+              name="role"
+              aria-label="Foydalanuvchi roli"
               value={userForm.role}
               onChange={(e) => setUserForm({ ...userForm, role: e.target.value as UserRole })}
               className="excel-input"
@@ -237,7 +275,11 @@ export function AdminPanelPage() {
               <option value="SUPERADMIN">Superadmin</option>
             </select>
             <input
+              id="admin-user-password"
+              name="password"
               type="password"
+              autoComplete="new-password"
+              aria-label="Yangi parol"
               required
               minLength={6}
               placeholder="Parol (kamida 6 belgi) *"

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 
 interface CancelModalProps {
@@ -19,6 +19,45 @@ export function CancelModal({
   onConfirm,
 }: CancelModalProps) {
   const [reason, setReason] = useState("");
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    setReason("");
+    requestAnimationFrame(() => textareaRef.current?.focus());
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      previousFocusRef.current?.focus();
+    };
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -35,16 +74,16 @@ export function CancelModal({
       aria-modal="true"
       aria-labelledby="cancel-modal-title"
     >
-      <div className="bg-white border border-[#D1D5DB] w-full max-w-md">
+      <div ref={dialogRef} className="bg-white border border-[#D1D5DB] w-full max-w-md">
         <div className="flex items-center justify-between px-4 py-2.5 bg-[#F3F4F6] border-b border-[#D1D5DB]">
-          <h3 id="cancel-modal-title" className="font-semibold text-gray-900 text-[14px]">
+          <h2 id="cancel-modal-title" className="font-semibold text-gray-900 text-[14px]">
             Yozuvni bekor qilish (Revert)
-          </h3>
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Yopish"
-            className="text-gray-600 hover:text-gray-900"
+            className="min-w-[28px] min-h-[28px] flex items-center justify-center text-gray-600 hover:text-gray-900"
           >
             <X className="w-4 h-4" />
           </button>
@@ -60,7 +99,9 @@ export function CancelModal({
               Bekor qilish sababi (majburiy):
             </label>
             <textarea
+              ref={textareaRef}
               id="cancel-reason-input"
+              name="cancel_reason"
               rows={3}
               required
               minLength={3}

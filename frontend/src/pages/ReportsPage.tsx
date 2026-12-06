@@ -66,6 +66,9 @@ export function ReportsPage() {
             <td className="font-semibold">2. Material kategoriyasi bo&apos;yicha kirimlar</td>
             <td>
               <select
+                id="report-material-category"
+                name="category_code"
+                aria-label="Material kategoriyasini tanlash"
                 value={categoryCode}
                 onChange={(e) => setCategoryCode(e.target.value)}
                 className="excel-input text-[12px]"
@@ -113,6 +116,9 @@ export function ReportsPage() {
             <td className="font-semibold">3. Kunlik xarajatlar hisoboti</td>
             <td>
               <input
+                id="report-daily-date"
+                name="report_date"
+                aria-label="Kunlik xarajat sanasi"
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
@@ -155,6 +161,9 @@ export function ReportsPage() {
             <td className="font-semibold">4. Oylik moliyaviy jamlanma (12 oy)</td>
             <td>
               <input
+                id="report-monthly-year"
+                name="report_year"
+                aria-label="Oylik hisobot yili"
                 type="number"
                 value={year}
                 onChange={(e) => setYear(Number(e.target.value))}

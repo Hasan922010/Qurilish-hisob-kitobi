@@ -54,7 +54,6 @@ export function OperatorDeskPage() {
   const [error, setError] = useState("");
   const [restoredNotice, setRestoredNotice] = useState(false);
 
-  // Catalogs
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
     queryKey: ["projects"],
     queryFn: async () => (await apiClient.get("/projects/")).data,
@@ -81,7 +80,6 @@ export function OperatorDeskPage() {
   const matList = materials ?? [];
   const catList = categories ?? [];
 
-  // Form states with localStorage draft persistence
   const defaultIncome = useMemo(
     () => ({
       project: selectedProjectId ? String(selectedProjectId) : "",
@@ -186,7 +184,6 @@ export function OperatorDeskPage() {
   const [prForm, setPrForm] = useState(() => loadDraft("payroll", defaultPayrollOrExp).value);
   const [revForm, setRevForm] = useState(() => loadDraft("revenue", defaultRevenue).value);
 
-  // Sync URL ?tab changes
   useEffect(() => {
     const qTab = searchParams.get("tab") as DeskTab | null;
     if (qTab && TAB_LABELS.some(([k]) => k === qTab)) {
@@ -194,13 +191,11 @@ export function OperatorDeskPage() {
     }
   }, [searchParams]);
 
-  // Check if current tab had a restored draft
   useEffect(() => {
     setRestoredNotice(Boolean(localStorage.getItem(DRAFT_PREFIX + tab)));
     setError("");
   }, [tab]);
 
-  // Auto-save drafts to localStorage
   const updateIncome = (patch: Partial<typeof incForm>) => {
     setIncForm((prev) => {
       const next = { ...prev, ...patch };
@@ -402,11 +397,13 @@ export function OperatorDeskPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex flex-wrap border-b border-[#D1D5DB] gap-1">
+      <div className="flex flex-wrap border-b border-[#D1D5DB] gap-1" role="tablist" aria-label="Kiritish turlari">
         {TAB_LABELS.map(([key, label]) => (
           <button
             key={key}
             type="button"
+            role="tab"
+            aria-selected={tab === key}
             onClick={() => {
               setTab(key);
               setSearchParams({ tab: key });
@@ -422,7 +419,6 @@ export function OperatorDeskPage() {
         ))}
       </div>
 
-      {/* Offline Draft Restored Banner */}
       {restoredNotice && (
         <div className="border border-amber-500 bg-amber-50 text-amber-900 px-3 py-1.5 text-[12px] flex items-center justify-between">
           <span>
@@ -438,13 +434,14 @@ export function OperatorDeskPage() {
         </div>
       )}
 
-      {/* Excel-grid Form Container */}
       <form onSubmit={handleSubmit} className="border border-[#D1D5DB] bg-white p-4 space-y-4">
         {tab === "income" && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Loyiha *</label>
+              <label htmlFor="inc-project" className="block text-[12px] font-semibold mb-1">Loyiha *</label>
               <select
+                id="inc-project"
+                name="project"
                 required
                 value={incForm.project}
                 onChange={(e) => updateIncome({ project: e.target.value })}
@@ -452,15 +449,15 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
+                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Material *</label>
+              <label htmlFor="inc-material" className="block text-[12px] font-semibold mb-1">Material *</label>
               <select
+                id="inc-material"
+                name="material"
                 required
                 value={incForm.material}
                 onChange={(e) => updateIncome({ material: e.target.value })}
@@ -468,15 +465,15 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {matList.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    [{m.category_name}] {m.name} ({m.unit})
-                  </option>
+                  <option key={m.id} value={m.id}>[{m.category_name}] {m.name} ({m.unit})</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Yetkazib beruvchi *</label>
+              <label htmlFor="inc-supplier" className="block text-[12px] font-semibold mb-1">Yetkazib beruvchi *</label>
               <select
+                id="inc-supplier"
+                name="supplier"
                 required
                 value={incForm.supplier}
                 onChange={(e) => updateIncome({ supplier: e.target.value })}
@@ -484,16 +481,16 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
+                  <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Miqdor (kub/tonna/dona) *</label>
+              <label htmlFor="inc-quantity" className="block text-[12px] font-semibold mb-1">Miqdor (kub/tonna/dona) *</label>
               <input
+                id="inc-quantity"
+                name="quantity"
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -504,8 +501,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Qo&apos;shimcha miqdor (moshin / xalta)</label>
+              <label htmlFor="inc-sec-quantity" className="block text-[12px] font-semibold mb-1">Qo&apos;shimcha miqdor (moshin / xalta)</label>
               <input
+                id="inc-sec-quantity"
+                name="secondary_quantity"
                 type="number"
                 step="0.01"
                 min="0"
@@ -515,8 +514,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Razmer (Plita uchun, masalan 600x120)</label>
+              <label htmlFor="inc-size-spec" className="block text-[12px] font-semibold mb-1">Razmer (Plita uchun, masalan 600x120)</label>
               <input
+                id="inc-size-spec"
+                name="size_spec"
                 type="text"
                 value={incForm.size_spec}
                 onChange={(e) => updateIncome({ size_spec: e.target.value })}
@@ -525,8 +526,10 @@ export function OperatorDeskPage() {
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Birlik narxi *</label>
+              <label htmlFor="inc-unit-price" className="block text-[12px] font-semibold mb-1">Birlik narxi *</label>
               <input
+                id="inc-unit-price"
+                name="unit_price"
                 type="number"
                 step="0.01"
                 min="0"
@@ -537,9 +540,11 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Valyuta va Kurs</label>
+              <label htmlFor="inc-currency" className="block text-[12px] font-semibold mb-1">Valyuta va Kurs</label>
               <div className="flex gap-1.5">
                 <select
+                  id="inc-currency"
+                  name="currency"
                   value={incForm.currency}
                   onChange={(e) => updateIncome({ currency: e.target.value as Currency })}
                   className="excel-input w-24"
@@ -549,6 +554,9 @@ export function OperatorDeskPage() {
                 </select>
                 {incForm.currency === "USD" && (
                   <input
+                    id="inc-exchange-rate"
+                    name="exchange_rate"
+                    aria-label="USD valyuta kursi"
                     type="number"
                     step="0.01"
                     min="1"
@@ -562,15 +570,17 @@ export function OperatorDeskPage() {
               </div>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Hisoblangan jami (UZS)</label>
+              <span className="block text-[12px] font-semibold mb-1">Hisoblangan jami (UZS)</span>
               <div className="excel-input bg-[#F3F4F6] text-right font-bold tabular-nums">
                 {formatMoney(selectedIncomeTotalUzs)} so&apos;m
               </div>
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Hozir to&apos;langan summa (UZS)</label>
+              <label htmlFor="inc-paid" className="block text-[12px] font-semibold mb-1">Hozir to&apos;langan summa (UZS)</label>
               <input
+                id="inc-paid"
+                name="paid_amount_uzs"
                 type="number"
                 step="0.01"
                 min="0"
@@ -580,8 +590,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">To&apos;lov usuli</label>
+              <label htmlFor="inc-payment-method" className="block text-[12px] font-semibold mb-1">To&apos;lov usuli</label>
               <select
+                id="inc-payment-method"
+                name="payment_method"
                 value={incForm.payment_method}
                 onChange={(e) => updateIncome({ payment_method: e.target.value as PaymentMethod })}
                 className="excel-input w-full"
@@ -591,8 +603,10 @@ export function OperatorDeskPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Sana *</label>
+              <label htmlFor="inc-date" className="block text-[12px] font-semibold mb-1">Sana *</label>
               <input
+                id="inc-date"
+                name="date"
                 type="date"
                 required
                 value={incForm.date}
@@ -602,8 +616,10 @@ export function OperatorDeskPage() {
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Nakladnoy / Hujjat №</label>
+              <label htmlFor="inc-invoice" className="block text-[12px] font-semibold mb-1">Nakladnoy / Hujjat №</label>
               <input
+                id="inc-invoice"
+                name="invoice_number"
                 type="text"
                 value={incForm.invoice_number}
                 onChange={(e) => updateIncome({ invoice_number: e.target.value })}
@@ -611,8 +627,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[12px] font-semibold mb-1">Izoh</label>
+              <label htmlFor="inc-notes" className="block text-[12px] font-semibold mb-1">Izoh</label>
               <input
+                id="inc-notes"
+                name="notes"
                 type="text"
                 value={incForm.notes}
                 onChange={(e) => updateIncome({ notes: e.target.value })}
@@ -625,8 +643,10 @@ export function OperatorDeskPage() {
         {tab === "expense" && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Loyiha *</label>
+              <label htmlFor="exp-project" className="block text-[12px] font-semibold mb-1">Loyiha *</label>
               <select
+                id="exp-project"
+                name="exp_project"
                 required
                 value={expForm.project}
                 onChange={(e) => updateExpense({ project: e.target.value })}
@@ -634,15 +654,15 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
+                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Material *</label>
+              <label htmlFor="exp-material" className="block text-[12px] font-semibold mb-1">Material *</label>
               <select
+                id="exp-material"
+                name="exp_material"
                 required
                 value={expForm.material}
                 onChange={(e) => updateExpense({ material: e.target.value })}
@@ -650,14 +670,12 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {matList.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    [{m.category_name}] {m.name} ({m.unit})
-                  </option>
+                  <option key={m.id} value={m.id}>[{m.category_name}] {m.name} ({m.unit})</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Ombordagi joriy qoldiq</label>
+              <span className="block text-[12px] font-semibold mb-1">Ombordagi joriy qoldiq</span>
               <div className="excel-input bg-[#F3F4F6] font-bold tabular-nums text-[#107C41]">
                 {expenseStock
                   ? `${formatQty(expenseStock.quantity_remaining)} ${expenseStock.material_unit}`
@@ -666,8 +684,10 @@ export function OperatorDeskPage() {
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Sarflangan miqdor *</label>
+              <label htmlFor="exp-quantity" className="block text-[12px] font-semibold mb-1">Sarflangan miqdor *</label>
               <input
+                id="exp-quantity"
+                name="exp_quantity"
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -678,8 +698,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Blok / Qavat (qayerda ishlatildi)</label>
+              <label htmlFor="exp-block" className="block text-[12px] font-semibold mb-1">Blok / Qavat (qayerda ishlatildi)</label>
               <input
+                id="exp-block"
+                name="block_or_floor"
                 type="text"
                 value={expForm.block_or_floor}
                 onChange={(e) => updateExpense({ block_or_floor: e.target.value })}
@@ -688,8 +710,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Sana *</label>
+              <label htmlFor="exp-date" className="block text-[12px] font-semibold mb-1">Sana *</label>
               <input
+                id="exp-date"
+                name="exp_date"
                 type="date"
                 required
                 value={expForm.date}
@@ -698,8 +722,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div className="md:col-span-3">
-              <label className="block text-[12px] font-semibold mb-1">Izoh</label>
+              <label htmlFor="exp-notes" className="block text-[12px] font-semibold mb-1">Izoh</label>
               <input
+                id="exp-notes"
+                name="exp_notes"
                 type="text"
                 value={expForm.notes}
                 onChange={(e) => updateExpense({ notes: e.target.value })}
@@ -712,8 +738,10 @@ export function OperatorDeskPage() {
         {tab === "transfer" && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Qaysi obyektdan *</label>
+              <label htmlFor="tr-from" className="block text-[12px] font-semibold mb-1">Qaysi obyektdan *</label>
               <select
+                id="tr-from"
+                name="from_project"
                 required
                 value={trForm.from_project}
                 onChange={(e) => updateTransfer({ from_project: e.target.value })}
@@ -721,15 +749,15 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
+                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Qaysi obyektga *</label>
+              <label htmlFor="tr-to" className="block text-[12px] font-semibold mb-1">Qaysi obyektga *</label>
               <select
+                id="tr-to"
+                name="to_project"
                 required
                 value={trForm.to_project}
                 onChange={(e) => updateTransfer({ to_project: e.target.value })}
@@ -737,15 +765,15 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
+                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Material *</label>
+              <label htmlFor="tr-material" className="block text-[12px] font-semibold mb-1">Material *</label>
               <select
+                id="tr-material"
+                name="tr_material"
                 required
                 value={trForm.material}
                 onChange={(e) => updateTransfer({ material: e.target.value })}
@@ -753,15 +781,13 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {matList.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    [{m.category_name}] {m.name} ({m.unit})
-                  </option>
+                  <option key={m.id} value={m.id}>[{m.category_name}] {m.name} ({m.unit})</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Manba ombordagi qoldiq</label>
+              <span className="block text-[12px] font-semibold mb-1">Manba ombordagi qoldiq</span>
               <div className="excel-input bg-[#F3F4F6] font-bold tabular-nums text-[#107C41]">
                 {transferStock
                   ? `${formatQty(transferStock.quantity_remaining)} ${transferStock.material_unit}`
@@ -769,8 +795,10 @@ export function OperatorDeskPage() {
               </div>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Ko&apos;chiriladigan miqdor *</label>
+              <label htmlFor="tr-quantity" className="block text-[12px] font-semibold mb-1">Ko&apos;chiriladigan miqdor *</label>
               <input
+                id="tr-quantity"
+                name="tr_quantity"
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -781,8 +809,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Sana *</label>
+              <label htmlFor="tr-date" className="block text-[12px] font-semibold mb-1">Sana *</label>
               <input
+                id="tr-date"
+                name="tr_date"
                 type="date"
                 required
                 value={trForm.date}
@@ -791,8 +821,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div className="md:col-span-3">
-              <label className="block text-[12px] font-semibold mb-1">Izoh</label>
+              <label htmlFor="tr-notes" className="block text-[12px] font-semibold mb-1">Izoh</label>
               <input
+                id="tr-notes"
+                name="tr_notes"
                 type="text"
                 value={trForm.notes}
                 onChange={(e) => updateTransfer({ notes: e.target.value })}
@@ -805,8 +837,10 @@ export function OperatorDeskPage() {
         {tab === "payment" && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Loyiha *</label>
+              <label htmlFor="pay-project" className="block text-[12px] font-semibold mb-1">Loyiha *</label>
               <select
+                id="pay-project"
+                name="pay_project"
                 required
                 value={payForm.project}
                 onChange={(e) => updatePayment({ project: e.target.value })}
@@ -814,15 +848,15 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
+                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Yetkazib beruvchi *</label>
+              <label htmlFor="pay-supplier" className="block text-[12px] font-semibold mb-1">Yetkazib beruvchi *</label>
               <select
+                id="pay-supplier"
+                name="pay_supplier"
                 required
                 value={payForm.supplier}
                 onChange={(e) => updatePayment({ supplier: e.target.value })}
@@ -830,15 +864,15 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
+                  <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Material kategoriyasi (karta) *</label>
+              <label htmlFor="pay-category" className="block text-[12px] font-semibold mb-1">Material kategoriyasi (karta) *</label>
               <select
+                id="pay-category"
+                name="pay_category"
                 required
                 value={payForm.category}
                 onChange={(e) => updatePayment({ category: e.target.value })}
@@ -846,16 +880,16 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {catList.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
+                  <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">To&apos;lov summasi *</label>
+              <label htmlFor="pay-amount" className="block text-[12px] font-semibold mb-1">To&apos;lov summasi *</label>
               <input
+                id="pay-amount"
+                name="pay_amount"
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -866,9 +900,11 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Valyuta / Kurs</label>
+              <label htmlFor="pay-currency" className="block text-[12px] font-semibold mb-1">Valyuta / Kurs</label>
               <div className="flex gap-1.5">
                 <select
+                  id="pay-currency"
+                  name="pay_currency"
                   value={payForm.currency}
                   onChange={(e) => updatePayment({ currency: e.target.value as Currency })}
                   className="excel-input w-24"
@@ -878,6 +914,9 @@ export function OperatorDeskPage() {
                 </select>
                 {payForm.currency === "USD" && (
                   <input
+                    id="pay-rate"
+                    name="pay_exchange_rate"
+                    aria-label="USD valyuta kursi"
                     type="number"
                     step="0.01"
                     required
@@ -889,8 +928,10 @@ export function OperatorDeskPage() {
               </div>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">To&apos;lov usuli *</label>
+              <label htmlFor="pay-method" className="block text-[12px] font-semibold mb-1">To&apos;lov usuli *</label>
               <select
+                id="pay-method"
+                name="pay_method"
                 value={payForm.payment_method}
                 onChange={(e) => updatePayment({ payment_method: e.target.value as PaymentMethod })}
                 className="excel-input w-full"
@@ -901,8 +942,10 @@ export function OperatorDeskPage() {
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Sana *</label>
+              <label htmlFor="pay-date" className="block text-[12px] font-semibold mb-1">Sana *</label>
               <input
+                id="pay-date"
+                name="pay_date"
                 type="date"
                 required
                 value={payForm.date}
@@ -911,8 +954,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div className="md:col-span-2">
-              <label className="block text-[12px] font-semibold mb-1">Izoh</label>
+              <label htmlFor="pay-notes" className="block text-[12px] font-semibold mb-1">Izoh</label>
               <input
+                id="pay-notes"
+                name="pay_notes"
                 type="text"
                 value={payForm.notes}
                 onChange={(e) => updatePayment({ notes: e.target.value })}
@@ -924,9 +969,11 @@ export function OperatorDeskPage() {
 
         {tab === "payroll" && (
           <div className="space-y-3">
-            <div className="flex gap-2 border-b border-[#E5E7EB] pb-2">
+            <div className="flex gap-2 border-b border-[#E5E7EB] pb-2" role="tablist" aria-label="Ishchi haqi yoki xarajat turi">
               <button
                 type="button"
+                role="tab"
+                aria-selected={prForm.mode === "payroll"}
                 onClick={() => updatePayroll({ mode: "payroll" })}
                 className={prForm.mode === "payroll" ? "excel-btn-primary" : "excel-btn-secondary"}
               >
@@ -934,6 +981,8 @@ export function OperatorDeskPage() {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={prForm.mode === "extra"}
                 onClick={() => updatePayroll({ mode: "extra" })}
                 className={prForm.mode === "extra" ? "excel-btn-primary" : "excel-btn-secondary"}
               >
@@ -944,8 +993,10 @@ export function OperatorDeskPage() {
             {prForm.mode === "payroll" ? (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Loyiha *</label>
+                  <label htmlFor="pr-project" className="block text-[12px] font-semibold mb-1">Loyiha *</label>
                   <select
+                    id="pr-project"
+                    name="pr_project"
                     required
                     value={prForm.project}
                     onChange={(e) => updatePayroll({ project: e.target.value })}
@@ -953,15 +1004,15 @@ export function OperatorDeskPage() {
                   >
                     <option value="">Tanlang...</option>
                     {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
+                      <option key={p.id} value={p.id}>{p.name}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Ishchi yoki brigada nomi *</label>
+                  <label htmlFor="pr-worker" className="block text-[12px] font-semibold mb-1">Ishchi yoki brigada nomi *</label>
                   <input
+                    id="pr-worker"
+                    name="worker_or_brigade_name"
                     type="text"
                     required
                     value={prForm.worker_or_brigade_name}
@@ -970,8 +1021,10 @@ export function OperatorDeskPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Bajarilgan ish tavsifi</label>
+                  <label htmlFor="pr-work" className="block text-[12px] font-semibold mb-1">Bajarilgan ish tavsifi</label>
                   <input
+                    id="pr-work"
+                    name="work_description"
                     type="text"
                     value={prForm.work_description}
                     onChange={(e) => updatePayroll({ work_description: e.target.value })}
@@ -979,8 +1032,10 @@ export function OperatorDeskPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Hisoblangan haq (UZS)</label>
+                  <label htmlFor="pr-accrued" className="block text-[12px] font-semibold mb-1">Hisoblangan haq (UZS)</label>
                   <input
+                    id="pr-accrued"
+                    name="accrued_amount_uzs"
                     type="number"
                     step="0.01"
                     min="0"
@@ -990,8 +1045,10 @@ export function OperatorDeskPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Berilgan pul (UZS)</label>
+                  <label htmlFor="pr-paid" className="block text-[12px] font-semibold mb-1">Berilgan pul (UZS)</label>
                   <input
+                    id="pr-paid"
+                    name="paid_amount_uzs"
                     type="number"
                     step="0.01"
                     min="0"
@@ -1001,8 +1058,10 @@ export function OperatorDeskPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">To&apos;lov usuli</label>
+                  <label htmlFor="pr-method" className="block text-[12px] font-semibold mb-1">To&apos;lov usuli</label>
                   <select
+                    id="pr-method"
+                    name="pr_method"
                     value={prForm.payment_method}
                     onChange={(e) => updatePayroll({ payment_method: e.target.value as PaymentMethod })}
                     className="excel-input w-full"
@@ -1012,8 +1071,10 @@ export function OperatorDeskPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Sana *</label>
+                  <label htmlFor="pr-date" className="block text-[12px] font-semibold mb-1">Sana *</label>
                   <input
+                    id="pr-date"
+                    name="pr_date"
                     type="date"
                     required
                     value={prForm.date}
@@ -1022,8 +1083,10 @@ export function OperatorDeskPage() {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-[12px] font-semibold mb-1">Izoh</label>
+                  <label htmlFor="pr-notes" className="block text-[12px] font-semibold mb-1">Izoh</label>
                   <input
+                    id="pr-notes"
+                    name="pr_notes"
                     type="text"
                     value={prForm.notes}
                     onChange={(e) => updatePayroll({ notes: e.target.value })}
@@ -1034,8 +1097,10 @@ export function OperatorDeskPage() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Loyiha *</label>
+                  <label htmlFor="ext-project" className="block text-[12px] font-semibold mb-1">Loyiha *</label>
                   <select
+                    id="ext-project"
+                    name="ext_project"
                     required
                     value={prForm.project}
                     onChange={(e) => updatePayroll({ project: e.target.value })}
@@ -1043,15 +1108,15 @@ export function OperatorDeskPage() {
                   >
                     <option value="">Tanlang...</option>
                     {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
+                      <option key={p.id} value={p.id}>{p.name}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Xarajat turi *</label>
+                  <label htmlFor="ext-category" className="block text-[12px] font-semibold mb-1">Xarajat turi *</label>
                   <select
+                    id="ext-category"
+                    name="expense_category"
                     value={prForm.expense_category}
                     onChange={(e) => updatePayroll({ expense_category: e.target.value })}
                     className="excel-input w-full"
@@ -1064,8 +1129,10 @@ export function OperatorDeskPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Xarajat nomi *</label>
+                  <label htmlFor="ext-title" className="block text-[12px] font-semibold mb-1">Xarajat nomi *</label>
                   <input
+                    id="ext-title"
+                    name="ext_title"
                     type="text"
                     required
                     value={prForm.title}
@@ -1074,8 +1141,10 @@ export function OperatorDeskPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Summa *</label>
+                  <label htmlFor="ext-amount" className="block text-[12px] font-semibold mb-1">Summa *</label>
                   <input
+                    id="ext-amount"
+                    name="ext_amount"
                     type="number"
                     step="0.01"
                     min="0.01"
@@ -1086,9 +1155,11 @@ export function OperatorDeskPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Valyuta / Kurs</label>
+                  <label htmlFor="ext-currency" className="block text-[12px] font-semibold mb-1">Valyuta / Kurs</label>
                   <div className="flex gap-1.5">
                     <select
+                      id="ext-currency"
+                      name="ext_currency"
                       value={prForm.currency}
                       onChange={(e) => updatePayroll({ currency: e.target.value as Currency })}
                       className="excel-input w-24"
@@ -1098,6 +1169,9 @@ export function OperatorDeskPage() {
                     </select>
                     {prForm.currency === "USD" && (
                       <input
+                        id="ext-rate"
+                        name="ext_exchange_rate"
+                        aria-label="USD valyuta kursi"
                         type="number"
                         step="0.01"
                         required
@@ -1109,8 +1183,10 @@ export function OperatorDeskPage() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">To&apos;lov usuli</label>
+                  <label htmlFor="ext-method" className="block text-[12px] font-semibold mb-1">To&apos;lov usuli</label>
                   <select
+                    id="ext-method"
+                    name="ext_method"
                     value={prForm.payment_method}
                     onChange={(e) => updatePayroll({ payment_method: e.target.value as PaymentMethod })}
                     className="excel-input w-full"
@@ -1120,8 +1196,10 @@ export function OperatorDeskPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[12px] font-semibold mb-1">Sana *</label>
+                  <label htmlFor="ext-date" className="block text-[12px] font-semibold mb-1">Sana *</label>
                   <input
+                    id="ext-date"
+                    name="ext_date"
                     type="date"
                     required
                     value={prForm.date}
@@ -1130,8 +1208,10 @@ export function OperatorDeskPage() {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-[12px] font-semibold mb-1">Izoh</label>
+                  <label htmlFor="ext-notes" className="block text-[12px] font-semibold mb-1">Izoh</label>
                   <input
+                    id="ext-notes"
+                    name="ext_notes"
                     type="text"
                     value={prForm.notes}
                     onChange={(e) => updatePayroll({ notes: e.target.value })}
@@ -1146,8 +1226,10 @@ export function OperatorDeskPage() {
         {tab === "revenue" && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Loyiha *</label>
+              <label htmlFor="rev-project" className="block text-[12px] font-semibold mb-1">Loyiha *</label>
               <select
+                id="rev-project"
+                name="rev_project"
                 required
                 value={revForm.project}
                 onChange={(e) => updateRevenue({ project: e.target.value })}
@@ -1155,15 +1237,15 @@ export function OperatorDeskPage() {
               >
                 <option value="">Tanlang...</option>
                 {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
+                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Tushum manbai *</label>
+              <label htmlFor="rev-source" className="block text-[12px] font-semibold mb-1">Tushum manbai *</label>
               <select
+                id="rev-source"
+                name="source_type"
                 value={revForm.source_type}
                 onChange={(e) => updateRevenue({ source_type: e.target.value })}
                 className="excel-input w-full"
@@ -1175,8 +1257,10 @@ export function OperatorDeskPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">To&apos;lovchi (Xaridor / Investor) *</label>
+              <label htmlFor="rev-payer" className="block text-[12px] font-semibold mb-1">To&apos;lovchi (Xaridor / Investor) *</label>
               <input
+                id="rev-payer"
+                name="payer_name"
                 type="text"
                 required
                 value={revForm.payer_name}
@@ -1186,8 +1270,10 @@ export function OperatorDeskPage() {
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Kvartira / Shartnoma ma&apos;lumoti</label>
+              <label htmlFor="rev-apt" className="block text-[12px] font-semibold mb-1">Kvartira / Shartnoma ma&apos;lumoti</label>
               <input
+                id="rev-apt"
+                name="apartment_info"
                 type="text"
                 value={revForm.apartment_info}
                 onChange={(e) => updateRevenue({ apartment_info: e.target.value })}
@@ -1196,8 +1282,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Summa *</label>
+              <label htmlFor="rev-amount" className="block text-[12px] font-semibold mb-1">Summa *</label>
               <input
+                id="rev-amount"
+                name="rev_amount"
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -1208,9 +1296,11 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Valyuta / Kurs</label>
+              <label htmlFor="rev-currency" className="block text-[12px] font-semibold mb-1">Valyuta / Kurs</label>
               <div className="flex gap-1.5">
                 <select
+                  id="rev-currency"
+                  name="rev_currency"
                   value={revForm.currency}
                   onChange={(e) => updateRevenue({ currency: e.target.value as Currency })}
                   className="excel-input w-24"
@@ -1220,6 +1310,9 @@ export function OperatorDeskPage() {
                 </select>
                 {revForm.currency === "USD" && (
                   <input
+                    id="rev-rate"
+                    name="rev_exchange_rate"
+                    aria-label="USD valyuta kursi"
                     type="number"
                     step="0.01"
                     required
@@ -1232,8 +1325,10 @@ export function OperatorDeskPage() {
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Kassa / Shot *</label>
+              <label htmlFor="rev-method" className="block text-[12px] font-semibold mb-1">Kassa / Shot *</label>
               <select
+                id="rev-method"
+                name="rev_method"
                 value={revForm.payment_method}
                 onChange={(e) => updateRevenue({ payment_method: e.target.value as PaymentMethod })}
                 className="excel-input w-full"
@@ -1243,8 +1338,10 @@ export function OperatorDeskPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Sana *</label>
+              <label htmlFor="rev-date" className="block text-[12px] font-semibold mb-1">Sana *</label>
               <input
+                id="rev-date"
+                name="rev_date"
                 type="date"
                 required
                 value={revForm.date}
@@ -1253,8 +1350,10 @@ export function OperatorDeskPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold mb-1">Izoh</label>
+              <label htmlFor="rev-notes" className="block text-[12px] font-semibold mb-1">Izoh</label>
               <input
+                id="rev-notes"
+                name="rev_notes"
                 type="text"
                 value={revForm.notes}
                 onChange={(e) => updateRevenue({ notes: e.target.value })}

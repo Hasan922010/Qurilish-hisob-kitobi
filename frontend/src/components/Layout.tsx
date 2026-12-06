@@ -71,7 +71,7 @@ export function Layout() {
           <Building2 className="w-4 h-4 shrink-0" />
           <div className="leading-tight">
             <div className="font-bold text-[14px] tracking-tight">BinoHisob ERP</div>
-            <div className="text-[10px] opacity-90">Qurilish moliyaviy nazorati</div>
+            <div className="text-[11px] text-white">Qurilish moliyaviy nazorati</div>
           </div>
         </div>
         <button
@@ -91,6 +91,7 @@ export function Layout() {
         </label>
         <select
           id="sidebar-project-filter"
+          name="project_filter"
           value={selectedProjectId ?? ""}
           onChange={(e) => setSelectedProjectId(e.target.value ? Number(e.target.value) : null)}
           className="excel-input w-full text-[12px] py-1"
@@ -122,11 +123,19 @@ export function Layout() {
                 }`
               }
             >
-              <span className="flex items-center gap-2 truncate">
-                <span className="text-[11px] opacity-60 w-4 tabular-nums">{index + 1}.</span>
-                {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
-                <span className="truncate">{item.label}</span>
-              </span>
+              {({ isActive }) => (
+                <span className="flex items-center gap-2 truncate">
+                  <span
+                    className={`text-[11px] w-4 tabular-nums ${
+                      isActive ? "text-white" : "text-gray-600"
+                    }`}
+                  >
+                    {index + 1}.
+                  </span>
+                  {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
+                  <span className="truncate">{item.label}</span>
+                </span>
+              )}
             </NavLink>
           );
         })}
@@ -218,9 +227,9 @@ export function Layout() {
             onClick={handleLogout}
             title="Chiqish"
             aria-label="Tizimdan chiqish"
-            className="p-1.5 border border-[#D1D5DB] bg-white hover:bg-red-50 hover:text-[#B91C1C] text-gray-700"
+            className="min-w-[32px] min-h-[32px] flex items-center justify-center border border-[#D1D5DB] bg-white hover:bg-red-50 hover:text-[#B91C1C] text-gray-700"
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </div>

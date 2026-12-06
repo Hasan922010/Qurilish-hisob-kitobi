@@ -32,13 +32,13 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F4F6] flex items-center justify-center p-4">
+    <main className="min-h-screen bg-[#F3F4F6] flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-white border border-[#D1D5DB]">
         <div className="bg-[#107C41] text-white px-5 py-4 flex items-center gap-2.5 border-b border-[#0B5C2F]">
           <Building2 className="w-6 h-6 shrink-0" />
           <div>
             <h1 className="font-bold text-[16px] leading-tight">BinoHisob — QurilishERP</h1>
-            <p className="text-[11px] opacity-90">Real-Time Hisob-Kitob va Moliyaviy Nazorat</p>
+            <p className="text-[11px] text-white">Real-Time Hisob-Kitob va Moliyaviy Nazorat</p>
           </div>
         </div>
 
@@ -49,7 +49,9 @@ export function LoginPage() {
             </label>
             <input
               id="login-username"
+              name="username"
               type="text"
+              autoComplete="username"
               required
               autoFocus
               value={username}
@@ -65,7 +67,9 @@ export function LoginPage() {
             </label>
             <input
               id="login-password"
+              name="password"
               type="password"
+              autoComplete="current-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -96,6 +100,6 @@ export function LoginPage() {
           </div>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

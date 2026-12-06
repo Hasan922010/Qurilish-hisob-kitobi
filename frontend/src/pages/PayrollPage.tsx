@@ -57,8 +57,10 @@ export function PayrollPage() {
       <div className="border border-[#D1D5DB] bg-[#F9FAFB] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-[16px] font-bold text-gray-900">Ishchilar haqi va brigada hisob-kitobi</h1>
         <div className="flex items-center gap-3">
-          <label className="inline-flex items-center gap-1.5 text-[12px]">
+          <label htmlFor="payroll-show-cancelled" className="inline-flex items-center gap-1.5 text-[12px]">
             <input
+              id="payroll-show-cancelled"
+              name="show_cancelled"
               type="checkbox"
               checked={showCancelled}
               onChange={(e) => setShowCancelled(e.target.checked)}
@@ -131,7 +133,7 @@ export function PayrollPage() {
                           setCancelError("");
                           setCancelTarget({ id: r.id, name: r.worker_or_brigade_name });
                         }}
-                        className="inline-flex items-center gap-1 text-[11px] text-[#B91C1C] hover:underline"
+                        className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50"
                       >
                         <Ban className="w-3.5 h-3.5" />
                         <span>Bekor</span>

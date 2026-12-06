@@ -45,6 +45,8 @@ export function MonthlyChartsPage() {
         </h1>
         <div className="flex items-center gap-2">
           <select
+            id="monthly-year-select"
+            name="year"
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
             aria-label="Yil tanlash"

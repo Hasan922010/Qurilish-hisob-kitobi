@@ -34,6 +34,8 @@ export function DailyExpensesPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <input
+            id="daily-expense-date"
+            name="date"
             type="date"
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}

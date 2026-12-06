@@ -1,0 +1,401 @@
+export type UserRole =
+  | "SUPERADMIN"
+  | "OPERATOR"
+  | "DIRECTOR"
+  | "ACCOUNTANT"
+  | "PROJECT_MANAGER";
+
+export type Currency = "UZS" | "USD";
+export type PaymentMethod = "CASH" | "BANK_TRANSFER";
+
+export interface User {
+  id: number;
+  username: string;
+  full_name: string;
+  phone: string;
+  role: UserRole;
+  is_active: boolean;
+  assigned_projects: number[];
+}
+
+export interface ConstructionProject {
+  id: number;
+  name: string;
+  code: string;
+  address: string;
+  floors_count: number;
+  blocks_count: number;
+  start_date: string;
+  planned_end_date: string | null;
+  budget_limit: string;
+  status: "PLANNING" | "ACTIVE" | "PAUSED" | "COMPLETED";
+  status_display: string;
+}
+
+export interface Supplier {
+  id: number;
+  name: string;
+  phone: string;
+  inn: string;
+  contact_person: string;
+  notes: string;
+}
+
+export interface MaterialCategory {
+  id: number;
+  code: string;
+  name: string;
+  unit_label: string;
+  secondary_unit_label: string;
+  display_order: number;
+  is_system: boolean;
+}
+
+export interface Material {
+  id: number;
+  category: number;
+  category_code: string;
+  category_name: string;
+  name: string;
+  unit: string;
+  secondary_unit: string;
+  min_stock_alert: string;
+}
+
+export interface ProjectStock {
+  id: number;
+  project: number;
+  project_name: string;
+  material: number;
+  material_name: string;
+  material_unit: string;
+  material_secondary_unit: string;
+  category_code: string;
+  quantity_remaining: string;
+  secondary_remaining: string;
+  average_unit_price_uzs: string;
+  total_value_uzs: string;
+  min_stock_alert: string;
+  is_low_stock: boolean;
+}
+
+export interface MaterialIncome {
+  id: number;
+  project: number;
+  project_name: string;
+  material: number;
+  material_name: string;
+  material_unit: string;
+  material_secondary_unit: string;
+  category_code: string;
+  supplier: number;
+  supplier_name: string;
+  quantity: string;
+  secondary_quantity: string | null;
+  size_spec: string;
+  unit_price: string;
+  currency: Currency;
+  exchange_rate: string;
+  total_price_uzs: string;
+  paid_amount_uzs: string;
+  total_paid_uzs: string;
+  debt_uzs: string;
+  payment_method: PaymentMethod;
+  invoice_number: string;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface MaterialExpense {
+  id: number;
+  project: number;
+  project_name: string;
+  material: number;
+  material_name: string;
+  material_unit: string;
+  category_code: string;
+  quantity: string;
+  secondary_quantity: string | null;
+  unit_cost_snapshot: string;
+  total_cost_uzs: string;
+  block_or_floor: string;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface MaterialTransfer {
+  id: number;
+  from_project: number;
+  from_project_name: string;
+  to_project: number;
+  to_project_name: string;
+  material: number;
+  material_name: string;
+  material_unit: string;
+  category_code: string;
+  quantity: string;
+  secondary_quantity: string | null;
+  unit_cost_snapshot: string;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface SupplierPayment {
+  id: number;
+  project: number;
+  project_name: string;
+  supplier: number;
+  supplier_name: string;
+  material_income: number | null;
+  category: number;
+  category_code: string;
+  category_name: string;
+  amount: string;
+  currency: Currency;
+  exchange_rate: string;
+  amount_uzs: string;
+  payment_method: PaymentMethod;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface WorkerPayroll {
+  id: number;
+  project: number;
+  project_name: string;
+  worker_or_brigade_name: string;
+  work_description: string;
+  accrued_amount_uzs: string;
+  paid_amount_uzs: string;
+  debt_uzs: string;
+  currency: Currency;
+  exchange_rate: string;
+  payment_method: PaymentMethod;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface ProjectExpense {
+  id: number;
+  project: number;
+  project_name: string;
+  category: "EXTRA" | "MACHINERY" | "LOGISTICS" | "UTILITIES" | "OTHER";
+  category_display: string;
+  title: string;
+  amount: string;
+  currency: Currency;
+  exchange_rate: string;
+  amount_uzs: string;
+  payment_method: PaymentMethod;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface ProjectRevenue {
+  id: number;
+  project: number;
+  project_name: string;
+  source_type: "APARTMENT_SALE" | "INVESTOR" | "LOAN" | "OTHER";
+  source_type_display: string;
+  payer_name: string;
+  apartment_info: string;
+  amount: string;
+  currency: Currency;
+  exchange_rate: string;
+  amount_uzs: string;
+  payment_method: PaymentMethod;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface AuditFeedItem {
+  id: number;
+  user_name: string;
+  user_role: string;
+  project_id: number | null;
+  project_name: string;
+  action: "CREATE" | "CANCEL" | "TRANSFER";
+  model_name: string;
+  object_id: number;
+  summary: string;
+  timestamp: string;
+}
+
+export interface MaterialCard {
+  code: string;
+  kind: "material";
+  title: string;
+  unit_label: string;
+  secondary_unit_label: string;
+  total_quantity: string;
+  secondary_quantity: string;
+  remaining_quantity: string;
+  remaining_secondary: string;
+  total_cost_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+  size_specs: { size_spec: string; quantity: string }[];
+  route: string;
+}
+
+export interface ExtraExpenseCard {
+  code: "QOSHIMCHA_XARAJAT";
+  kind: "extra_expense";
+  title: string;
+  total_uzs: string;
+  route: string;
+}
+
+export interface PayrollCard {
+  code: "ISHCHILAR_HAQI";
+  kind: "payroll";
+  title: string;
+  accrued_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+  route: string;
+}
+
+export interface FinanceTotalCard {
+  code: "OPSHIY_SUMMA";
+  kind: "finance_total";
+  title: string;
+  total_expense_uzs: string;
+  total_revenue_uzs: string;
+  net_balance_uzs: string;
+  route: string;
+}
+
+export interface FinanceMethodCard {
+  code: "NAQD_PUL" | "SHOT_PUL";
+  kind: "finance_cash" | "finance_bank";
+  title: string;
+  expense_uzs: string;
+  revenue_uzs: string;
+  balance_uzs: string;
+  route: string;
+}
+
+export type DashboardCard =
+  | MaterialCard
+  | ExtraExpenseCard
+  | PayrollCard
+  | FinanceTotalCard
+  | FinanceMethodCard;
+
+export interface ProjectComparisonRow {
+  id: number;
+  code: string;
+  name: string;
+  status: string;
+  budget_limit: string;
+  total_revenue_uzs: string;
+  total_expense_uzs: string;
+  total_debt_uzs: string;
+  net_balance_uzs: string;
+}
+
+export interface DashboardResponse {
+  cards: DashboardCard[];
+  today_date: string;
+  today_expense_uzs: string;
+  project_comparison: ProjectComparisonRow[];
+  recent_feed: AuditFeedItem[];
+}
+
+export interface CategorySummaryResponse {
+  category: {
+    id: number;
+    code: string;
+    name: string;
+    unit_label: string;
+    secondary_unit_label: string;
+  };
+  brought_quantity: string;
+  brought_secondary: string;
+  used_quantity: string;
+  remaining_quantity: string;
+  remaining_secondary: string;
+  total_cost_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+}
+
+export interface DailyExpenseItem {
+  id: string;
+  raw_id: number;
+  source_type: "SUPPLIER_PAYMENT" | "WORKER_PAYROLL" | "PROJECT_EXPENSE";
+  source_label: string;
+  project_id: number;
+  project_name: string;
+  title: string;
+  notes: string;
+  payment_method: PaymentMethod;
+  amount_uzs: string;
+  date: string;
+  created_by_name: string;
+}
+
+export interface DailyExpensesResponse {
+  date: string;
+  items: DailyExpenseItem[];
+  totals: {
+    cash_uzs: string;
+    bank_uzs: string;
+    total_uzs: string;
+  };
+}
+
+export interface MonthlyRow {
+  month: number;
+  month_name: string;
+  cash_expense_uzs: string;
+  bank_expense_uzs: string;
+  total_expense_uzs: string;
+  cash_revenue_uzs: string;
+  bank_revenue_uzs: string;
+  total_revenue_uzs: string;
+  net_uzs: string;
+}
+
+export interface MonthlyChartsResponse {
+  year: number;
+  months: MonthlyRow[];
+  totals: {
+    cash_expense_uzs: string;
+    bank_expense_uzs: string;
+    total_expense_uzs: string;
+    cash_revenue_uzs: string;
+    bank_revenue_uzs: string;
+    total_revenue_uzs: string;
+    net_uzs: string;
+  };
+}
+
+export interface Paginated<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}

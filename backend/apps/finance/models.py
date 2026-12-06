@@ -1,0 +1,222 @@
+from decimal import Decimal
+from django.core.validators import MinValueValidator
+from django.db import models
+from apps.base import Currency, PaymentMethod, TrackedModel, quantize_money
+
+
+class ExpenseCategory(models.TextChoices):
+    EXTRA = "EXTRA", "Qo'shimcha xarajatlar"
+    MACHINERY = "MACHINERY", "Texnika"
+    LOGISTICS = "LOGISTICS", "Transport"
+    UTILITIES = "UTILITIES", "Kommunal"
+    OTHER = "OTHER", "Boshqa"
+
+
+class RevenueSourceType(models.TextChoices):
+    APARTMENT_SALE = "APARTMENT_SALE", "Kvartira sotish"
+    INVESTOR = "INVESTOR", "Investor ulushi"
+    LOAN = "LOAN", "Qarz / Kredit"
+    OTHER = "OTHER", "Boshqa tushum"
+
+
+class SupplierPayment(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="supplier_payments",
+    )
+    supplier = models.ForeignKey(
+        "warehouse.Supplier",
+        on_delete=models.PROTECT,
+        related_name="payments",
+    )
+    material_income = models.ForeignKey(
+        "warehouse.MaterialIncome",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="payments",
+    )
+    category = models.ForeignKey(
+        "warehouse.MaterialCategory",
+        on_delete=models.PROTECT,
+        related_name="supplier_payments",
+    )
+    amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.BANK_TRANSFER,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "category", "is_cancelled"]),
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["payment_method", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
+        self.exchange_rate = quantize_money(rate)
+        self.amount_uzs = quantize_money(self.amount * self.exchange_rate)
+        super().save(*args, **kwargs)
+
+
+class WorkerPayroll(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="worker_payrolls",
+    )
+    worker_or_brigade_name = models.CharField(max_length=200)
+    work_description = models.CharField(max_length=300, blank=True, default="")
+    accrued_amount_uzs = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    paid_amount_uzs = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.CASH,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["payment_method", "is_cancelled"]),
+        ]
+
+
+class ProjectExpense(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="expenses",
+    )
+    category = models.CharField(
+        max_length=20,
+        choices=ExpenseCategory.choices,
+        default=ExpenseCategory.EXTRA,
+        db_index=True,
+    )
+    title = models.CharField(max_length=200)
+    amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.CASH,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["payment_method", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
+        self.exchange_rate = quantize_money(rate)
+        self.amount_uzs = quantize_money(self.amount * self.exchange_rate)
+        super().save(*args, **kwargs)
+
+
+class ProjectRevenue(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="revenues",
+    )
+    source_type = models.CharField(
+        max_length=24,
+        choices=RevenueSourceType.choices,
+        default=RevenueSourceType.APARTMENT_SALE,
+        db_index=True,
+    )
+    payer_name = models.CharField(max_length=200)
+    apartment_info = models.CharField(max_length=150, blank=True, default="")
+    amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.CASH,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["payment_method", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
+        self.exchange_rate = quantize_money(rate)
+        self.amount_uzs = quantize_money(self.amount * self.exchange_rate)
+        super().save(*args, **kwargs)

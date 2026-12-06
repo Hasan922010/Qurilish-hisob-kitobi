@@ -1,0 +1,646 @@
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ban, Download, FileText, Plus, Search } from "lucide-react";
+import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
+import { CancelModal } from "../components/CancelModal";
+import { useAuthStore } from "../store/useAuthStore";
+import { useUIStore } from "../store/useUIStore";
+import { formatMoney, formatQty, paymentMethodLabel } from "../utils/format";
+import type {
+  CategorySummaryResponse,
+  MaterialExpense,
+  MaterialIncome,
+  MaterialTransfer,
+  Paginated,
+  Supplier,
+  SupplierPayment,
+} from "../types";
+
+type SubTab = "incomes" | "expenses" | "transfers" | "payments";
+
+export function MaterialCategoryPage() {
+  const { code = "BETON" } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const selectedProjectId = useUIStore((s) => s.selectedProjectId);
+  const addToast = useUIStore((s) => s.addToast);
+
+  const [tab, setTab] = useState<SubTab>("incomes");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [supplierId, setSupplierId] = useState("");
+  const [search, setSearch] = useState("");
+  const [showCancelled, setShowCancelled] = useState(false);
+
+  const [cancelTarget, setCancelTarget] = useState<{
+    endpoint: string;
+    title: string;
+  } | null>(null);
+  const [cancelError, setCancelError] = useState("");
+
+  const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
+
+  const { data: summary } = useQuery<CategorySummaryResponse>({
+    queryKey: ["category-summary", code, selectedProjectId],
+    queryFn: async () =>
+      (
+        await apiClient.get(`/finance/category-summary/${code}/`, {
+          params: selectedProjectId ? { project: selectedProjectId } : {},
+        })
+      ).data,
+  });
+
+  const { data: suppliersData } = useQuery<Paginated<Supplier>>({
+    queryKey: ["suppliers"],
+    queryFn: async () => (await apiClient.get("/warehouse/suppliers/")).data,
+  });
+
+  const baseParams = {
+    category_code: code,
+    project: selectedProjectId || undefined,
+    date_from: dateFrom || undefined,
+    date_to: dateTo || undefined,
+    search: search || undefined,
+    is_cancelled: showCancelled ? undefined : "false",
+  };
+
+  const { data: incomesData, isLoading: loadingIncomes } = useQuery<Paginated<MaterialIncome>>({
+    queryKey: ["material-incomes", code, selectedProjectId, dateFrom, dateTo, supplierId, search, showCancelled],
+    queryFn: async () =>
+      (
+        await apiClient.get("/warehouse/incomes/", {
+          params: { ...baseParams, supplier: supplierId || undefined },
+        })
+      ).data,
+    enabled: tab === "incomes",
+  });
+
+  const { data: expensesData } = useQuery<Paginated<MaterialExpense>>({
+    queryKey: ["material-expenses", code, selectedProjectId, dateFrom, dateTo, search, showCancelled],
+    queryFn: async () => (await apiClient.get("/warehouse/expenses/", { params: baseParams })).data,
+    enabled: tab === "expenses",
+  });
+
+  const { data: transfersData } = useQuery<Paginated<MaterialTransfer>>({
+    queryKey: ["material-transfers", code, selectedProjectId, dateFrom, dateTo, search, showCancelled],
+    queryFn: async () =>
+      (
+        await apiClient.get("/warehouse/transfers/", {
+          params: {
+            category_code: code,
+            date_from: dateFrom || undefined,
+            date_to: dateTo || undefined,
+            search: search || undefined,
+            is_cancelled: showCancelled ? undefined : "false",
+          },
+        })
+      ).data,
+    enabled: tab === "transfers",
+  });
+
+  const { data: paymentsData } = useQuery<Paginated<SupplierPayment>>({
+    queryKey: ["supplier-payments", code, selectedProjectId, dateFrom, dateTo, supplierId, showCancelled],
+    queryFn: async () =>
+      (
+        await apiClient.get("/finance/supplier-payments/", {
+          params: { ...baseParams, supplier: supplierId || undefined },
+        })
+      ).data,
+    enabled: tab === "payments",
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: async ({ endpoint, reason }: { endpoint: string; reason: string }) =>
+      apiClient.post(endpoint, { cancel_reason: reason }),
+    onSuccess: () => {
+      addToast("warning", "Yozuv muvaffaqiyatli bekor qilindi va qoldiqlar tiklandi.");
+      setCancelTarget(null);
+      setCancelError("");
+      queryClient.invalidateQueries();
+    },
+    onError: (err) => setCancelError(extractErrorMessage(err)),
+  });
+
+  const incomes = incomesData?.results ?? [];
+  const expenses = expensesData?.results ?? [];
+  const transfers = (transfersData?.results ?? []).filter(
+    (t) => !selectedProjectId || t.from_project === selectedProjectId || t.to_project === selectedProjectId
+  );
+  const payments = paymentsData?.results ?? [];
+
+  const activeIncomes = incomes.filter((i) => !i.is_cancelled);
+  const sumQty = activeIncomes.reduce((acc, r) => acc + Number(r.quantity), 0);
+  const sumTotal = activeIncomes.reduce((acc, r) => acc + Number(r.total_price_uzs), 0);
+  const sumPaid = activeIncomes.reduce((acc, r) => acc + Number(r.total_paid_uzs), 0);
+  const sumDebt = activeIncomes.reduce((acc, r) => acc + Number(r.debt_uzs), 0);
+
+  return (
+    <div className="space-y-3">
+      {/* Header + Excel Toolbar */}
+      <div className="border border-[#D1D5DB] bg-[#F9FAFB] p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-[16px] font-bold text-gray-900">
+              {summary?.category.name ?? code} — Ombor va Hisob-Kitob Jadvali
+            </h1>
+            <p className="text-[11px] text-gray-600">
+              O&apos;lchov birligi: <strong>{summary?.category.unit_label || "-"}</strong>
+              {summary?.category.secondary_unit_label ? ` / ${summary.category.secondary_unit_label}` : ""}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => navigate(`/operator-desk?tab=income&category=${code}`)}
+                className="excel-btn-primary"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Yangi kirim</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                downloadReport(
+                  "excel",
+                  { report: "material", category: code, project: selectedProjectId },
+                  `material_${code}.xlsx`
+                )
+              }
+              className="excel-btn-secondary"
+            >
+              <Download className="w-3.5 h-3.5 text-[#107C41]" />
+              <span>Excelga yuklash (.xlsx)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadReport(
+                  "pdf",
+                  { report: "material", category: code, project: selectedProjectId },
+                  `material_${code}.pdf`
+                )
+              }
+              className="excel-btn-secondary"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>PDF</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Filters Row */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E5E7EB]">
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            aria-label="Boshlanish sanasi"
+            className="excel-input text-[12px]"
+          />
+          <span className="text-gray-500 text-[12px]">—</span>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            aria-label="Tugash sanasi"
+            className="excel-input text-[12px]"
+          />
+          <select
+            value={supplierId}
+            onChange={(e) => setSupplierId(e.target.value)}
+            aria-label="Yetkazib beruvchi filtri"
+            className="excel-input text-[12px]"
+          >
+            <option value="">Barcha yetkazib beruvchilar</option>
+            {(suppliersData?.results ?? []).map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Nakladnoy, material, izoh qidirish..."
+              className="excel-input text-[12px] pl-8 w-full"
+            />
+          </div>
+          <label className="inline-flex items-center gap-1.5 text-[12px] text-gray-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showCancelled}
+              onChange={(e) => setShowCancelled(e.target.checked)}
+            />
+            <span>Bekor qilinganlarni ko&apos;rsatish</span>
+          </label>
+        </div>
+      </div>
+
+      {/* 4 Compact Summary Cells */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-[#D1D5DB] divide-y sm:divide-y-0 sm:divide-x divide-[#D1D5DB] bg-white">
+        <div className="p-2.5">
+          <div className="text-[11px] text-gray-500 uppercase">Olib kelingan miqdor</div>
+          <div className="text-[15px] font-bold text-gray-900 tabular-nums mt-0.5">
+            {formatQty(summary?.brought_quantity)} {summary?.category.unit_label}
+            {summary?.category.secondary_unit_label && Number(summary.brought_secondary) > 0
+              ? ` (${formatQty(summary.brought_secondary)} ${summary.category.secondary_unit_label})`
+              : ""}
+          </div>
+        </div>
+        <div className="p-2.5">
+          <div className="text-[11px] text-gray-500 uppercase">Sarflangan / Ko&apos;chirilgan</div>
+          <div className="text-[15px] font-bold text-gray-900 tabular-nums mt-0.5">
+            {formatQty(summary?.used_quantity)} {summary?.category.unit_label}
+          </div>
+        </div>
+        <div className="p-2.5">
+          <div className="text-[11px] text-gray-500 uppercase">Omborda qolgan qoldiq</div>
+          <div className="text-[15px] font-bold text-[#107C41] tabular-nums mt-0.5">
+            {formatQty(summary?.remaining_quantity)} {summary?.category.unit_label}
+          </div>
+        </div>
+        <div className="p-2.5">
+          <div className="text-[11px] text-gray-500 uppercase">Berilgan pullar / Qarz (UZS)</div>
+          <div className="text-[13px] font-bold tabular-nums mt-0.5 flex items-center justify-between gap-2">
+            <span className="text-[#15803D]">{formatMoney(summary?.paid_uzs)}</span>
+            <span className="text-gray-400">|</span>
+            <span className="text-[#B91C1C]">{formatMoney(summary?.debt_uzs)}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Excel Sub-Tabs */}
+      <div className="flex border-b border-[#D1D5DB] gap-1">
+        {(
+          [
+            ["incomes", "Kirimlar jadvali"],
+            ["expenses", "Sarflar (Chiqim)"],
+            ["transfers", "Obyektlararo ko'chirish"],
+            ["payments", "Yetkazib beruvchiga to'lovlar"],
+          ] as [SubTab, string][]
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            className={`px-3 py-1.5 text-[12px] font-semibold border border-b-0 ${
+              tab === key
+                ? "bg-[#107C41] text-white border-[#107C41]"
+                : "bg-[#F3F4F6] text-gray-700 border-[#D1D5DB] hover:bg-gray-200"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Main Excel Grid Table */}
+      <div className="overflow-x-auto border border-[#D1D5DB]">
+        {tab === "incomes" && (
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th>№</th>
+                <th>Sana</th>
+                <th>Loyiha</th>
+                <th>Yetkazib beruvchi</th>
+                <th>Material</th>
+                <th className="text-right">Miqdor / Razmer</th>
+                <th className="text-right">Narx</th>
+                <th className="text-right">Jami summa (UZS)</th>
+                <th className="text-right">To&apos;langan</th>
+                <th className="text-right">Qarz</th>
+                <th>Holati</th>
+                <th>Xodim</th>
+                {canWrite && <th>Amal</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {loadingIncomes && (
+                <tr>
+                  <td colSpan={canWrite ? 13 : 12} className="text-center py-6 text-gray-500">
+                    Yuklanmoqda...
+                  </td>
+                </tr>
+              )}
+              {!loadingIncomes && incomes.length === 0 && (
+                <tr>
+                  <td colSpan={canWrite ? 13 : 12} className="text-center py-6 text-gray-500">
+                    Ma&apos;lumot topilmadi
+                  </td>
+                </tr>
+              )}
+              {incomes.map((row, idx) => (
+                <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                  <td className="tabular-nums text-gray-500">{idx + 1}</td>
+                  <td className="whitespace-nowrap tabular-nums">{row.date}</td>
+                  <td>{row.project_name}</td>
+                  <td>{row.supplier_name}</td>
+                  <td>
+                    <div className="font-medium">{row.material_name}</div>
+                    {row.invoice_number && (
+                      <div className="text-[11px] text-gray-500">Hujjat: {row.invoice_number}</div>
+                    )}
+                  </td>
+                  <td className="num-cell">
+                    {formatQty(row.quantity)} {row.material_unit}
+                    {row.secondary_quantity && Number(row.secondary_quantity) > 0 && (
+                      <div className="text-[11px] text-gray-500">
+                        ({formatQty(row.secondary_quantity)} {row.material_secondary_unit})
+                      </div>
+                    )}
+                    {row.size_spec && <div className="text-[11px] text-gray-600">Razmer: {row.size_spec}</div>}
+                  </td>
+                  <td className="num-cell">
+                    {formatMoney(row.unit_price)} {row.currency}
+                    {row.currency === "USD" && (
+                      <div className="text-[10px] text-gray-500">Kurs: {formatMoney(row.exchange_rate)}</div>
+                    )}
+                  </td>
+                  <td className="num-cell font-semibold">{formatMoney(row.total_price_uzs)}</td>
+                  <td className="num-cell text-[#15803D]">
+                    {formatMoney(row.total_paid_uzs)}
+                    <div className="text-[10px] text-gray-500">{paymentMethodLabel(row.payment_method)}</div>
+                  </td>
+                  <td className="num-cell text-[#B91C1C] font-semibold">{formatMoney(row.debt_uzs)}</td>
+                  <td>
+                    {row.is_cancelled ? (
+                      <span className="text-[#B91C1C] text-[11px] font-semibold" title={row.cancel_reason}>
+                        Bekor qilingan
+                      </span>
+                    ) : (
+                      <span className="text-[#15803D] text-[11px] font-semibold">Faol</span>
+                    )}
+                  </td>
+                  <td className="text-[12px] text-gray-700">{row.created_by_name}</td>
+                  {canWrite && (
+                    <td>
+                      {!row.is_cancelled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelError("");
+                            setCancelTarget({
+                              endpoint: `/warehouse/incomes/${row.id}/cancel/`,
+                              title: `Kirim #${row.id} (${row.material_name})`,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] text-[#B91C1C] hover:underline"
+                          title="Bekor qilish"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>Bekor</span>
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={5}>JAMI (faol yozuvlar):</td>
+                <td className="num-cell">{formatQty(sumQty)}</td>
+                <td />
+                <td className="num-cell">{formatMoney(sumTotal)}</td>
+                <td className="num-cell text-[#15803D]">{formatMoney(sumPaid)}</td>
+                <td className="num-cell text-[#B91C1C]">{formatMoney(sumDebt)}</td>
+                <td colSpan={canWrite ? 3 : 2} />
+              </tr>
+            </tfoot>
+          </table>
+        )}
+
+        {tab === "expenses" && (
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th>№</th>
+                <th>Sana</th>
+                <th>Loyiha</th>
+                <th>Material</th>
+                <th className="text-right">Sarflangan miqdor</th>
+                <th className="text-right">Tannarx (UZS)</th>
+                <th>Blok / Qavat</th>
+                <th>Izoh</th>
+                <th>Holati</th>
+                {canWrite && <th>Amal</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {expenses.map((row, idx) => (
+                <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                  <td>{idx + 1}</td>
+                  <td className="tabular-nums">{row.date}</td>
+                  <td>{row.project_name}</td>
+                  <td className="font-medium">{row.material_name}</td>
+                  <td className="num-cell">
+                    {formatQty(row.quantity)} {row.material_unit}
+                  </td>
+                  <td className="num-cell">{formatMoney(row.total_cost_uzs)}</td>
+                  <td>{row.block_or_floor || "-"}</td>
+                  <td className="text-[12px] text-gray-600">{row.notes}</td>
+                  <td>{row.is_cancelled ? "Bekor" : "Faol"}</td>
+                  {canWrite && (
+                    <td>
+                      {!row.is_cancelled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelError("");
+                            setCancelTarget({
+                              endpoint: `/warehouse/expenses/${row.id}/cancel/`,
+                              title: `Sarf #${row.id} (${row.material_name})`,
+                            });
+                          }}
+                          className="text-[11px] text-[#B91C1C] hover:underline"
+                        >
+                          Bekor
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+              {expenses.length === 0 && (
+                <tr>
+                  <td colSpan={canWrite ? 10 : 9} className="text-center py-6 text-gray-500">
+                    Sarf yozuvlari yo&apos;q
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={4}>JAMI SARF:</td>
+                <td className="num-cell">
+                  {formatQty(expenses.filter((e) => !e.is_cancelled).reduce((a, b) => a + Number(b.quantity), 0))}
+                </td>
+                <td className="num-cell">
+                  {formatMoney(expenses.filter((e) => !e.is_cancelled).reduce((a, b) => a + Number(b.total_cost_uzs), 0))}
+                </td>
+                <td colSpan={canWrite ? 4 : 3} />
+              </tr>
+            </tfoot>
+          </table>
+        )}
+
+        {tab === "transfers" && (
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th>№</th>
+                <th>Sana</th>
+                <th>Qayerdan</th>
+                <th>Qayerga</th>
+                <th>Material</th>
+                <th className="text-right">Miqdor</th>
+                <th>Izoh</th>
+                <th>Holati</th>
+                {canWrite && <th>Amal</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {transfers.map((row, idx) => (
+                <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                  <td>{idx + 1}</td>
+                  <td className="tabular-nums">{row.date}</td>
+                  <td>{row.from_project_name}</td>
+                  <td className="font-medium text-[#107C41]">{row.to_project_name}</td>
+                  <td>{row.material_name}</td>
+                  <td className="num-cell">
+                    {formatQty(row.quantity)} {row.material_unit}
+                  </td>
+                  <td>{row.notes}</td>
+                  <td>{row.is_cancelled ? "Bekor" : "Faol"}</td>
+                  {canWrite && (
+                    <td>
+                      {!row.is_cancelled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelError("");
+                            setCancelTarget({
+                              endpoint: `/warehouse/transfers/${row.id}/cancel/`,
+                              title: `Ko'chirish #${row.id} (${row.material_name})`,
+                            });
+                          }}
+                          className="text-[11px] text-[#B91C1C] hover:underline"
+                        >
+                          Bekor
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+              {transfers.length === 0 && (
+                <tr>
+                  <td colSpan={canWrite ? 9 : 8} className="text-center py-6 text-gray-500">
+                    Ko&apos;chirishlar topilmadi
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={5}>JAMI KO&apos;CHIRILGAN:</td>
+                <td className="num-cell">
+                  {formatQty(transfers.filter((t) => !t.is_cancelled).reduce((a, b) => a + Number(b.quantity), 0))}
+                </td>
+                <td colSpan={canWrite ? 3 : 2} />
+              </tr>
+            </tfoot>
+          </table>
+        )}
+
+        {tab === "payments" && (
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th>№</th>
+                <th>Sana</th>
+                <th>Loyiha</th>
+                <th>Yetkazib beruvchi</th>
+                <th>Usul</th>
+                <th className="text-right">Summa (UZS)</th>
+                <th>Izoh</th>
+                <th>Holati</th>
+                {canWrite && <th>Amal</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {payments.map((row, idx) => (
+                <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                  <td>{idx + 1}</td>
+                  <td className="tabular-nums">{row.date}</td>
+                  <td>{row.project_name}</td>
+                  <td className="font-medium">{row.supplier_name}</td>
+                  <td>{paymentMethodLabel(row.payment_method)}</td>
+                  <td className="num-cell text-[#15803D] font-semibold">{formatMoney(row.amount_uzs)}</td>
+                  <td>{row.notes}</td>
+                  <td>{row.is_cancelled ? "Bekor" : "Faol"}</td>
+                  {canWrite && (
+                    <td>
+                      {!row.is_cancelled && !row.material_income && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelError("");
+                            setCancelTarget({
+                              endpoint: `/finance/supplier-payments/${row.id}/cancel/`,
+                              title: `To'lov #${row.id} (${row.supplier_name})`,
+                            });
+                          }}
+                          className="text-[11px] text-[#B91C1C] hover:underline"
+                        >
+                          Bekor
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+              {payments.length === 0 && (
+                <tr>
+                  <td colSpan={canWrite ? 9 : 8} className="text-center py-6 text-gray-500">
+                    To&apos;lovlar topilmadi
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={5}>JAMI TO&apos;LANGAN:</td>
+                <td className="num-cell text-[#15803D]">
+                  {formatMoney(payments.filter((p) => !p.is_cancelled).reduce((a, b) => a + Number(b.amount_uzs), 0))}
+                </td>
+                <td colSpan={canWrite ? 3 : 2} />
+              </tr>
+            </tfoot>
+          </table>
+        )}
+      </div>
+
+      <CancelModal
+        open={Boolean(cancelTarget)}
+        title={cancelTarget?.title ?? ""}
+        loading={cancelMutation.isPending}
+        error={cancelError}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={(reason) => {
+          if (cancelTarget) {
+            cancelMutation.mutate({ endpoint: cancelTarget.endpoint, reason });
+          }
+        }}
+      />
+    </div>
+  );
+}

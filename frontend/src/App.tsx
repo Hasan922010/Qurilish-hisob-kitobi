@@ -1,0 +1,89 @@
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Layout } from "./components/Layout";
+import { useAuthStore } from "./store/useAuthStore";
+import { LoginPage } from "./pages/LoginPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { MaterialCategoryPage } from "./pages/MaterialCategoryPage";
+import { MonthlyChartsPage } from "./pages/MonthlyChartsPage";
+import { DailyExpensesPage } from "./pages/DailyExpensesPage";
+import { PayrollPage } from "./pages/PayrollPage";
+import { OperatorDeskPage } from "./pages/OperatorDeskPage";
+import { ReportsPage } from "./pages/ReportsPage";
+import { AdminPanelPage } from "./pages/AdminPanelPage";
+import type { UserRole } from "./types";
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      retry: 1,
+      staleTime: 10_000,
+    },
+  },
+});
+
+function ProtectedRoute({
+  children,
+  roles,
+}: {
+  children: React.ReactNode;
+  roles?: UserRole[];
+}) {
+  const token = useAuthStore((s) => s.accessToken);
+  const user = useAuthStore((s) => s.user);
+
+  if (!token || !user) {
+    return <Navigate to="/login" replace />;
+  }
+  if (roles && !roles.includes(user.role)) {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<DashboardPage />} />
+            <Route path="materials/:code" element={<MaterialCategoryPage />} />
+            <Route path="monthly-charts" element={<MonthlyChartsPage />} />
+            <Route path="daily-expenses" element={<DailyExpensesPage />} />
+            <Route path="payroll" element={<PayrollPage />} />
+            <Route path="reports" element={<ReportsPage />} />
+            <Route
+              path="operator-desk"
+              element={
+                <ProtectedRoute roles={["SUPERADMIN", "OPERATOR"]}>
+                  <OperatorDeskPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="admin-panel"
+              element={
+                <ProtectedRoute roles={["SUPERADMIN"]}>
+                  <AdminPanelPage />
+                </ProtectedRoute>
+              }
+            />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </QueryClientProvider>
+  );
+}
+
+export default App;

@@ -1,0 +1,291 @@
+from datetime import date
+from decimal import Decimal
+import io
+from xml.sax.saxutils import escape as xml_escape
+
+from django.http import HttpResponse
+from django.utils import timezone
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from rest_framework.views import APIView
+
+from apps.finance.services import (
+    get_daily_expenses,
+    get_dashboard_summary,
+    get_monthly_summary,
+)
+from apps.users.permissions import CanExportReports, scope_queryset
+from apps.warehouse.models import MaterialIncome
+
+THIN_GRAY = Side(border_style="thin", color="D1D5DB")
+CELL_BORDER = Border(left=THIN_GRAY, right=THIN_GRAY, top=THIN_GRAY, bottom=THIN_GRAY)
+HEADER_FILL = PatternFill(start_color="107C41", end_color="107C41", fill_type="solid")
+HEADER_FONT = Font(color="FFFFFF", bold=True, size=10)
+TOTAL_FILL = PatternFill(start_color="F3F4F6", end_color="F3F4F6", fill_type="solid")
+TOTAL_FONT = Font(bold=True, size=10)
+
+
+def _safe_excel_val(val):
+    """Neutralize Excel formula injection on untrusted text strings (CWE-1236)."""
+    if isinstance(val, Decimal):
+        return float(val)
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return f"'{val}"
+    return val
+
+
+def _fmt_num(val) -> str:
+    try:
+        return f"{Decimal(str(val)):,.2f}".replace(",", " ")
+    except Exception:
+        return str(val)
+
+
+def _build_report_rows(request):
+    report_type = request.query_params.get("report", "dashboard")
+    project_raw = request.query_params.get("project")
+    pid = int(project_raw) if project_raw and project_raw.isdigit() else None
+    category_code = request.query_params.get("category", "")
+    raw_date = request.query_params.get("date")
+    raw_year = request.query_params.get("year")
+    target_date = date.fromisoformat(raw_date) if raw_date else timezone.localdate()
+    year = int(raw_year) if raw_year and raw_year.isdigit() else timezone.localdate().year
+
+    if report_type == "material" and category_code:
+        qs = MaterialIncome.objects.select_related("project", "material__category", "supplier", "created_by").filter(
+            material__category__code=category_code, is_cancelled=False
+        )
+        qs = scope_queryset(qs, request.user, project_field="project", operator_own_only=True)
+        if pid:
+            qs = qs.filter(project_id=pid)
+        title = f"Material hisoboti: {category_code}"
+        headers = ["#", "Sana", "Loyiha", "Yetkazib beruvchi", "Material", "Miqdor", "Narx", "Jami (UZS)", "To'langan (UZS)", "Qarz (UZS)", "Holati"]
+        rows = []
+        t_qty = Decimal("0.00")
+        t_sum = Decimal("0.00")
+        t_paid = Decimal("0.00")
+        for idx, inc in enumerate(qs[:1000], start=1):
+            paid = inc.paid_amount_uzs
+            debt = inc.total_price_uzs - paid
+            t_qty += inc.quantity
+            t_sum += inc.total_price_uzs
+            t_paid += paid
+            qty_str = f"{inc.quantity:.2f} {inc.material.unit}"
+            if inc.size_spec:
+                qty_str += f" ({inc.size_spec})"
+            rows.append(
+                [
+                    idx,
+                    inc.date.isoformat(),
+                    inc.project.name,
+                    inc.supplier.name,
+                    inc.material.name,
+                    qty_str,
+                    f"{inc.unit_price:.2f} {inc.currency}",
+                    inc.total_price_uzs,
+                    paid,
+                    debt,
+                    "Faol",
+                ]
+            )
+        total_row = ["JAMI", "", "", "", "", f"{t_qty:.2f}", "", t_sum, t_paid, t_sum - t_paid, ""]
+        return title, f"material_{category_code}.xlsx", headers, rows, total_row, [7, 8, 9]
+
+    if report_type == "daily":
+        daily = get_daily_expenses(request.user, target_date, project_id=pid)
+        title = f"Kunlik xarajatlar — {daily['date']}"
+        headers = ["#", "Sana", "Loyiha", "Bo'lim", "Tavsif", "To'lov turi", "Summa (UZS)", "Kiritgan xodim"]
+        rows = []
+        for idx, item in enumerate(daily["items"], start=1):
+            pm = "Naqd" if item["payment_method"] == "CASH" else "Shotdan"
+            rows.append(
+                [
+                    idx,
+                    item["date"],
+                    item["project_name"],
+                    item["source_label"],
+                    item["title"],
+                    pm,
+                    Decimal(item["amount_uzs"]),
+                    item["created_by_name"],
+                ]
+            )
+        total_row = ["KUNLIK JAMI", "", "", "", "", "", Decimal(daily["totals"]["total_uzs"]), ""]
+        return title, f"kunlik_xarajat_{daily['date']}.xlsx", headers, rows, total_row, [6]
+
+    if report_type == "monthly":
+        monthly = get_monthly_summary(request.user, year, project_id=pid)
+        title = f"Oylik moliyaviy hisobot — {year}"
+        headers = ["Oy", "Naqd xarajat (UZS)", "Shotdan xarajat (UZS)", "Jami xarajat (UZS)", "Jami tushum (UZS)", "Sof qoldiq (UZS)"]
+        rows = [
+            [
+                m["month_name"],
+                Decimal(m["cash_expense_uzs"]),
+                Decimal(m["bank_expense_uzs"]),
+                Decimal(m["total_expense_uzs"]),
+                Decimal(m["total_revenue_uzs"]),
+                Decimal(m["net_uzs"]),
+            ]
+            for m in monthly["months"]
+        ]
+        tot = monthly["totals"]
+        total_row = [
+            "JAMI",
+            Decimal(tot["cash_expense_uzs"]),
+            Decimal(tot["bank_expense_uzs"]),
+            Decimal(tot["total_expense_uzs"]),
+            Decimal(tot["total_revenue_uzs"]),
+            Decimal(tot["net_uzs"]),
+        ]
+        return title, f"oylik_hisobot_{year}.xlsx", headers, rows, total_row, [1, 2, 3, 4, 5]
+
+    # Default: Dashboard summary (all 16 cards)
+    summary = get_dashboard_summary(request.user, project_id=pid)
+    title = f"Asosiy Panel Jamlanmasi — {summary['today_date']}"
+    headers = ["#", "Bo'lim / Karta", "Miqdor / Qoldiq", "Berilgan / Xarajat (UZS)", "Qarz / Tushum (UZS)", "Qoldiq / Izoh (UZS)"]
+    rows = []
+    t_paid = Decimal("0.00")
+    t_debt = Decimal("0.00")
+    for idx, card in enumerate(summary["cards"], start=1):
+        kind = card["kind"]
+        if kind == "material":
+            qty = f"{card['total_quantity']} {card['unit_label']} (Qoldiq: {card['remaining_quantity']})"
+            paid = Decimal(card["paid_uzs"])
+            debt = Decimal(card["debt_uzs"])
+            t_paid += paid
+            t_debt += debt
+            rows.append([idx, card["title"], qty, paid, debt, Decimal(card["total_cost_uzs"])])
+        elif kind == "extra_expense":
+            val = Decimal(card["total_uzs"])
+            t_paid += val
+            rows.append([idx, card["title"], "-", val, Decimal("0.00"), val])
+        elif kind == "payroll":
+            paid = Decimal(card["paid_uzs"])
+            debt = Decimal(card["debt_uzs"])
+            t_paid += paid
+            t_debt += debt
+            rows.append([idx, card["title"], "-", paid, debt, Decimal(card["accrued_uzs"])])
+        elif kind == "finance_total":
+            rows.append(
+                [
+                    idx,
+                    card["title"],
+                    "Shot + Naqd",
+                    Decimal(card["total_expense_uzs"]),
+                    Decimal(card["total_revenue_uzs"]),
+                    Decimal(card["net_balance_uzs"]),
+                ]
+            )
+        else:
+            rows.append(
+                [
+                    idx,
+                    card["title"],
+                    "-",
+                    Decimal(card["expense_uzs"]),
+                    Decimal(card["revenue_uzs"]),
+                    Decimal(card["balance_uzs"]),
+                ]
+            )
+    total_row = ["JAMI (Materiallar+Ish+Xarajat)", "", "", t_paid, t_debt, ""]
+    return title, f"asosiy_panel_{summary['today_date']}.xlsx", headers, rows, total_row, [3, 4, 5]
+
+
+class ExcelExportView(APIView):
+    permission_classes = [CanExportReports]
+
+    def get(self, request):
+        title, filename, headers, rows, total_row, money_cols = _build_report_rows(request)
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Hisobot"
+
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
+        title_cell = ws.cell(row=1, column=1, value=title)
+        title_cell.font = Font(bold=True, size=13, color="107C41")
+
+        for c_idx, h in enumerate(headers, start=1):
+            cell = ws.cell(row=3, column=c_idx, value=h)
+            cell.fill = HEADER_FILL
+            cell.font = HEADER_FONT
+            cell.border = CELL_BORDER
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+
+        for r_idx, row in enumerate(rows, start=4):
+            for c_idx, val in enumerate(row, start=1):
+                cell = ws.cell(row=r_idx, column=c_idx, value=_safe_excel_val(val))
+                cell.border = CELL_BORDER
+                if (c_idx - 1) in money_cols:
+                    cell.number_format = "#,##0.00"
+                    cell.alignment = Alignment(horizontal="right")
+
+        tot_r = len(rows) + 4
+        for c_idx, val in enumerate(total_row, start=1):
+            cell = ws.cell(row=tot_r, column=c_idx, value=_safe_excel_val(val))
+            cell.fill = TOTAL_FILL
+            cell.font = TOTAL_FONT
+            cell.border = CELL_BORDER
+            if (c_idx - 1) in money_cols and val != "":
+                cell.number_format = "#,##0.00"
+                cell.alignment = Alignment(horizontal="right")
+
+        for c_idx in range(1, len(headers) + 1):
+            ws.column_dimensions[get_column_letter(c_idx)].width = 20 if c_idx > 1 else 10
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        resp = HttpResponse(
+            buf.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        resp["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return resp
+
+
+class PdfExportView(APIView):
+    permission_classes = [CanExportReports]
+
+    def get(self, request):
+        title, filename, headers, rows, total_row, money_cols = _build_report_rows(request)
+        pdf_name = filename.replace(".xlsx", ".pdf")
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=20, rightMargin=20, topMargin=24, bottomMargin=24)
+        styles = getSampleStyleSheet()
+        elements = [Paragraph(f"<b>{xml_escape(title)}</b>", styles["Heading2"]), Spacer(1, 8)]
+
+        formatted_rows = [headers]
+        for r in rows:
+            formatted_rows.append(
+                [_fmt_num(v) if isinstance(v, Decimal) else str(v) for v in r]
+            )
+        formatted_rows.append(
+            [_fmt_num(v) if isinstance(v, Decimal) else str(v) for v in total_row]
+        )
+
+        table = Table(formatted_rows, repeatRows=1)
+        table_style = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#107C41")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D1D5DB")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F9FAFB")]),
+            ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F3F4F6")),
+            ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+        ]
+        for col_idx in money_cols:
+            table_style.append(("ALIGN", (col_idx, 1), (col_idx, -1), "RIGHT"))
+        table.setStyle(TableStyle(table_style))
+        elements.append(table)
+        doc.build(elements)
+
+        buf.seek(0)
+        resp = HttpResponse(buf.getvalue(), content_type="application/pdf")
+        resp["Content-Disposition"] = f'attachment; filename="{pdf_name}"'
+        return resp

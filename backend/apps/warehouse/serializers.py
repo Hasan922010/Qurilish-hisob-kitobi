@@ -1,0 +1,247 @@
+from decimal import Decimal
+from django.db.models import Sum
+from django.db.models.functions import Coalesce
+from rest_framework import serializers
+from apps.warehouse.models import (
+    Material,
+    MaterialCategory,
+    MaterialExpense,
+    MaterialIncome,
+    MaterialTransfer,
+    ProjectStock,
+    Supplier,
+)
+
+
+class SupplierSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Supplier
+        fields = ["id", "name", "phone", "inn", "contact_person", "notes", "created_at"]
+        read_only_fields = ["created_at"]
+
+
+class MaterialCategorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MaterialCategory
+        fields = ["id", "code", "name", "unit_label", "secondary_unit_label", "display_order", "is_system"]
+
+
+class MaterialSerializer(serializers.ModelSerializer):
+    category_code = serializers.CharField(source="category.code", read_only=True)
+    category_name = serializers.CharField(source="category.name", read_only=True)
+
+    class Meta:
+        model = Material
+        fields = [
+            "id",
+            "category",
+            "category_code",
+            "category_name",
+            "name",
+            "unit",
+            "secondary_unit",
+            "min_stock_alert",
+        ]
+
+
+class MaterialIncomeSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    material_unit = serializers.CharField(source="material.unit", read_only=True)
+    material_secondary_unit = serializers.CharField(source="material.secondary_unit", read_only=True)
+    category_code = serializers.CharField(source="material.category.code", read_only=True)
+    supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+    total_paid_uzs = serializers.SerializerMethodField()
+    debt_uzs = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MaterialIncome
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "material",
+            "material_name",
+            "material_unit",
+            "material_secondary_unit",
+            "category_code",
+            "supplier",
+            "supplier_name",
+            "quantity",
+            "secondary_quantity",
+            "size_spec",
+            "unit_price",
+            "currency",
+            "exchange_rate",
+            "total_price_uzs",
+            "paid_amount_uzs",
+            "total_paid_uzs",
+            "debt_uzs",
+            "payment_method",
+            "invoice_number",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = [
+            "total_price_uzs",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+        ]
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return ""
+        return obj.created_by.full_name or obj.created_by.username
+
+    def get_total_paid_uzs(self, obj):
+        if obj.is_cancelled:
+            return "0.00"
+        if hasattr(obj, "linked_paid_uzs") and obj.linked_paid_uzs is not None:
+            return f"{obj.linked_paid_uzs:.2f}"
+        paid = obj.payments.filter(is_cancelled=False).aggregate(
+            s=Coalesce(Sum("amount_uzs"), Decimal("0.00"))
+        )["s"]
+        return f"{paid:.2f}"
+
+    def get_debt_uzs(self, obj):
+        if obj.is_cancelled:
+            return "0.00"
+        paid = Decimal(self.get_total_paid_uzs(obj))
+        return f"{(obj.total_price_uzs - paid):.2f}"
+
+
+class MaterialExpenseSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    material_unit = serializers.CharField(source="material.unit", read_only=True)
+    category_code = serializers.CharField(source="material.category.code", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MaterialExpense
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "material",
+            "material_name",
+            "material_unit",
+            "category_code",
+            "quantity",
+            "secondary_quantity",
+            "unit_cost_snapshot",
+            "total_cost_uzs",
+            "block_or_floor",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = [
+            "unit_cost_snapshot",
+            "total_cost_uzs",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+        ]
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return ""
+        return obj.created_by.full_name or obj.created_by.username
+
+
+class MaterialTransferSerializer(serializers.ModelSerializer):
+    from_project_name = serializers.CharField(source="from_project.name", read_only=True)
+    to_project_name = serializers.CharField(source="to_project.name", read_only=True)
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    material_unit = serializers.CharField(source="material.unit", read_only=True)
+    category_code = serializers.CharField(source="material.category.code", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MaterialTransfer
+        fields = [
+            "id",
+            "from_project",
+            "from_project_name",
+            "to_project",
+            "to_project_name",
+            "material",
+            "material_name",
+            "material_unit",
+            "category_code",
+            "quantity",
+            "secondary_quantity",
+            "unit_cost_snapshot",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = [
+            "unit_cost_snapshot",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+        ]
+
+    def get_created_by_name(self, obj):
+        if not obj.created_by:
+            return ""
+        return obj.created_by.full_name or obj.created_by.username
+
+
+class ProjectStockSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    material_unit = serializers.CharField(source="material.unit", read_only=True)
+    material_secondary_unit = serializers.CharField(source="material.secondary_unit", read_only=True)
+    category_code = serializers.CharField(source="material.category.code", read_only=True)
+    min_stock_alert = serializers.DecimalField(
+        source="material.min_stock_alert", max_digits=18, decimal_places=2, read_only=True
+    )
+    is_low_stock = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProjectStock
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "material",
+            "material_name",
+            "material_unit",
+            "material_secondary_unit",
+            "category_code",
+            "quantity_remaining",
+            "secondary_remaining",
+            "average_unit_price_uzs",
+            "total_value_uzs",
+            "min_stock_alert",
+            "is_low_stock",
+            "updated_at",
+        ]
+
+    def get_is_low_stock(self, obj):
+        return obj.material.min_stock_alert > 0 and obj.quantity_remaining <= obj.material.min_stock_alert
+
+
+class CancelReasonSerializer(serializers.Serializer):
+    cancel_reason = serializers.CharField(min_length=3, max_length=500)

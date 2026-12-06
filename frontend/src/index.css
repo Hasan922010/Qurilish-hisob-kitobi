@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #ffffff;
+    color: #111827;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+  }
+}
+
+@layer components {
+  .excel-table {
+    @apply w-full border-collapse text-[13px] bg-white;
+  }
+  .excel-table th {
+    @apply border border-[#D1D5DB] bg-[#F3F4F6] px-2.5 py-1.5 text-left font-semibold text-gray-800 whitespace-nowrap;
+  }
+  .excel-table td {
+    @apply border border-[#D1D5DB] px-2.5 py-1.5 align-middle;
+  }
+  .excel-table tbody tr:nth-child(even) {
+    @apply bg-[#F9FAFB];
+  }
+  .excel-table tbody tr:hover {
+    @apply bg-[#ECFDF5]/60;
+  }
+  .excel-table tfoot td {
+    @apply border border-[#D1D5DB] bg-[#F3F4F6] px-2.5 py-2 font-bold text-gray-900;
+  }
+  .num-cell {
+    @apply text-right tabular-nums whitespace-nowrap;
+  }
+  .excel-input {
+    @apply border border-[#D1D5DB] bg-white px-2.5 py-1.5 text-[13px] text-gray-900 focus:outline-none focus:border-[#107C41] focus:ring-1 focus:ring-[#107C41];
+  }
+  .excel-btn-primary {
+    @apply inline-flex items-center gap-1.5 bg-[#107C41] hover:bg-[#0B5C2F] text-white font-medium px-3 py-1.5 text-[13px] border border-[#0B5C2F] disabled:opacity-50;
+  }
+  .excel-btn-secondary {
+    @apply inline-flex items-center gap-1.5 bg-white hover:bg-[#F3F4F6] text-gray-800 font-medium px-3 py-1.5 text-[13px] border border-[#D1D5DB] disabled:opacity-50;
+  }
+}

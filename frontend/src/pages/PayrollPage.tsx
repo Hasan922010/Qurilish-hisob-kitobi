@@ -1,0 +1,169 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ban, Plus } from "lucide-react";
+import { apiClient, extractErrorMessage } from "../api/client";
+import { CancelModal } from "../components/CancelModal";
+import { useAuthStore } from "../store/useAuthStore";
+import { useUIStore } from "../store/useUIStore";
+import { formatMoney, paymentMethodLabel } from "../utils/format";
+import type { Paginated, WorkerPayroll } from "../types";
+
+export function PayrollPage() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const selectedProjectId = useUIStore((s) => s.selectedProjectId);
+  const addToast = useUIStore((s) => s.addToast);
+  const [showCancelled, setShowCancelled] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<{ id: number; name: string } | null>(null);
+  const [cancelError, setCancelError] = useState("");
+
+  const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
+
+  const { data, isLoading } = useQuery<Paginated<WorkerPayroll>>({
+    queryKey: ["worker-payroll", selectedProjectId, showCancelled],
+    queryFn: async () =>
+      (
+        await apiClient.get("/finance/payroll/", {
+          params: {
+            project: selectedProjectId || undefined,
+            is_cancelled: showCancelled ? undefined : "false",
+          },
+        })
+      ).data,
+  });
+
+  const cancelMut = useMutation({
+    mutationFn: async ({ id, reason }: { id: number; reason: string }) =>
+      apiClient.post(`/finance/payroll/${id}/cancel/`, { cancel_reason: reason }),
+    onSuccess: () => {
+      addToast("warning", "Ishchilar haqi yozuvi bekor qilindi.");
+      setCancelTarget(null);
+      setCancelError("");
+      queryClient.invalidateQueries();
+    },
+    onError: (err) => setCancelError(extractErrorMessage(err)),
+  });
+
+  const rows = data?.results ?? [];
+  const active = rows.filter((r) => !r.is_cancelled);
+  const totAccrued = active.reduce((a, b) => a + Number(b.accrued_amount_uzs), 0);
+  const totPaid = active.reduce((a, b) => a + Number(b.paid_amount_uzs), 0);
+  const totDebt = totAccrued - totPaid;
+
+  return (
+    <div className="space-y-3">
+      <div className="border border-[#D1D5DB] bg-[#F9FAFB] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-[16px] font-bold text-gray-900">Ishchilar haqi va brigada hisob-kitobi</h1>
+        <div className="flex items-center gap-3">
+          <label className="inline-flex items-center gap-1.5 text-[12px]">
+            <input
+              type="checkbox"
+              checked={showCancelled}
+              onChange={(e) => setShowCancelled(e.target.checked)}
+            />
+            <span>Bekor qilinganlar</span>
+          </label>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => navigate("/operator-desk?tab=payroll")}
+              className="excel-btn-primary"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Yangi yozuv</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="border border-[#D1D5DB] overflow-x-auto">
+        <table className="excel-table">
+          <thead>
+            <tr>
+              <th>№</th>
+              <th>Sana</th>
+              <th>Loyiha</th>
+              <th>Ishchi / Brigada</th>
+              <th>Bajarilgan ish</th>
+              <th>To&apos;lov turi</th>
+              <th className="text-right">Hisoblangan (UZS)</th>
+              <th className="text-right">Berilgan pul (UZS)</th>
+              <th className="text-right">Qarz (UZS)</th>
+              <th>Holati</th>
+              {canWrite && <th>Amal</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {isLoading && (
+              <tr>
+                <td colSpan={canWrite ? 11 : 10} className="text-center py-6 text-gray-500">
+                  Yuklanmoqda...
+                </td>
+              </tr>
+            )}
+            {!isLoading && rows.length === 0 && (
+              <tr>
+                <td colSpan={canWrite ? 11 : 10} className="text-center py-6 text-gray-500">
+                  Ma&apos;lumot topilmadi
+                </td>
+              </tr>
+            )}
+            {rows.map((r, idx) => (
+              <tr key={r.id} className={r.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                <td>{idx + 1}</td>
+                <td className="tabular-nums">{r.date}</td>
+                <td>{r.project_name}</td>
+                <td className="font-medium">{r.worker_or_brigade_name}</td>
+                <td>{r.work_description || "-"}</td>
+                <td>{paymentMethodLabel(r.payment_method)}</td>
+                <td className="num-cell">{formatMoney(r.accrued_amount_uzs)}</td>
+                <td className="num-cell text-[#15803D] font-semibold">{formatMoney(r.paid_amount_uzs)}</td>
+                <td className="num-cell text-[#B91C1C] font-semibold">{formatMoney(r.debt_uzs)}</td>
+                <td>{r.is_cancelled ? "Bekor" : "Faol"}</td>
+                {canWrite && (
+                  <td>
+                    {!r.is_cancelled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCancelError("");
+                          setCancelTarget({ id: r.id, name: r.worker_or_brigade_name });
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] text-[#B91C1C] hover:underline"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        <span>Bekor</span>
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={6}>JAMI (faol):</td>
+              <td className="num-cell">{formatMoney(totAccrued)}</td>
+              <td className="num-cell text-[#15803D]">{formatMoney(totPaid)}</td>
+              <td className="num-cell text-[#B91C1C]">{formatMoney(totDebt)}</td>
+              <td colSpan={canWrite ? 2 : 1} />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <CancelModal
+        open={Boolean(cancelTarget)}
+        title={cancelTarget ? `Ishchi haqi #${cancelTarget.id} (${cancelTarget.name})` : ""}
+        loading={cancelMut.isPending}
+        error={cancelError}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={(reason) => {
+          if (cancelTarget) cancelMut.mutate({ id: cancelTarget.id, reason });
+        }}
+      />
+    </div>
+  );
+}

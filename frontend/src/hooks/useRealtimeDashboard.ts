@@ -1,0 +1,100 @@
+import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAuthStore } from "../store/useAuthStore";
+import { useUIStore } from "../store/useUIStore";
+
+function resolveWsBaseUrl(): string {
+  if (import.meta.env.VITE_WS_URL) {
+    return import.meta.env.VITE_WS_URL.replace(/\/$/, "");
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}/ws`;
+}
+
+export function useRealtimeDashboard() {
+  const queryClient = useQueryClient();
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const selectedProjectId = useUIStore((s) => s.selectedProjectId);
+  const setWsConnected = useUIStore((s) => s.setWsConnected);
+  const addToast = useUIStore((s) => s.addToast);
+  const retryRef = useRef(0);
+
+  useEffect(() => {
+    if (!accessToken) {
+      setWsConnected(false);
+      return;
+    }
+
+    let socket: WebSocket | null = null;
+    let timer: number | null = null;
+    let closedByEffect = false;
+
+    const connect = () => {
+      const wsBase = resolveWsBaseUrl();
+      const path = selectedProjectId ? `/projects/${selectedProjectId}/` : "/dashboard/";
+      const url = `${wsBase}${path}?token=${encodeURIComponent(accessToken)}`;
+
+      socket = new WebSocket(url);
+
+      socket.onopen = () => {
+        retryRef.current = 0;
+        setWsConnected(true);
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.event_type === "CONNECTED") return;
+
+          if (msg.event_type === "LOW_STOCK_ALERT" && msg.alert) {
+            addToast(
+              "warning",
+              `Kam qoldiq! ${msg.alert.project_name}: ${msg.alert.material_name} (${msg.alert.remaining} ${msg.alert.unit} qoldi)`
+            );
+          } else if (msg.event_type === "CANCELLED_TRANSACTION" && msg.feed_item) {
+            addToast("warning", msg.feed_item.summary);
+          } else if (msg.event_type === "NEW_TRANSACTION" && msg.feed_item) {
+            addToast("success", msg.feed_item.summary);
+          }
+
+          // Invalidate cached queries so role-scoped tables and 4x4 cards update live
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          queryClient.invalidateQueries({ queryKey: ["category-summary"] });
+          queryClient.invalidateQueries({ queryKey: ["material-incomes"] });
+          queryClient.invalidateQueries({ queryKey: ["material-expenses"] });
+          queryClient.invalidateQueries({ queryKey: ["material-transfers"] });
+          queryClient.invalidateQueries({ queryKey: ["supplier-payments"] });
+          queryClient.invalidateQueries({ queryKey: ["project-stocks"] });
+          queryClient.invalidateQueries({ queryKey: ["daily-expenses"] });
+          queryClient.invalidateQueries({ queryKey: ["monthly-charts"] });
+          queryClient.invalidateQueries({ queryKey: ["worker-payroll"] });
+          queryClient.invalidateQueries({ queryKey: ["audit-feed"] });
+        } catch {
+          // ignore malformed frames
+        }
+      };
+
+      socket.onclose = () => {
+        setWsConnected(false);
+        if (!closedByEffect) {
+          const delay = Math.min(15000, 1500 * Math.pow(1.6, retryRef.current));
+          retryRef.current += 1;
+          timer = window.setTimeout(connect, delay);
+        }
+      };
+
+      socket.onerror = () => {
+        socket?.close();
+      };
+    };
+
+    connect();
+
+    return () => {
+      closedByEffect = true;
+      if (timer) window.clearTimeout(timer);
+      socket?.close();
+      setWsConnected(false);
+    };
+  }, [accessToken, selectedProjectId, queryClient, setWsConnected, addToast]);
+}

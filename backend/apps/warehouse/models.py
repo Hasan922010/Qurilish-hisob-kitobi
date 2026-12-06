@@ -1,0 +1,231 @@
+from decimal import Decimal
+from django.core.validators import MinValueValidator
+from django.db import models
+from apps.base import Currency, PaymentMethod, TrackedModel, quantize_money
+
+
+class Supplier(TrackedModel):
+    name = models.CharField(max_length=200, db_index=True)
+    phone = models.CharField(max_length=32, blank=True, default="")
+    inn = models.CharField(max_length=32, blank=True, default="")
+    contact_person = models.CharField(max_length=150, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class MaterialCategory(TrackedModel):
+    code = models.CharField(max_length=32, unique=True, db_index=True)
+    name = models.CharField(max_length=120)
+    unit_label = models.CharField(max_length=40, default="dona")
+    secondary_unit_label = models.CharField(max_length=40, blank=True, default="")
+    display_order = models.PositiveSmallIntegerField(default=100)
+    is_system = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["display_order", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.code} — {self.name}"
+
+
+class Material(TrackedModel):
+    category = models.ForeignKey(
+        MaterialCategory,
+        on_delete=models.PROTECT,
+        related_name="materials",
+    )
+    name = models.CharField(max_length=150)
+    unit = models.CharField(max_length=40)
+    secondary_unit = models.CharField(max_length=40, blank=True, default="")
+    min_stock_alert = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+
+    class Meta:
+        ordering = ["category__display_order", "name"]
+        unique_together = ("category", "name")
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.unit})"
+
+
+class MaterialIncome(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="material_incomes",
+    )
+    material = models.ForeignKey(
+        Material,
+        on_delete=models.PROTECT,
+        related_name="incomes",
+    )
+    supplier = models.ForeignKey(
+        Supplier,
+        on_delete=models.PROTECT,
+        related_name="incomes",
+    )
+    quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    secondary_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    size_spec = models.CharField(max_length=64, blank=True, default="")
+    unit_price = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    total_price_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    paid_amount_uzs = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.BANK_TRANSFER,
+    )
+    invoice_number = models.CharField(max_length=80, blank=True, default="")
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["material", "is_cancelled"]),
+            models.Index(fields=["supplier", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
+        self.exchange_rate = quantize_money(rate)
+        self.total_price_uzs = quantize_money(self.quantity * self.unit_price * self.exchange_rate)
+        super().save(*args, **kwargs)
+
+
+class MaterialExpense(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="material_expenses",
+    )
+    material = models.ForeignKey(
+        Material,
+        on_delete=models.PROTECT,
+        related_name="expenses",
+    )
+    quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    secondary_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    unit_cost_snapshot = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    total_cost_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    block_or_floor = models.CharField(max_length=120, blank=True, default="")
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["material", "is_cancelled"]),
+        ]
+
+
+class MaterialTransfer(TrackedModel):
+    from_project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="transfers_out",
+    )
+    to_project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="transfers_in",
+    )
+    material = models.ForeignKey(
+        Material,
+        on_delete=models.PROTECT,
+        related_name="transfers",
+    )
+    quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    secondary_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    unit_cost_snapshot = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["from_project", "is_cancelled"]),
+            models.Index(fields=["to_project", "is_cancelled"]),
+        ]
+
+
+class ProjectStock(models.Model):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="stocks",
+    )
+    material = models.ForeignKey(
+        Material,
+        on_delete=models.PROTECT,
+        related_name="stocks",
+    )
+    quantity_remaining = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    secondary_remaining = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    average_unit_price_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    total_value_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("project", "material")
+        ordering = ["project_id", "material__category__display_order", "material__name"]
+
+    def __str__(self) -> str:
+        return f"{self.project.code} | {self.material.name}: {self.quantity_remaining}"

@@ -3,8 +3,10 @@ from datetime import date
 from decimal import Decimal
 import io
 
+from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
 from django.core.management import call_command
+from django.db import connections
 from django.test import TestCase, TransactionTestCase
 from openpyxl import load_workbook
 from rest_framework import status
@@ -427,5 +429,8 @@ class WebSocketAuthTests(TransactionTestCase):
             connected, code = await pm_bad.connect()
             self.assertFalse(connected)
             self.assertEqual(code, 4003)
+
+            # Close Channels worker-thread Postgres connection (CONN_MAX_AGE>0) so test DB drops cleanly
+            await database_sync_to_async(connections.close_all)()
 
         asyncio.run(_run())

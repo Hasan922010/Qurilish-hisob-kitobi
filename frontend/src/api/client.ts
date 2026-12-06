@@ -6,6 +6,8 @@ export const API_BASE_URL =
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 15_000,
+  withCredentials: true,
   headers: { "Content-Type": "application/json" },
 });
 
@@ -29,13 +31,8 @@ apiClient.interceptors.response.use(
   (res) => res,
   async (error: AxiosError) => {
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
-    if (error.response?.status === 401 && original && !original._retry) {
-      const refresh = useAuthStore.getState().refreshToken;
-      if (!refresh) {
-        useAuthStore.getState().logout();
-        return Promise.reject(error);
-      }
-
+    const isAuthPath = original?.url?.includes("/auth/login/") || original?.url?.includes("/auth/refresh/");
+    if (error.response?.status === 401 && original && !original._retry && !isAuthPath) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           pendingQueue.push((newToken) => {
@@ -49,10 +46,17 @@ apiClient.interceptors.response.use(
       original._retry = true;
       isRefreshing = true;
       try {
-        const res = await axios.post(`${API_BASE_URL}/auth/refresh/`, { refresh });
+        const res = await axios.post(
+          `${API_BASE_URL}/auth/refresh/`,
+          {},
+          { timeout: 10_000, withCredentials: true }
+        );
         const newAccess: string = res.data.access;
-        const newRefresh: string | undefined = res.data.refresh;
-        useAuthStore.getState().setTokens(newAccess, newRefresh);
+        if (res.data.user) {
+          useAuthStore.getState().setAuth(newAccess, res.data.user);
+        } else {
+          useAuthStore.getState().setAccessToken(newAccess);
+        }
         resolveQueue(newAccess);
         original.headers.Authorization = `Bearer ${newAccess}`;
         return apiClient(original);
@@ -82,6 +86,7 @@ export async function downloadReport(
   const res = await apiClient.get(`/reports/export/${format}/`, {
     params: cleanParams,
     responseType: "blob",
+    timeout: 60_000,
   });
   const url = window.URL.createObjectURL(new Blob([res.data]));
   const a = document.createElement("a");

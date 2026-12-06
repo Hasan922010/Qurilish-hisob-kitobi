@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 import io
+import re
 from xml.sax.saxutils import escape as xml_escape
 
 from django.db.models import Q, Sum
@@ -24,7 +25,7 @@ from apps.finance.services import (
     get_dashboard_summary,
     get_monthly_summary,
 )
-from apps.warehouse.models import MaterialIncome
+from apps.warehouse.models import MaterialCategory, MaterialIncome
 
 THIN_GRAY = Side(border_style="thin", color="D1D5DB")
 CELL_BORDER = Border(left=THIN_GRAY, right=THIN_GRAY, top=THIN_GRAY, bottom=THIN_GRAY)
@@ -73,9 +74,13 @@ def _build_report_rows(request, *, for_pdf: bool = False):
     year = int(raw_year) if raw_year and raw_year.isdigit() else timezone.localdate().year
 
     if report_type == "material" and category_code:
+        cat = MaterialCategory.objects.filter(code=category_code, is_cancelled=False).first()
+        if not cat:
+            raise ValidationError({"category": "Kategoriya topilmadi."})
+        safe_code = re.sub(r"[^A-Za-z0-9_-]", "", cat.code)
         qs = (
             MaterialIncome.objects.select_related("project", "material__category", "supplier", "created_by")
-            .filter(material__category__code=category_code, is_cancelled=False)
+            .filter(material__category=cat, is_cancelled=False)
             .annotate(
                 linked_paid_uzs=Coalesce(
                     Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
@@ -96,7 +101,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             raise ValidationError(
                 {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini (date_from/date_to) tanlang yoki Excel yuklab oling."}
             )
-        title = f"Material hisoboti: {category_code}"
+        title = f"Material hisoboti: {cat.name}"
         headers = ["#", "Sana", "Loyiha", "Yetkazib beruvchi", "Material", "Miqdor", "Narx", "Jami (UZS)", "To'langan (UZS)", "Qarz (UZS)", "Holati"]
         rows = []
         t_qty = Decimal("0.00")
@@ -127,7 +132,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
                 ]
             )
         total_row = ["JAMI", "", "", "", "", f"{t_qty:.2f}", "", t_sum, t_paid, t_sum - t_paid, ""]
-        return title, f"material_{category_code}.xlsx", headers, rows, total_row, [7, 8, 9]
+        return title, f"material_{safe_code}.xlsx", headers, rows, total_row, [7, 8, 9]
 
     if report_type == "daily":
         daily = get_daily_expenses(request.user, target_date, project_id=pid)
@@ -231,6 +236,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
 
 class ExcelExportView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "report_export"
 
     def get(self, request):
         title, filename, headers, rows, total_row, money_cols = _build_report_rows(request, for_pdf=False)
@@ -239,7 +245,7 @@ class ExcelExportView(APIView):
         ws.title = "Hisobot"
 
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
-        title_cell = ws.cell(row=1, column=1, value=title)
+        title_cell = ws.cell(row=1, column=1, value=_safe_excel_val(title))
         title_cell.font = Font(bold=True, size=13, color="107C41")
 
         for c_idx, h in enumerate(headers, start=1):
@@ -283,6 +289,7 @@ class ExcelExportView(APIView):
 
 class PdfExportView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "report_export"
 
     def get(self, request):
         title, filename, headers, rows, total_row, money_cols = _build_report_rows(request, for_pdf=True)

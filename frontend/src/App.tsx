@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { apiClient } from "./api/client";
 import { Layout } from "./components/Layout";
 import { useAuthStore } from "./store/useAuthStore";
 import { LoginPage } from "./pages/LoginPage";
@@ -38,7 +39,11 @@ function ProtectedRoute({
 }) {
   const token = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
+  const authChecked = useAuthStore((s) => s.authChecked);
 
+  if (!authChecked) {
+    return <div className="p-6 text-center text-gray-500">Yuklanmoqda...</div>;
+  }
   if (!token || !user) {
     return <Navigate to="/login" replace />;
   }
@@ -49,6 +54,27 @@ function ProtectedRoute({
 }
 
 export function App() {
+  const setAuth = useAuthStore((s) => s.setAuth);
+  const setAuthChecked = useAuthStore((s) => s.setAuthChecked);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .post("/auth/refresh/")
+      .then((res) => {
+        if (active && res.data?.access && res.data?.user) {
+          setAuth(res.data.access, res.data.user);
+        } else if (active) {
+          setAuthChecked(true);
+        }
+      })
+      .catch(() => {
+        if (active) setAuthChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [setAuth, setAuthChecked]);
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

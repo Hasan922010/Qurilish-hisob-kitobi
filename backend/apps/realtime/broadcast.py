@@ -1,4 +1,5 @@
 import logging
+import time
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.db import transaction
@@ -6,6 +7,18 @@ from apps.realtime.models import AuditLog
 from apps.users.models import UserRole
 
 logger = logging.getLogger(__name__)
+
+# Process-local circuit breaker: stops stalled Redis broadcasts from slowing HTTP saves
+_BREAKER_THRESHOLD = 3
+_BREAKER_COOLDOWN_SEC = 30.0
+_breaker_failures = 0
+_breaker_open_until = 0.0
+
+
+def _reset_breaker():
+    global _breaker_failures, _breaker_open_until
+    _breaker_failures = 0
+    _breaker_open_until = 0.0
 
 
 def serialize_audit_log(log: AuditLog) -> dict:
@@ -52,6 +65,10 @@ def record_audit_and_broadcast(
     operator_group = f"operator_{user.id}" if (user and user.role == UserRole.OPERATOR) else None
 
     def _push():
+        global _breaker_failures, _breaker_open_until
+        now = time.monotonic()
+        if now < _breaker_open_until:
+            return
         channel_layer = get_channel_layer()
         if channel_layer is None:
             return
@@ -86,8 +103,14 @@ def record_audit_and_broadcast(
                     async_to_sync(channel_layer.group_send)(
                         grp, {"type": "dashboard.event", "payload": alert_payload}
                     )
+            _reset_breaker()
         except Exception as exc:
-            logger.warning("WebSocket broadcast skipped: %s", exc)
+            _breaker_failures += 1
+            if _breaker_failures >= _BREAKER_THRESHOLD:
+                _breaker_open_until = now + _BREAKER_COOLDOWN_SEC
+                logger.error("Redis broadcast circuit breaker tripped for %.0fs: %s", _BREAKER_COOLDOWN_SEC, exc)
+            else:
+                logger.warning("WebSocket broadcast skipped (%d/%d): %s", _breaker_failures, _BREAKER_THRESHOLD, exc)
 
     transaction.on_commit(_push)
     return log

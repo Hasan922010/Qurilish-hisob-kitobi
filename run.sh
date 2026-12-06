@@ -21,7 +21,17 @@ PY
 }
 
 if [[ "${1:-}" == "docker" ]]; then
-  [[ -f .env ]] || cp .env.example .env
+  if [[ ! -f .env ]]; then
+    python3 - <<'PY'
+import secrets
+from pathlib import Path
+text = Path(".env.example").read_text()
+text = text.replace("change-me-to-a-long-random-secret-in-production", secrets.token_urlsafe(48))
+text = text.replace("change-me-strong-db-password", secrets.token_urlsafe(24))
+Path(".env").write_text(text)
+PY
+    echo ".env tasodifiy xavfsiz kalitlar bilan yaratildi."
+  fi
   BACKEND_PORT="$(pick_port "${BACKEND_PORT:-8000}")"
   FRONTEND_PORT="$(pick_port "${FRONTEND_PORT:-5173}")"
   BACKEND_PORT="$BACKEND_PORT" FRONTEND_PORT="$FRONTEND_PORT" \

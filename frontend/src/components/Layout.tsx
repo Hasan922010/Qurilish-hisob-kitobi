@@ -58,7 +58,12 @@ export function Layout() {
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const isSuperAdmin = user?.role === "SUPERADMIN";
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await apiClient.post("/auth/logout/");
+    } catch {
+      // Clear local session even if network fails
+    }
     logout();
     navigate("/login");
   };

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { apiClient } from "../api/client";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 
@@ -10,6 +11,8 @@ function resolveWsBaseUrl(): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/ws`;
 }
+
+const MAX_WS_RETRIES = 10;
 
 export function useRealtimeDashboard() {
   const queryClient = useQueryClient();
@@ -29,10 +32,24 @@ export function useRealtimeDashboard() {
     let timer: number | null = null;
     let closedByEffect = false;
 
-    const connect = () => {
+    const connect = async () => {
+      let ticket: string;
+      try {
+        const res = await apiClient.post<{ ticket: string }>("/auth/ws-ticket/");
+        ticket = res.data.ticket;
+      } catch {
+        if (!closedByEffect && retryRef.current < MAX_WS_RETRIES) {
+          const delay = Math.min(15000, 1500 * Math.pow(1.6, retryRef.current));
+          retryRef.current += 1;
+          timer = window.setTimeout(connect, delay);
+        }
+        return;
+      }
+      if (closedByEffect) return;
+
       const wsBase = resolveWsBaseUrl();
       const path = selectedProjectId ? `/projects/${selectedProjectId}/` : "/dashboard/";
-      const url = `${wsBase}${path}?token=${encodeURIComponent(accessToken)}`;
+      const url = `${wsBase}${path}?ticket=${encodeURIComponent(ticket)}`;
 
       socket = new WebSocket(url);
 
@@ -74,13 +91,17 @@ export function useRealtimeDashboard() {
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
         setWsConnected(false);
-        if (!closedByEffect) {
-          const delay = Math.min(15000, 1500 * Math.pow(1.6, retryRef.current));
-          retryRef.current += 1;
-          timer = window.setTimeout(connect, delay);
+        // Stop retrying on permanent auth/permission close codes or retry cap
+        if (closedByEffect || event.code === 4001 || event.code === 4003) return;
+        if (retryRef.current >= MAX_WS_RETRIES) {
+          addToast("warning", "Jonli aloqa uzildi. Qayta ulash uchun sahifani yangilang.");
+          return;
         }
+        const delay = Math.min(15000, 1500 * Math.pow(1.6, retryRef.current));
+        retryRef.current += 1;
+        timer = window.setTimeout(connect, delay);
       };
 
       socket.onerror = () => {

@@ -18,11 +18,11 @@ export function LoginPage() {
     setError("");
     setLoading(true);
     try {
-      const res = await apiClient.post<{ access: string; refresh: string; user: User }>(
+      const res = await apiClient.post<{ access: string; user: User }>(
         "/auth/login/",
         { username: username.trim(), password }
       );
-      setAuth(res.data.access, res.data.refresh, res.data.user);
+      setAuth(res.data.access, res.data.user);
       navigate("/");
     } catch (err) {
       setError(extractErrorMessage(err));

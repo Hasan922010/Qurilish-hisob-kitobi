@@ -2,9 +2,11 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 import io
+from unittest.mock import MagicMock, patch
 
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
+from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connections
 from django.test import TestCase, TransactionTestCase
@@ -393,6 +395,84 @@ class QurilishERPTests(TestCase):
         forb_mat = self.client.get(f"/api/reports/export/excel/?report=material&category=BETON&project={self.proj_b.id}")
         self.assertEqual(forb_mat.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_login_throttle_and_broadcast_circuit_breaker(self):
+        # 1. Login throttle trips at 11th request within 1 minute (429)
+        cache.clear()
+        self.client.force_authenticate(user=None)
+        statuses = [
+            self.client.post("/api/auth/login/", {"username": "nope", "password": "bad"}, format="json").status_code
+            for _ in range(11)
+        ]
+        self.assertEqual(statuses[:10], [status.HTTP_401_UNAUTHORIZED] * 10)
+        self.assertEqual(statuses[10], status.HTTP_429_TOO_MANY_REQUESTS)
+        cache.clear()
+
+        # 2. Redis broadcast circuit breaker trips after 3 failures and skips 4th call
+        from apps.realtime import broadcast
+
+        broadcast._reset_breaker()
+        fake_layer = MagicMock()
+        fake_layer.group_send.side_effect = ConnectionError("Redis down")
+
+        with patch("apps.realtime.broadcast.get_channel_layer", return_value=fake_layer), patch(
+            "apps.realtime.broadcast.transaction.on_commit", side_effect=lambda fn: fn()
+        ):
+            for i in range(4):
+                broadcast.record_audit_and_broadcast(
+                    user=self.operator,
+                    action="CREATE",
+                    model_name="Test",
+                    object_id=i,
+                    project=self.proj_a,
+                    summary="test",
+                )
+        # 3 failures trip breaker; 4th push is short-circuited without calling group_send
+        self.assertEqual(fake_layer.group_send.call_count, 3)
+        broadcast._reset_breaker()
+
+    def test_cookie_refresh_logout_blacklist_swagger_and_report_header_safety(self):
+        cache.clear()
+        self.client.force_authenticate(user=None)
+
+        # 1. Swagger/OpenAPI requires authentication (no AllowAny leak)
+        self.assertEqual(self.client.get("/api/schema/").status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.get("/api/docs/").status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 2. Login sets HttpOnly cookie and omits refresh from JSON body
+        login = self.client.post(
+            "/api/auth/login/",
+            {"username": "dir", "password": "password123"},
+            format="json",
+        )
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        self.assertIn("access", login.data)
+        self.assertNotIn("refresh", login.data)
+        cookie = login.cookies.get("qurilish_refresh")
+        self.assertIsNotNone(cookie)
+        self.assertTrue(cookie["httponly"])
+        first_refresh = cookie.value
+
+        # 3. Refresh via HttpOnly cookie succeeds and rotates/blacklists first_refresh
+        ref = self.client.post("/api/auth/refresh/", {}, format="json")
+        self.assertEqual(ref.status_code, status.HTTP_200_OK)
+        self.assertIn("access", ref.data)
+        self.assertIn("user", ref.data)
+        # Replaying rotated refresh token fails (blacklisted)
+        replay = APIClient().post("/api/auth/refresh/", {"refresh": first_refresh}, format="json")
+        self.assertEqual(replay.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 4. Logout blacklists current cookie refresh token
+        current_refresh = ref.cookies["qurilish_refresh"].value
+        out = self.client.post("/api/auth/logout/", {}, format="json")
+        self.assertEqual(out.status_code, status.HTTP_200_OK)
+        after_logout = APIClient().post("/api/auth/refresh/", {"refresh": current_refresh}, format="json")
+        self.assertEqual(after_logout.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # 5. Report export rejects injected category header param with 400
+        self._auth(self.director)
+        inj = self.client.get('/api/reports/export/excel/?report=material&category=BETON";filename=evil.html')
+        self.assertEqual(inj.status_code, status.HTTP_400_BAD_REQUEST)
+
 
 class WebSocketAuthTests(TransactionTestCase):
     def setUp(self):
@@ -407,6 +487,17 @@ class WebSocketAuthTests(TransactionTestCase):
         self.prorab.assigned_projects.set([self.proj_a])
 
     def test_websocket_auth_and_operator_group_isolation(self):
+        cache.clear()
+        op_client = APIClient()
+        op_client.force_authenticate(user=self.operator)
+        op_ticket = op_client.post("/api/auth/ws-ticket/").data["ticket"]
+
+        pm_client = APIClient()
+        pm_client.force_authenticate(user=self.prorab)
+        pm_ticket = pm_client.post("/api/auth/ws-ticket/").data["ticket"]
+
+        raw_jwt = str(AccessToken.for_user(self.operator))
+
         async def _run():
             # 1. Anonymous rejected with 4001
             anon = WebsocketCommunicator(asgi_app, "/ws/dashboard/")
@@ -414,18 +505,28 @@ class WebSocketAuthTests(TransactionTestCase):
             self.assertFalse(connected)
             self.assertEqual(code, 4001)
 
-            # 2. Operator joins only private operator_<id> group (NOT dashboard_all)
-            op_token = str(AccessToken.for_user(self.operator))
-            op_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?token={op_token}")
+            # 2. Raw JWT in ?token= is rejected (must use opaque ?ticket=)
+            raw_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?token={raw_jwt}")
+            connected, code = await raw_comm.connect()
+            self.assertFalse(connected)
+            self.assertEqual(code, 4001)
+
+            # 3. Operator single-use ticket connects and joins private operator_<id> group
+            op_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?ticket={op_ticket}")
             connected, _ = await op_comm.connect()
             self.assertTrue(connected)
             msg = await op_comm.receive_json_from()
             self.assertEqual(msg["groups"], [f"operator_{self.operator.id}"])
             await op_comm.disconnect()
 
-            # 3. Prorab rejected from unassigned project with 4003
-            pm_token = str(AccessToken.for_user(self.prorab))
-            pm_bad = WebsocketCommunicator(asgi_app, f"/ws/projects/{self.proj_b.id}/?token={pm_token}")
+            # 4. Reusing the same ticket is rejected (single-use)
+            reuse_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?ticket={op_ticket}")
+            connected, code = await reuse_comm.connect()
+            self.assertFalse(connected)
+            self.assertEqual(code, 4001)
+
+            # 5. Prorab rejected from unassigned project with 4003
+            pm_bad = WebsocketCommunicator(asgi_app, f"/ws/projects/{self.proj_b.id}/?ticket={pm_ticket}")
             connected, code = await pm_bad.connect()
             self.assertFalse(connected)
             self.assertEqual(code, 4003)

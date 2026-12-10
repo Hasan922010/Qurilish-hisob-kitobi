@@ -78,8 +78,8 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-echo "2/3 Backend (Daphne ASGI) ishga tushmoqda -> http://127.0.0.1:${BACKEND_PORT}"
-(cd "$ROOT_DIR/backend" && exec "$VENV_BIN/daphne" -b 127.0.0.1 -p "$BACKEND_PORT" config.asgi:application) &
+echo "2/3 Backend (Daphne ASGI + auto-reload) ishga tushmoqda -> http://127.0.0.1:${BACKEND_PORT}"
+(cd "$ROOT_DIR/backend" && exec "$VENV_BIN/python" manage.py runserver "127.0.0.1:${BACKEND_PORT}") &
 BACK_PID=$!
 
 echo "3/3 Frontend (Vite) ishga tushmoqda -> http://localhost:${FRONTEND_PORT}"

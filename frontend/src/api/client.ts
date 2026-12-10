@@ -101,7 +101,16 @@ export async function downloadReport(
 export function extractErrorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
     const data = err.response?.data;
-    if (typeof data === "string") return data;
+    if (typeof data === "string") {
+      const trimmed = data.trim().toLowerCase();
+      if (trimmed.startsWith("<!doctype") || trimmed.startsWith("<html") || trimmed.startsWith("<")) {
+        const status = err.response?.status;
+        return status
+          ? `Server xatosi (${status}). Backend serverni qayta ishga tushirib ko'ring.`
+          : "Serverdan kutilmagan HTML javobi keldi.";
+      }
+      return data;
+    }
     if (data && typeof data === "object") {
       if ("detail" in data && typeof data.detail === "string") return data.detail;
       const firstVal = Object.values(data)[0];

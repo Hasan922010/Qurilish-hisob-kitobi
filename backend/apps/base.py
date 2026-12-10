@@ -3,6 +3,13 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import models
 from rest_framework.exceptions import ValidationError
+from rest_framework.pagination import PageNumberPagination
+
+
+class FlexiblePagination(PageNumberPagination):
+    page_size = 50
+    page_size_query_param = "page_size"
+    max_page_size = 1000
 
 
 def quantize_money(value: Decimal) -> Decimal:

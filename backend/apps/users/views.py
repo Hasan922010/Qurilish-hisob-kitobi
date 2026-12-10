@@ -1,4 +1,6 @@
 import secrets
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
 from django.conf import settings
 from django.core.cache import cache
 from django.core.management import call_command
@@ -8,6 +10,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
@@ -142,7 +145,17 @@ class ChangePasswordView(APIView):
         user = request.user
         user.set_password(serializer.validated_data["new_password"])
         user.save(update_fields=["password"])
-        return Response({"detail": "Parol muvaffaqiyatli o'zgartirildi."}, status=status.HTTP_200_OK)
+
+        # Revoke all previous refresh sessions across devices, then mint a fresh cookie for this session
+        for token in OutstandingToken.objects.filter(user=user):
+            BlacklistedToken.objects.get_or_create(token=token)
+        new_refresh = RefreshToken.for_user(user)
+        response = Response(
+            {"detail": "Parol muvaffaqiyatli o'zgartirildi. Boshqa qurilmalardagi sessiyalar yopildi."},
+            status=status.HTTP_200_OK,
+        )
+        _set_refresh_cookie(response, str(new_refresh))
+        return response
 
 
 class SystemSettingsView(APIView):
@@ -202,7 +215,7 @@ class ResetTestDataView(APIView):
 
     @transaction.atomic
     def post(self, request):
-        sys_settings = SystemSettings.get_solo()
+        sys_settings, _ = SystemSettings.objects.select_for_update().get_or_create(pk=1)
         if not sys_settings.is_test_mode:
             return Response(
                 {
@@ -247,11 +260,27 @@ class ResetTestDataView(APIView):
                 count, _ = model.objects.all().delete()
                 deleted[key] = count
             deleted["custom_categories"], _ = MaterialCategory.objects.filter(is_system=False).delete()
+            # Clear PROTECT user references on surviving system categories before deleting other users
+            MaterialCategory.objects.filter(is_system=True).update(created_by=None, cancelled_by=None)
             deleted["other_users"], _ = User.objects.exclude(pk=request.user.pk).delete()
 
         if switch_to_real:
             sys_settings.is_test_mode = False
             sys_settings.save(update_fields=["is_test_mode", "updated_at"])
+
+        def _notify_reset():
+            channel_layer = get_channel_layer()
+            if channel_layer is None:
+                return
+            try:
+                async_to_sync(channel_layer.group_send)(
+                    "dashboard_all",
+                    {"type": "dashboard.event", "payload": {"event_type": "SYSTEM_RESET"}},
+                )
+            except Exception:
+                pass
+
+        transaction.on_commit(_notify_reset)
 
         return Response(
             {
@@ -278,6 +307,11 @@ class LoadDemoDataView(APIView):
         if not sys_settings.is_test_mode:
             return Response(
                 {"detail": "Demo ma'lumot faqat 'Sinov (Test) rejimi'da yuklanishi mumkin."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if MaterialIncome.objects.exists():
+            return Response(
+                {"detail": "Bazadagi mavjud test yozuvlarni avval tozalang, so'ngra namuna (demo) yuklang."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         call_command("seed_data")

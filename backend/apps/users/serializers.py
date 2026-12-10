@@ -11,7 +11,7 @@ class UserSerializer(serializers.ModelSerializer):
         queryset=ConstructionProject.objects.all(),
         required=False,
     )
-    password = serializers.CharField(write_only=True, required=False, min_length=6)
+    password = serializers.CharField(write_only=True, required=False, min_length=8)
 
     class Meta:
         model = User
@@ -76,7 +76,7 @@ class ProfileSerializer(serializers.ModelSerializer):
 
 class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(write_only=True)
-    new_password = serializers.CharField(write_only=True, min_length=6)
+    new_password = serializers.CharField(write_only=True, min_length=8)
 
     def validate_old_password(self, value):
         user = self.context["request"].user

@@ -23,11 +23,11 @@ export function AdminPanelPage() {
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
     queryKey: ["projects"],
-    queryFn: async () => (await apiClient.get("/projects/")).data,
+    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
   });
   const { data: usersData } = useQuery<Paginated<User>>({
     queryKey: ["admin-users"],
-    queryFn: async () => (await apiClient.get("/auth/users/")).data,
+    queryFn: async () => (await apiClient.get("/auth/users/", { params: { page_size: 500 } })).data,
   });
   const { data: categories } = useQuery<MaterialCategory[]>({
     queryKey: ["categories"],
@@ -39,7 +39,7 @@ export function AdminPanelPage() {
   });
   const { data: suppliersData } = useQuery<Paginated<Supplier>>({
     queryKey: ["suppliers"],
-    queryFn: async () => (await apiClient.get("/warehouse/suppliers/")).data,
+    queryFn: async () => (await apiClient.get("/warehouse/suppliers/", { params: { page_size: 500 } })).data,
   });
 
   const [projForm, setProjForm] = useState({
@@ -400,7 +400,7 @@ export function AdminPanelPage() {
               aria-label="Yangi parol"
               required
               minLength={6}
-              placeholder="Parol (kamida 6 belgi) *"
+              placeholder="Parol (kamida 8 belgi) *"
               value={userForm.password}
               onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
               className="excel-input"

@@ -74,7 +74,14 @@ export function useRealtimeDashboard() {
               addToast("warning", msg.feed_item.summary);
             } else if (msg.event_type === "NEW_TRANSACTION" && msg.feed_item) {
               addToast("success", msg.feed_item.summary);
+            } else if (msg.event_type === "SYSTEM_RESET") {
+              addToast("info", "Tizim bazasi yangilandi (test ma'lumotlari tozalandi).");
             }
+          }
+
+          if (msg.event_type === "SYSTEM_RESET") {
+            queryClient.invalidateQueries();
+            return;
           }
 
           // Invalidate cached queries so role-scoped tables and 4x4 cards update live

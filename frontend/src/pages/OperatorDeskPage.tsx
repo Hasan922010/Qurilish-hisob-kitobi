@@ -5,6 +5,7 @@ import { RotateCcw, Save } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
 import { NumericInput } from "../components/NumericInput";
 import { useUIStore } from "../store/useUIStore";
+import { clearDraft, hasDraft, loadDraft, saveDraft } from "../utils/drafts";
 import { formatMoney, formatQty, todayISO } from "../utils/format";
 import type {
   ConstructionProject,
@@ -31,18 +32,7 @@ const TAB_LABELS: [DeskTab, string][] = [
   ["revenue", "Pul yig'imi"],
 ];
 
-const DRAFT_PREFIX = "qurilish_erp_draft_v1_";
 const DEFAULT_RATE = "12850";
-
-function loadDraft<T>(key: string, fallback: T): { value: T; restored: boolean } {
-  try {
-    const raw = localStorage.getItem(DRAFT_PREFIX + key);
-    if (!raw) return { value: fallback, restored: false };
-    return { value: { ...fallback, ...JSON.parse(raw) }, restored: true };
-  } catch {
-    return { value: fallback, restored: false };
-  }
-}
 
 function PaymentMethodToggle({
   label,
@@ -104,7 +94,7 @@ export function OperatorDeskPage() {
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
     queryKey: ["projects"],
-    queryFn: async () => (await apiClient.get("/projects/")).data,
+    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
   });
   const { data: categories } = useQuery<MaterialCategory[]>({
     queryKey: ["categories"],
@@ -116,7 +106,7 @@ export function OperatorDeskPage() {
   });
   const { data: suppliersData } = useQuery<Paginated<Supplier>>({
     queryKey: ["suppliers"],
-    queryFn: async () => (await apiClient.get("/warehouse/suppliers/")).data,
+    queryFn: async () => (await apiClient.get("/warehouse/suppliers/", { params: { page_size: 500 } })).data,
   });
   const { data: stocks } = useQuery<ProjectStock[]>({
     queryKey: ["project-stocks"],
@@ -125,7 +115,11 @@ export function OperatorDeskPage() {
   const { data: housesData } = useQuery<Paginated<HousePurchase>>({
     queryKey: ["house-purchases", "active-for-desk"],
     queryFn: async () =>
-      (await apiClient.get("/finance/house-purchases/", { params: { is_cancelled: false } })).data,
+      (
+        await apiClient.get("/finance/house-purchases/", {
+          params: { is_cancelled: false, page_size: 500 },
+        })
+      ).data,
   });
   const { data: sysSettings } = useQuery<SystemSettings>({
     queryKey: ["system-settings"],
@@ -155,15 +149,15 @@ export function OperatorDeskPage() {
       secondary_quantity: "",
       size_spec: "",
       unit_price: "",
-      currency: "UZS" as Currency,
-      exchange_rate: DEFAULT_RATE,
+      currency: effectiveCurrency,
+      exchange_rate: effectiveRate,
       paid_amount_uzs: "0",
       payment_method: "BANK_TRANSFER" as PaymentMethod,
       invoice_number: "",
       date: todayISO(),
       notes: "",
     }),
-    [preferredProjectId]
+    [preferredProjectId, effectiveCurrency, effectiveRate]
   );
 
   const defaultExpense = useMemo(
@@ -198,13 +192,13 @@ export function OperatorDeskPage() {
       supplier: "",
       category: "",
       amount: "",
-      currency: "UZS" as Currency,
-      exchange_rate: DEFAULT_RATE,
+      currency: effectiveCurrency,
+      exchange_rate: effectiveRate,
       payment_method: "BANK_TRANSFER" as PaymentMethod,
       date: todayISO(),
       notes: "",
     }),
-    [preferredProjectId]
+    [preferredProjectId, effectiveCurrency, effectiveRate]
   );
 
   const defaultPayrollOrExp = useMemo(
@@ -218,13 +212,13 @@ export function OperatorDeskPage() {
       expense_category: "EXTRA",
       title: "",
       amount: "",
-      currency: "UZS" as Currency,
-      exchange_rate: DEFAULT_RATE,
+      currency: effectiveCurrency,
+      exchange_rate: effectiveRate,
       payment_method: "CASH" as PaymentMethod,
       date: todayISO(),
       notes: "",
     }),
-    [preferredProjectId]
+    [preferredProjectId, effectiveCurrency, effectiveRate]
   );
 
   const defaultRevenue = useMemo(
@@ -234,13 +228,13 @@ export function OperatorDeskPage() {
       payer_name: "",
       apartment_info: "",
       amount: "",
-      currency: "UZS" as Currency,
-      exchange_rate: DEFAULT_RATE,
+      currency: effectiveCurrency,
+      exchange_rate: effectiveRate,
       payment_method: "CASH" as PaymentMethod,
       date: todayISO(),
       notes: "",
     }),
-    [preferredProjectId]
+    [preferredProjectId, effectiveCurrency, effectiveRate]
   );
 
   const defaultHousing = useMemo(
@@ -258,13 +252,13 @@ export function OperatorDeskPage() {
       recipient_phone: "",
       period_month: todayISO().slice(0, 7),
       amount: "",
-      currency: "UZS" as Currency,
-      exchange_rate: DEFAULT_RATE,
+      currency: effectiveCurrency,
+      exchange_rate: effectiveRate,
       payment_method: "CASH" as PaymentMethod,
       date: todayISO(),
       notes: "",
     }),
-    [preferredProjectId]
+    [preferredProjectId, effectiveCurrency, effectiveRate]
   );
 
   const [incForm, setIncForm] = useState(() => loadDraft("income", defaultIncome).value);
@@ -292,92 +286,60 @@ export function OperatorDeskPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    setRestoredNotice(Boolean(localStorage.getItem(DRAFT_PREFIX + tab)));
+    setRestoredNotice(hasDraft(tab));
     setError("");
   }, [tab]);
 
   useEffect(() => {
     if (!sysSettings) return;
-    if (!localStorage.getItem(DRAFT_PREFIX + "income")) {
+    if (!hasDraft("income")) {
       setIncForm((p) => ({ ...p, currency: effectiveCurrency, exchange_rate: effectiveRate }));
     }
-    if (!localStorage.getItem(DRAFT_PREFIX + "payment")) {
+    if (!hasDraft("payment")) {
       setPayForm((p) => ({ ...p, currency: effectiveCurrency, exchange_rate: effectiveRate }));
     }
-    if (!localStorage.getItem(DRAFT_PREFIX + "payroll")) {
+    if (!hasDraft("payroll")) {
       setPrForm((p) => ({ ...p, currency: effectiveCurrency, exchange_rate: effectiveRate }));
     }
-    if (!localStorage.getItem(DRAFT_PREFIX + "housing")) {
+    if (!hasDraft("housing")) {
       setHouseForm((p) => ({ ...p, currency: effectiveCurrency, exchange_rate: effectiveRate }));
     }
-    if (!localStorage.getItem(DRAFT_PREFIX + "revenue")) {
+    if (!hasDraft("revenue")) {
       setRevForm((p) => ({ ...p, currency: effectiveCurrency, exchange_rate: effectiveRate }));
     }
   }, [sysSettings, effectiveCurrency, effectiveRate]);
 
   useEffect(() => {
     if (!preferredProjectId) return;
-    if (!localStorage.getItem(DRAFT_PREFIX + "income")) setIncForm((p) => ({ ...p, project: preferredProjectId }));
-    if (!localStorage.getItem(DRAFT_PREFIX + "expense")) setExpForm((p) => ({ ...p, project: preferredProjectId }));
-    if (!localStorage.getItem(DRAFT_PREFIX + "transfer")) setTrForm((p) => ({ ...p, from_project: preferredProjectId }));
-    if (!localStorage.getItem(DRAFT_PREFIX + "payment")) setPayForm((p) => ({ ...p, project: preferredProjectId }));
-    if (!localStorage.getItem(DRAFT_PREFIX + "payroll")) setPrForm((p) => ({ ...p, project: preferredProjectId }));
-    if (!localStorage.getItem(DRAFT_PREFIX + "housing")) setHouseForm((p) => ({ ...p, project: preferredProjectId }));
-    if (!localStorage.getItem(DRAFT_PREFIX + "revenue")) setRevForm((p) => ({ ...p, project: preferredProjectId }));
+    if (!hasDraft("income")) setIncForm((p) => ({ ...p, project: preferredProjectId }));
+    if (!hasDraft("expense")) setExpForm((p) => ({ ...p, project: preferredProjectId }));
+    if (!hasDraft("transfer")) setTrForm((p) => ({ ...p, from_project: preferredProjectId }));
+    if (!hasDraft("payment")) setPayForm((p) => ({ ...p, project: preferredProjectId }));
+    if (!hasDraft("payroll")) setPrForm((p) => ({ ...p, project: preferredProjectId }));
+    if (!hasDraft("housing")) setHouseForm((p) => ({ ...p, project: preferredProjectId }));
+    if (!hasDraft("revenue")) setRevForm((p) => ({ ...p, project: preferredProjectId }));
   }, [preferredProjectId]);
 
-  const updateIncome = (patch: Partial<typeof incForm>) => {
-    setIncForm((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(DRAFT_PREFIX + "income", JSON.stringify(next));
-      return next;
-    });
-  };
-  const updateExpense = (patch: Partial<typeof expForm>) => {
-    setExpForm((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(DRAFT_PREFIX + "expense", JSON.stringify(next));
-      return next;
-    });
-  };
-  const updateTransfer = (patch: Partial<typeof trForm>) => {
-    setTrForm((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(DRAFT_PREFIX + "transfer", JSON.stringify(next));
-      return next;
-    });
-  };
-  const updatePayment = (patch: Partial<typeof payForm>) => {
-    setPayForm((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(DRAFT_PREFIX + "payment", JSON.stringify(next));
-      return next;
-    });
-  };
-  const updatePayroll = (patch: Partial<typeof prForm>) => {
-    setPrForm((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(DRAFT_PREFIX + "payroll", JSON.stringify(next));
-      return next;
-    });
-  };
-  const updateRevenue = (patch: Partial<typeof revForm>) => {
-    setRevForm((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(DRAFT_PREFIX + "revenue", JSON.stringify(next));
-      return next;
-    });
-  };
-  const updateHousing = (patch: Partial<typeof houseForm>) => {
-    setHouseForm((prev) => {
-      const next = { ...prev, ...patch };
-      localStorage.setItem(DRAFT_PREFIX + "housing", JSON.stringify(next));
-      return next;
-    });
-  };
+  const makeDraftUpdater =
+    <T,>(key: DeskTab, setter: React.Dispatch<React.SetStateAction<T>>) =>
+    (patch: Partial<T>) => {
+      setter((prev) => {
+        const next = { ...prev, ...patch };
+        saveDraft(key, next);
+        return next;
+      });
+    };
+
+  const updateIncome = makeDraftUpdater("income", setIncForm);
+  const updateExpense = makeDraftUpdater("expense", setExpForm);
+  const updateTransfer = makeDraftUpdater("transfer", setTrForm);
+  const updatePayment = makeDraftUpdater("payment", setPayForm);
+  const updatePayroll = makeDraftUpdater("payroll", setPrForm);
+  const updateRevenue = makeDraftUpdater("revenue", setRevForm);
+  const updateHousing = makeDraftUpdater("housing", setHouseForm);
 
   const clearCurrentDraft = () => {
-    localStorage.removeItem(DRAFT_PREFIX + tab);
+    clearDraft(tab);
     setRestoredNotice(false);
     if (tab === "income") setIncForm(defaultIncome);
     if (tab === "expense") setExpForm(defaultExpense);

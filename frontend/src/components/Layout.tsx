@@ -51,7 +51,7 @@ export function Layout() {
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
     queryKey: ["projects"],
-    queryFn: async () => (await apiClient.get("/projects/")).data,
+    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
   });
 
   const { data: sysSettings } = useQuery<SystemSettings>({

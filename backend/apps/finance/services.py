@@ -199,6 +199,8 @@ def create_house_purchase_payment(validated_data: dict, user) -> HousePurchasePa
     )
     if house.is_cancelled:
         raise ValidationError({"house_purchase": "Bekor qilingan uy kelishuviga to'lov kiritib bo'lmaydi."})
+    if user.role == UserRole.OPERATOR and house.created_by_id != user.id:
+        raise PermissionDenied("Operator faqat o'zi kiritgan uy kelishuviga to'lov kirita oladi.")
 
     validated_data["project"] = house.project
     validated_data["house_purchase"] = house
@@ -259,6 +261,8 @@ def create_apartment_allowance(validated_data: dict, user) -> ApartmentAllowance
     if house is not None:
         if house.is_cancelled:
             raise ValidationError({"house_purchase": "Bekor qilingan uy yozuvini bog'lab bo'lmaydi."})
+        if user.role == UserRole.OPERATOR and house.created_by_id != user.id:
+            raise PermissionDenied("Operator faqat o'zi kiritgan uy kelishuviga kvartira puli bog'lay oladi.")
         if house.project_id != validated_data["project"].id:
             raise ValidationError({"house_purchase": "Tanlangan uy ushbu loyihaga tegishli emas."})
         if not validated_data.get("recipient_name"):

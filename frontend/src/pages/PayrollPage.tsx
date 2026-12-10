@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Plus } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { PaginationBar } from "../components/PaginationBar";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, paymentMethodLabel } from "../utils/format";
@@ -16,17 +17,19 @@ export function PayrollPage() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const addToast = useUIStore((s) => s.addToast);
   const [showCancelled, setShowCancelled] = useState(false);
+  const [page, setPage] = useState(1);
   const [cancelTarget, setCancelTarget] = useState<{ id: number; name: string } | null>(null);
   const [cancelError, setCancelError] = useState("");
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
 
   const { data, isLoading } = useQuery<Paginated<WorkerPayroll>>({
-    queryKey: ["worker-payroll", selectedProjectId, showCancelled],
+    queryKey: ["worker-payroll", selectedProjectId, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/finance/payroll/", {
           params: {
+            page,
             project: selectedProjectId || undefined,
             is_cancelled: showCancelled ? undefined : "false",
           },
@@ -154,6 +157,7 @@ export function PayrollPage() {
             </tr>
           </tfoot>
         </table>
+        <PaginationBar page={page} totalCount={data?.count ?? 0} onPageChange={setPage} />
       </div>
 
       <CancelModal

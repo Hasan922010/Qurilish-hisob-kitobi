@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Download, FileText, Plus, Search, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { PaginationBar } from "../components/PaginationBar";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, paymentMethodLabel } from "../utils/format";
@@ -33,6 +34,9 @@ export function HousingPage() {
   const [onlyDebt, setOnlyDebt] = useState(false);
   const [periodMonth, setPeriodMonth] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
+  const [housesPage, setHousesPage] = useState(1);
+  const [paymentsPage, setPaymentsPage] = useState(1);
+  const [allowancesPage, setAllowancesPage] = useState(1);
   const [cancelTarget, setCancelTarget] = useState<{
     endpoint: string;
     label: string;
@@ -41,9 +45,9 @@ export function HousingPage() {
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
 
   const { data: housesData, isLoading: loadingHouses } = useQuery<Paginated<HousePurchase>>({
-    queryKey: ["house-purchases", selectedProjectId, showCancelled],
+    queryKey: ["house-purchases", selectedProjectId, showCancelled, housesPage],
     queryFn: async () => {
-      const params: Record<string, string | number | boolean> = {};
+      const params: Record<string, string | number | boolean> = { page: housesPage };
       if (selectedProjectId) params.project = selectedProjectId;
       if (!showCancelled) params.is_cancelled = false;
       return (await apiClient.get("/finance/house-purchases/", { params })).data;
@@ -51,9 +55,9 @@ export function HousingPage() {
   });
 
   const { data: paymentsData } = useQuery<Paginated<HousePurchasePayment>>({
-    queryKey: ["house-purchase-payments", selectedProjectId, showCancelled],
+    queryKey: ["house-purchase-payments", selectedProjectId, showCancelled, paymentsPage],
     queryFn: async () => {
-      const params: Record<string, string | number | boolean> = {};
+      const params: Record<string, string | number | boolean> = { page: paymentsPage };
       if (selectedProjectId) params.project = selectedProjectId;
       if (!showCancelled) params.is_cancelled = false;
       return (await apiClient.get("/finance/house-purchase-payments/", { params })).data;
@@ -62,9 +66,9 @@ export function HousingPage() {
   });
 
   const { data: allowancesData, isLoading: loadingAllowances } = useQuery<Paginated<ApartmentAllowance>>({
-    queryKey: ["apartment-allowances", selectedProjectId, periodMonth, showCancelled],
+    queryKey: ["apartment-allowances", selectedProjectId, periodMonth, showCancelled, allowancesPage],
     queryFn: async () => {
-      const params: Record<string, string | number | boolean> = {};
+      const params: Record<string, string | number | boolean> = { page: allowancesPage };
       if (selectedProjectId) params.project = selectedProjectId;
       if (periodMonth) params.period_month = periodMonth;
       if (!showCancelled) params.is_cancelled = false;
@@ -508,6 +512,11 @@ export function HousingPage() {
                 </tfoot>
               )}
             </table>
+            <PaginationBar
+              page={housesPage}
+              totalCount={housesData?.count ?? 0}
+              onPageChange={setHousesPage}
+            />
           </section>
 
           {/* Installment Payments History */}
@@ -584,6 +593,11 @@ export function HousingPage() {
                 )}
               </tbody>
             </table>
+            <PaginationBar
+              page={paymentsPage}
+              totalCount={paymentsData?.count ?? 0}
+              onPageChange={setPaymentsPage}
+            />
           </section>
         </div>
       ) : (
@@ -687,6 +701,11 @@ export function HousingPage() {
               </tfoot>
             )}
           </table>
+          <PaginationBar
+            page={allowancesPage}
+            totalCount={allowancesData?.count ?? 0}
+            onPageChange={setAllowancesPage}
+          />
         </section>
       )}
 

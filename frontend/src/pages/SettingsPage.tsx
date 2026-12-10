@@ -18,25 +18,11 @@ import { apiClient, extractErrorMessage } from "../api/client";
 import { NumericInput } from "../components/NumericInput";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
+import { clearAllDrafts, countSavedDrafts } from "../utils/drafts";
 import { formatMoney, roleLabel } from "../utils/format";
 import type { Currency, SystemSettings, User } from "../types";
 
 type SettingsTab = "profile" | "interface" | "company" | "system";
-
-const DRAFT_PREFIX = "qurilish_erp_draft_v1_";
-
-function countSavedDrafts(): number {
-  let count = 0;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith(DRAFT_PREFIX)) count += 1;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return count;
-}
 
 export function SettingsPage() {
   const navigate = useNavigate();
@@ -201,16 +187,7 @@ export function SettingsPage() {
   };
 
   const handleClearDrafts = () => {
-    try {
-      const toRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith(DRAFT_PREFIX)) toRemove.push(k);
-      }
-      toRemove.forEach((k) => localStorage.removeItem(k));
-    } catch {
-      // ignore
-    }
+    clearAllDrafts();
     setDraftCount(0);
     addToast("info", "Barcha saqlangan forma qoralamalari tozalandi.");
   };
@@ -259,16 +236,7 @@ export function SettingsPage() {
         switch_to_real_mode: switchToReal,
       });
       // Clear saved Operator Desk drafts & project selection so UI starts 100% clean
-      try {
-        const toRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith(DRAFT_PREFIX)) toRemove.push(k);
-        }
-        toRemove.forEach((k) => localStorage.removeItem(k));
-      } catch {
-        // ignore
-      }
+      clearAllDrafts();
       setDraftCount(0);
       setSelectedProjectId(null);
       setResetPassword("");
@@ -431,7 +399,7 @@ export function SettingsPage() {
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={8}
                 value={pwdForm.new_password}
                 onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
                 className="excel-input w-full"
@@ -448,7 +416,7 @@ export function SettingsPage() {
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={6}
+                minLength={8}
                 value={pwdForm.confirm_password}
                 onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
                 className="excel-input w-full"

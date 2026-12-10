@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, Download, FileText, Plus, Search } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { PaginationBar } from "../components/PaginationBar";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, formatQty, paymentMethodLabel } from "../utils/format";
@@ -34,6 +35,7 @@ export function MaterialCategoryPage() {
   const [supplierId, setSupplierId] = useState("");
   const [search, setSearch] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
+  const [page, setPage] = useState(1);
 
   const [cancelTarget, setCancelTarget] = useState<{
     endpoint: string;
@@ -55,7 +57,7 @@ export function MaterialCategoryPage() {
 
   const { data: suppliersData } = useQuery<Paginated<Supplier>>({
     queryKey: ["suppliers"],
-    queryFn: async () => (await apiClient.get("/warehouse/suppliers/")).data,
+    queryFn: async () => (await apiClient.get("/warehouse/suppliers/", { params: { page_size: 500 } })).data,
   });
 
   const { data: categories } = useQuery<MaterialCategory[]>({
@@ -64,6 +66,7 @@ export function MaterialCategoryPage() {
   });
 
   const baseParams = {
+    page,
     category_code: code,
     project: selectedProjectId || undefined,
     date_from: dateFrom || undefined,
@@ -73,7 +76,7 @@ export function MaterialCategoryPage() {
   };
 
   const { data: incomesData, isLoading: loadingIncomes } = useQuery<Paginated<MaterialIncome>>({
-    queryKey: ["material-incomes", code, selectedProjectId, dateFrom, dateTo, supplierId, search, showCancelled],
+    queryKey: ["material-incomes", code, selectedProjectId, dateFrom, dateTo, supplierId, search, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/warehouse/incomes/", {
@@ -84,17 +87,18 @@ export function MaterialCategoryPage() {
   });
 
   const { data: expensesData } = useQuery<Paginated<MaterialExpense>>({
-    queryKey: ["material-expenses", code, selectedProjectId, dateFrom, dateTo, search, showCancelled],
+    queryKey: ["material-expenses", code, selectedProjectId, dateFrom, dateTo, search, showCancelled, page],
     queryFn: async () => (await apiClient.get("/warehouse/expenses/", { params: baseParams })).data,
     enabled: tab === "expenses",
   });
 
   const { data: transfersData } = useQuery<Paginated<MaterialTransfer>>({
-    queryKey: ["material-transfers", code, selectedProjectId, dateFrom, dateTo, search, showCancelled],
+    queryKey: ["material-transfers", code, selectedProjectId, dateFrom, dateTo, search, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/warehouse/transfers/", {
           params: {
+            page,
             category_code: code,
             date_from: dateFrom || undefined,
             date_to: dateTo || undefined,
@@ -107,7 +111,7 @@ export function MaterialCategoryPage() {
   });
 
   const { data: paymentsData } = useQuery<Paginated<SupplierPayment>>({
-    queryKey: ["supplier-payments", code, selectedProjectId, dateFrom, dateTo, supplierId, showCancelled],
+    queryKey: ["supplier-payments", code, selectedProjectId, dateFrom, dateTo, supplierId, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/finance/supplier-payments/", {
@@ -677,6 +681,19 @@ export function MaterialCategoryPage() {
             </tfoot>
           </table>
         )}
+        <PaginationBar
+          page={page}
+          totalCount={
+            tab === "incomes"
+              ? incomesData?.count ?? 0
+              : tab === "expenses"
+              ? expensesData?.count ?? 0
+              : tab === "transfers"
+              ? transfersData?.count ?? 0
+              : paymentsData?.count ?? 0
+          }
+          onPageChange={setPage}
+        />
       </div>
 
       <CancelModal

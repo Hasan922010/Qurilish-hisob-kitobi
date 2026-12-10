@@ -2,7 +2,7 @@ import asyncio
 from datetime import date
 from decimal import Decimal
 import io
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from channels.db import database_sync_to_async
 from channels.testing import WebsocketCommunicator
@@ -668,7 +668,16 @@ class QurilishERPTests(TestCase):
         self.assertEqual(self.operator.phone, "+998 90 777 88 99")
         self.assertEqual(self.operator.role, UserRole.OPERATOR)
 
-        # 2. Password change rejects wrong old password, succeeds with right one
+        # 2. Password change rejects wrong old password, succeeds with right one, and revokes old refresh token
+        self.client.force_authenticate(user=None)
+        old_login = self.client.post(
+            "/api/auth/login/",
+            {"username": self.operator.username, "password": "password123"},
+            format="json",
+        )
+        old_refresh = old_login.cookies["qurilish_refresh"].value
+        self._auth(self.operator)
+
         bad_pwd = self.client.post(
             "/api/auth/change-password/",
             {"old_password": "wrongpassword", "new_password": "NewStrongPass!2026"},
@@ -676,12 +685,23 @@ class QurilishERPTests(TestCase):
         )
         self.assertEqual(bad_pwd.status_code, status.HTTP_400_BAD_REQUEST)
 
+        short_pwd = self.client.post(
+            "/api/auth/change-password/",
+            {"old_password": "password123", "new_password": "short"},
+            format="json",
+        )
+        self.assertEqual(short_pwd.status_code, status.HTTP_400_BAD_REQUEST)
+
         ok_pwd = self.client.post(
             "/api/auth/change-password/",
             {"old_password": "password123", "new_password": "NewStrongPass!2026"},
             format="json",
         )
         self.assertEqual(ok_pwd.status_code, status.HTTP_200_OK)
+        # Old refresh token must be blacklisted after password change
+        revoked_check = APIClient().post("/api/auth/refresh/", {"refresh": old_refresh}, format="json")
+        self.assertEqual(revoked_check.status_code, status.HTTP_401_UNAUTHORIZED)
+
         self.client.force_authenticate(user=None)
         login_res = self.client.post(
             "/api/auth/login/",
@@ -761,8 +781,15 @@ class QurilishERPTests(TestCase):
             status.HTTP_403_FORBIDDEN,
         )
 
-        # 2. Superadmin creates test operational records in Test Mode
+        # 2. Default is Real Mode (is_test_mode=False); Superadmin enables Test Mode first
         self._auth(self.superadmin)
+        self.assertFalse(self.client.get("/api/auth/settings/").data["is_test_mode"])
+        self.assertEqual(
+            self.client.patch("/api/auth/settings/", {"is_test_mode": True}, format="json").status_code,
+            status.HTTP_200_OK,
+        )
+
+        # Create test operational records in Test Mode
         today_str = timezone.localdate().isoformat()
         self.client.post(
             "/api/warehouse/incomes/",
@@ -838,7 +865,11 @@ class QurilishERPTests(TestCase):
         )
         self.assertEqual(bad_txt.status_code, status.HTTP_400_BAD_REQUEST)
 
-        # 4. transactions_only reset wipes all transactions & stock, keeps projects/suppliers/materials/users
+        # 4b. load-demo returns 400 when MaterialIncome already exists (no silent no-op)
+        conflict_demo = self.client.post("/api/auth/settings/load-demo/", {}, format="json")
+        self.assertEqual(conflict_demo.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4c. transactions_only reset wipes all transactions & stock, keeps projects/suppliers/materials/users
         r_tx = self.client.post(
             "/api/auth/settings/reset-data/",
             {
@@ -860,10 +891,11 @@ class QurilishERPTests(TestCase):
         self.assertGreater(Supplier.objects.count(), 0)
         self.assertGreater(Material.objects.count(), 0)
 
-        # 5. Load demo in test mode, then full_clean + switch_to_real_mode=True
+        # 5. Load demo in test mode; attach another user as created_by on a system category to verify no ProtectedError
         demo_res = self.client.post("/api/auth/settings/load-demo/", {}, format="json")
         self.assertEqual(demo_res.status_code, status.HTTP_200_OK)
         self.assertGreater(ProjectExpense.objects.count(), 0)
+        MaterialCategory.objects.filter(is_system=True).update(created_by=self.operator)
 
         r_full = self.client.post(
             "/api/auth/settings/reset-data/",
@@ -898,6 +930,93 @@ class QurilishERPTests(TestCase):
         self.assertEqual(blocked_reset.status_code, status.HTTP_400_BAD_REQUEST)
         blocked_demo = self.client.post("/api/auth/settings/load-demo/", {}, format="json")
         self.assertEqual(blocked_demo.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_operator_housing_idor_blocked_and_low_stock_alert_toggle(self):
+        from apps.realtime import broadcast
+        from apps.users.models import SystemSettings
+
+        # 1. Operator A creates a HousePurchase; Operator B cannot attach payment or allowance to it
+        op_b = User.objects.create_user("op_b", password="password123", role=UserRole.OPERATOR)
+        today_str = timezone.localdate().isoformat()
+        self._auth(self.operator)
+        hp = self.client.post(
+            "/api/finance/house-purchases/",
+            {
+                "project": self.proj_a.id,
+                "owner_name": "Owner A",
+                "house_address": "Addr 1",
+                "agreed_price": "200000000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "0.00",
+                "payment_method": "CASH",
+                "date": today_str,
+            },
+            format="json",
+        )
+        self.assertEqual(hp.status_code, status.HTTP_201_CREATED)
+
+        self._auth(op_b)
+        idor_pay = self.client.post(
+            "/api/finance/house-purchase-payments/",
+            {
+                "house_purchase": hp.data["id"],
+                "amount": "50000000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "date": today_str,
+            },
+            format="json",
+        )
+        self.assertEqual(idor_pay.status_code, status.HTTP_403_FORBIDDEN)
+
+        idor_allow = self.client.post(
+            "/api/finance/apartment-allowances/",
+            {
+                "project": self.proj_a.id,
+                "house_purchase": hp.data["id"],
+                "recipient_name": "X",
+                "amount": "3000000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "date": today_str,
+            },
+            format="json",
+        )
+        self.assertEqual(idor_allow.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 2. low_stock_alerts_enabled=False suppresses LOW_STOCK_ALERT group_send
+        sys_s = SystemSettings.get_solo()
+        sys_s.low_stock_alerts_enabled = False
+        sys_s.save(update_fields=["low_stock_alerts_enabled"])
+
+        broadcast._reset_breaker()
+        fake_layer = MagicMock()
+        fake_layer.group_send = AsyncMock()
+        with patch("apps.realtime.broadcast.get_channel_layer", return_value=fake_layer), patch(
+            "apps.realtime.broadcast.transaction.on_commit", side_effect=lambda fn: fn()
+        ):
+            broadcast.record_audit_and_broadcast(
+                user=self.operator,
+                action="CREATE",
+                model_name="MaterialExpense",
+                object_id=1,
+                project=self.proj_a,
+                summary="sarf",
+                low_stock_alert={"project_id": self.proj_a.id, "material_name": "Beton", "remaining": "1", "unit": "kub"},
+            )
+        sent_types = [call.args[1]["payload"]["event_type"] for call in fake_layer.group_send.call_args_list]
+        self.assertIn("NEW_TRANSACTION", sent_types)
+        self.assertNotIn("LOW_STOCK_ALERT", sent_types)
+
+        # 3. FlexiblePagination honors ?page_size=1
+        self._auth(self.superadmin)
+        paged = self.client.get("/api/projects/?page_size=1")
+        self.assertEqual(paged.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(paged.data["results"]), 1)
+        self.assertEqual(paged.data["count"], 2)
 
 
 class WebSocketAuthTests(TransactionTestCase):

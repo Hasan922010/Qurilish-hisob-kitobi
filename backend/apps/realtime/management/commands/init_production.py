@@ -1,10 +1,11 @@
 import os
 import secrets
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from apps.users.models import User, UserRole
+from apps.users.models import SystemSettings, User, UserRole
 from apps.warehouse.models import MaterialCategory
 
 BASE_CATEGORIES = [
@@ -32,6 +33,7 @@ class Command(BaseCommand):
         parser.add_argument("--username", default=os.getenv("INITIAL_ADMIN_USERNAME", "admin"))
         parser.add_argument("--full-name", default=os.getenv("INITIAL_ADMIN_FULL_NAME", "Bosh Administrator"))
         parser.add_argument("--password", default=os.getenv("INITIAL_ADMIN_PASSWORD", ""))
+        parser.add_argument("--test-mode", action="store_true", default=False)
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -49,6 +51,14 @@ class Command(BaseCommand):
             )
             if created:
                 created_cats += 1
+
+        sys_settings, created_settings = SystemSettings.objects.get_or_create(
+            pk=1,
+            defaults={"is_test_mode": bool(options["test_mode"] or settings.DEBUG)},
+        )
+        if not created_settings and options["test_mode"]:
+            sys_settings.is_test_mode = True
+            sys_settings.save(update_fields=["is_test_mode", "updated_at"])
 
         if not User.objects.filter(role=UserRole.SUPERADMIN, is_active=True).exists():
             username = options["username"].strip() or "admin"

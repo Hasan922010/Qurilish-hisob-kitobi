@@ -63,15 +63,18 @@ export function useRealtimeDashboard() {
           const msg = JSON.parse(event.data);
           if (msg.event_type === "CONNECTED") return;
 
-          if (msg.event_type === "LOW_STOCK_ALERT" && msg.alert) {
-            addToast(
-              "warning",
-              `Kam qoldiq! ${msg.alert.project_name}: ${msg.alert.material_name} (${msg.alert.remaining} ${msg.alert.unit} qoldi)`
-            );
-          } else if (msg.event_type === "CANCELLED_TRANSACTION" && msg.feed_item) {
-            addToast("warning", msg.feed_item.summary);
-          } else if (msg.event_type === "NEW_TRANSACTION" && msg.feed_item) {
-            addToast("success", msg.feed_item.summary);
+          const allowToast = useUIStore.getState().prefs.toastNotifications;
+          if (allowToast) {
+            if (msg.event_type === "LOW_STOCK_ALERT" && msg.alert) {
+              addToast(
+                "warning",
+                `Kam qoldiq! ${msg.alert.project_name}: ${msg.alert.material_name} (${msg.alert.remaining} ${msg.alert.unit} qoldi)`
+              );
+            } else if (msg.event_type === "CANCELLED_TRANSACTION" && msg.feed_item) {
+              addToast("warning", msg.feed_item.summary);
+            } else if (msg.event_type === "NEW_TRANSACTION" && msg.feed_item) {
+              addToast("success", msg.feed_item.summary);
+            }
           }
 
           // Invalidate cached queries so role-scoped tables and 4x4 cards update live
@@ -85,6 +88,9 @@ export function useRealtimeDashboard() {
           queryClient.invalidateQueries({ queryKey: ["daily-expenses"] });
           queryClient.invalidateQueries({ queryKey: ["monthly-charts"] });
           queryClient.invalidateQueries({ queryKey: ["worker-payroll"] });
+          queryClient.invalidateQueries({ queryKey: ["house-purchases"] });
+          queryClient.invalidateQueries({ queryKey: ["house-purchase-payments"] });
+          queryClient.invalidateQueries({ queryKey: ["apartment-allowances"] });
           queryClient.invalidateQueries({ queryKey: ["audit-feed"] });
         } catch {
           // ignore malformed frames

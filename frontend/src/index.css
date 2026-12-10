@@ -4,42 +4,57 @@
 
 @layer base {
   body {
-    background-color: #ffffff;
-    color: #111827;
+    background-color: #f8fafc;
+    color: #0f172a;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    font-size: 13px;
+    font-size: 13.5px;
+    line-height: 1.45;
   }
 }
 
 @layer components {
+  .surface-card {
+    @apply bg-white border border-[#E2E8F0] rounded-[6px] overflow-hidden;
+  }
   .excel-table {
     @apply w-full border-collapse text-[13px] bg-white;
   }
   .excel-table th {
-    @apply border border-[#D1D5DB] bg-[#F3F4F6] px-2.5 py-1.5 text-left font-semibold text-gray-800 whitespace-nowrap;
+    @apply border-b border-r last:border-r-0 border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-left text-[12px] font-semibold text-slate-700 whitespace-nowrap;
   }
   .excel-table td {
-    @apply border border-[#D1D5DB] px-2.5 py-1.5 align-middle;
+    @apply border-b border-r last:border-r-0 border-[#E2E8F0] px-3 py-2 align-middle text-slate-900;
   }
   .excel-table tbody tr:nth-child(even) {
-    @apply bg-[#F9FAFB];
+    @apply bg-[#F8FAFC]/60;
   }
   .excel-table tbody tr:hover {
-    @apply bg-[#ECFDF5]/60;
+    @apply bg-[#ECFDF5]/70;
   }
   .excel-table tfoot td {
-    @apply border border-[#D1D5DB] bg-[#F3F4F6] px-2.5 py-2 font-bold text-gray-900;
+    @apply border-t-2 border-r last:border-r-0 border-[#CBD5E1] bg-[#F1F5F9] px-3 py-2 font-bold text-slate-900;
   }
   .num-cell {
     @apply text-right tabular-nums whitespace-nowrap;
   }
   .excel-input {
-    @apply border border-[#D1D5DB] bg-white px-2.5 py-1.5 text-[13px] text-gray-900 focus:outline-none focus:border-[#107C41] focus:ring-1 focus:ring-[#107C41];
+    @apply border border-[#CBD5E1] rounded-[5px] bg-white px-2.5 py-1.5 text-[13px] text-slate-900 focus:outline-none focus:border-[#107C41] focus:ring-1 focus:ring-[#107C41];
   }
   .excel-btn-primary {
-    @apply inline-flex items-center gap-1.5 bg-[#107C41] hover:bg-[#0B5C2F] text-white font-medium px-3 py-1.5 text-[13px] border border-[#0B5C2F] disabled:opacity-50;
+    @apply inline-flex items-center gap-1.5 rounded-[5px] bg-[#107C41] hover:bg-[#0B5C2F] text-white font-medium px-3 py-1.5 text-[13px] border border-[#0B5C2F] transition-colors disabled:opacity-50;
   }
   .excel-btn-secondary {
-    @apply inline-flex items-center gap-1.5 bg-white hover:bg-[#F3F4F6] text-gray-800 font-medium px-3 py-1.5 text-[13px] border border-[#D1D5DB] disabled:opacity-50;
+    @apply inline-flex items-center gap-1.5 rounded-[5px] bg-white hover:bg-[#F1F5F9] text-slate-800 font-medium px-3 py-1.5 text-[13px] border border-[#CBD5E1] transition-colors disabled:opacity-50;
+  }
+  .row-cancelled {
+    @apply opacity-55 line-through bg-red-50/40;
+  }
+  .compact-mode .excel-table {
+    @apply text-[12px];
+  }
+  .compact-mode .excel-table th,
+  .compact-mode .excel-table td,
+  .compact-mode .excel-table tfoot td {
+    @apply px-2 py-1;
   }
 }

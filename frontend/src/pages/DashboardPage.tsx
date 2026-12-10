@@ -1,15 +1,15 @@
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, FileText, RefreshCw } from "lucide-react";
+import { ArrowRight, Download, FileText, RefreshCw } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
 import { useUIStore } from "../store/useUIStore";
-import { formatMoney, formatQty } from "../utils/format";
-import type { DashboardCard, DashboardResponse } from "../types";
+import { formatMoney } from "../utils/format";
+import type { DashboardResponse, FinanceMethodCard, FinanceTotalCard } from "../types";
 
 export function DashboardPage() {
   const navigate = useNavigate();
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
-  const wsConnected = useUIStore((s) => s.wsConnected);
+  const setSelectedProjectId = useUIStore((s) => s.setSelectedProjectId);
 
   const { data, isLoading, refetch } = useQuery<DashboardResponse>({
     queryKey: ["dashboard", selectedProjectId],
@@ -20,235 +20,33 @@ export function DashboardPage() {
   });
 
   const cards = data?.cards ?? [];
-  const opshiyCard = cards.find((c) => c.kind === "finance_total");
+  const totals = data?.summary_totals;
+  const opshiyCard = cards.find((c): c is FinanceTotalCard => c.kind === "finance_total");
+  const cashCard = cards.find((c): c is FinanceMethodCard => c.kind === "finance_cash");
+  const bankCard = cards.find((c): c is FinanceMethodCard => c.kind === "finance_bank");
 
-  const renderCard = (card: DashboardCard) => {
-    if (card.kind === "material") {
-      const debtNum = Number(card.debt_uzs);
-      return (
-        <button
-          key={card.code}
-          type="button"
-          onClick={() => navigate(card.route)}
-          className="text-left bg-white border border-[#D1D5DB] hover:border-[#107C41] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#107C41] flex flex-col justify-between transition-colors"
-        >
-          {/* Card Header + Quantity */}
-          <div className="px-2.5 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB]">
-            <div className="font-bold text-[13px] text-gray-900 truncate">{card.title}</div>
-            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-1 text-[12px]">
-              <span className="font-semibold text-gray-900 tabular-nums">
-                {formatQty(card.total_quantity)} {card.unit_label}
-                {card.secondary_unit_label && Number(card.secondary_quantity) > 0
-                  ? ` / ${formatQty(card.secondary_quantity)} ${card.secondary_unit_label}`
-                  : ""}
-              </span>
-              <span className="text-[11px] text-gray-600 tabular-nums">
-                Qoldiq: <strong>{formatQty(card.remaining_quantity)}</strong>
-              </span>
-            </div>
-            {card.size_specs.length > 0 && (
-              <div className="mt-1 flex flex-wrap gap-1">
-                {card.size_specs.map((sp) => (
-                  <span
-                    key={sp.size_spec}
-                    className="px-1.5 py-0.5 bg-white border border-[#D1D5DB] text-[10px] tabular-nums text-gray-700"
-                  >
-                    {sp.size_spec}: {formatQty(sp.quantity)}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Split bottom cells: Berilgan pullar | Qarz */}
-          <div className="grid grid-cols-2 divide-x divide-[#D1D5DB] bg-white">
-            <div className="px-2 py-1.5">
-              <div className="text-[10px] uppercase tracking-wide text-gray-500">Berilgan pullar</div>
-              <div className="text-[12px] font-semibold text-[#15803D] text-right tabular-nums mt-0.5">
-                {formatMoney(card.paid_uzs)}
-              </div>
-            </div>
-            <div className="px-2 py-1.5">
-              <div className="text-[10px] uppercase tracking-wide text-gray-500">Qarz</div>
-              <div
-                className={`text-[12px] font-semibold text-right tabular-nums mt-0.5 ${
-                  debtNum > 0 ? "text-[#B91C1C]" : "text-gray-700"
-                }`}
-              >
-                {formatMoney(card.debt_uzs)}
-              </div>
-            </div>
-          </div>
-        </button>
-      );
-    }
-
-    if (card.kind === "extra_expense") {
-      return (
-        <button
-          key={card.code}
-          type="button"
-          onClick={() => navigate(card.route)}
-          className="text-left bg-white border border-[#D1D5DB] hover:border-[#107C41] flex flex-col justify-between"
-        >
-          <div className="px-2.5 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB]">
-            <div className="font-bold text-[13px] text-gray-900">{card.title}</div>
-            <div className="text-[11px] text-gray-600 mt-0.5">Texnika, transport, kommunal va boshqa</div>
-          </div>
-          <div className="px-2.5 py-3 flex items-baseline justify-between">
-            <span className="text-[11px] text-gray-500">Jami summa:</span>
-            <span className="text-[15px] font-bold text-gray-900 tabular-nums">
-              {formatMoney(card.total_uzs)} so&apos;m
-            </span>
-          </div>
-        </button>
-      );
-    }
-
-    if (card.kind === "payroll") {
-      const debtNum = Number(card.debt_uzs);
-      return (
-        <button
-          key={card.code}
-          type="button"
-          onClick={() => navigate(card.route)}
-          className="text-left bg-white border border-[#D1D5DB] hover:border-[#107C41] flex flex-col justify-between"
-        >
-          <div className="px-2.5 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB]">
-            <div className="font-bold text-[13px] text-gray-900">{card.title}</div>
-            <div className="text-[11px] text-gray-600 mt-0.5 tabular-nums">
-              Hisoblangan: <strong>{formatMoney(card.accrued_uzs)}</strong>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 divide-x divide-[#D1D5DB]">
-            <div className="px-2 py-1.5">
-              <div className="text-[10px] uppercase tracking-wide text-gray-500">Berilgan pullar</div>
-              <div className="text-[12px] font-semibold text-[#15803D] text-right tabular-nums mt-0.5">
-                {formatMoney(card.paid_uzs)}
-              </div>
-            </div>
-            <div className="px-2 py-1.5">
-              <div className="text-[10px] uppercase tracking-wide text-gray-500">Qarz</div>
-              <div
-                className={`text-[12px] font-semibold text-right tabular-nums mt-0.5 ${
-                  debtNum > 0 ? "text-[#B91C1C]" : "text-gray-700"
-                }`}
-              >
-                {formatMoney(card.debt_uzs)}
-              </div>
-            </div>
-          </div>
-        </button>
-      );
-    }
-
-    if (card.kind === "finance_total") {
-      const net = Number(card.net_balance_uzs);
-      return (
-        <button
-          key={card.code}
-          type="button"
-          onClick={() => navigate(card.route)}
-          className="text-left bg-white border-2 border-[#107C41] flex flex-col justify-between"
-        >
-          <div className="px-2.5 py-1.5 bg-[#107C41] text-white font-bold text-[13px]">
-            {card.title}
-          </div>
-          <div className="px-2.5 py-1.5 space-y-1 text-[12px]">
-            <div className="flex justify-between gap-2">
-              <span className="text-gray-600">Jami xarajat:</span>
-              <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(card.total_expense_uzs)}</span>
-            </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-gray-600">Yig&apos;ilgan pul:</span>
-              <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(card.total_revenue_uzs)}</span>
-            </div>
-            <div className="flex justify-between gap-2 pt-1 border-t border-[#E5E7EB]">
-              <span className="font-semibold text-gray-800">Sof qoldiq:</span>
-              <span className={`font-bold tabular-nums ${net >= 0 ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
-                {formatMoney(card.net_balance_uzs)}
-              </span>
-            </div>
-          </div>
-        </button>
-      );
-    }
-
-    // NAQD_PUL or SHOT_PUL
-    const bal = Number(card.balance_uzs);
-    return (
-      <button
-        key={card.code}
-        type="button"
-        onClick={() => navigate(card.route)}
-        className="text-left bg-white border border-[#D1D5DB] hover:border-[#107C41] flex flex-col justify-between"
-      >
-        <div className="px-2.5 py-1.5 bg-[#F3F4F6] border-b border-[#D1D5DB] font-bold text-[13px] text-gray-900">
-          {card.title}
-        </div>
-        <div className="px-2.5 py-1.5 space-y-1 text-[12px]">
-          <div className="flex justify-between gap-2">
-            <span className="text-gray-600">Chiqim (xarajat):</span>
-            <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(card.expense_uzs)}</span>
-          </div>
-          <div className="flex justify-between gap-2">
-            <span className="text-gray-600">Kirim (tushum):</span>
-            <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(card.revenue_uzs)}</span>
-          </div>
-          <div className="flex justify-between gap-2 pt-1 border-t border-[#E5E7EB]">
-            <span className="font-semibold text-gray-800">
-              {card.kind === "finance_cash" ? "Kassa qoldig'i:" : "Shot qoldig'i:"}
-            </span>
-            <span className={`font-bold tabular-nums ${bal >= 0 ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
-              {formatMoney(card.balance_uzs)}
-            </span>
-          </div>
-        </div>
-      </button>
-    );
-  };
+  const totalCostRow =
+    Number(totals?.materials_total_cost_uzs ?? 0) +
+    Number(totals?.payroll_accrued_uzs ?? 0) +
+    Number(totals?.extra_expense_uzs ?? 0) +
+    Number(totals?.houses_agreed_uzs ?? 0) +
+    Number(totals?.apartment_allowance_uzs ?? 0);
+  const totalPaidRow =
+    Number(totals?.materials_paid_uzs ?? 0) +
+    Number(totals?.payroll_paid_uzs ?? 0) +
+    Number(totals?.extra_expense_uzs ?? 0) +
+    Number(totals?.houses_paid_uzs ?? 0) +
+    Number(totals?.apartment_allowance_uzs ?? 0);
+  const totalDebtRow = Number(totals?.total_debt_uzs ?? 0);
 
   return (
     <div className="space-y-4">
-      {/* Page Title & Quick Cash Summary Ribbon */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border border-[#D1D5DB] bg-[#F9FAFB] px-3 py-2">
-        <div>
-          <h1 className="text-[16px] font-bold text-gray-900">
-            Asosiy Panel — Joriy ko&apos;rsatkichlar va umumiy statistika
-          </h1>
-          <div className="text-[11px] text-gray-600 mt-0.5 flex flex-wrap items-center gap-3">
-            <span>Holat: {wsConnected ? "● Real-time ulangan" : "○ Qayta ulanmoqda"}</span>
-            {data && (
-              <>
-                <span>
-                  Bugungi xarajat ({data.today_date}):{" "}
-                  <strong className="text-[#B91C1C] tabular-nums">
-                    {formatMoney(data.today_expense_uzs)} so&apos;m
-                  </strong>
-                </span>
-                {opshiyCard && opshiyCard.kind === "finance_total" && (
-                  <span>
-                    Yig&apos;ishtirilgan pul:{" "}
-                    <strong className="text-[#15803D] tabular-nums">
-                      {formatMoney(opshiyCard.total_revenue_uzs)} so&apos;m
-                    </strong>{" "}
-                    | Sof qoldiq:{" "}
-                    <strong className="tabular-nums">{formatMoney(opshiyCard.net_balance_uzs)} so&apos;m</strong>
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
+      {/* Compact Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-[18px] font-bold text-slate-900">Asosiy Panel</h1>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="excel-btn-secondary"
-            title="Yangilash"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
+          <button type="button" onClick={() => refetch()} className="excel-btn-secondary">
+            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Yangilash</span>
           </button>
           <button
@@ -258,8 +56,8 @@ export function DashboardPage() {
             }
             className="excel-btn-primary"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Excel (.xlsx)</span>
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Excel</span>
           </button>
           <button
             type="button"
@@ -268,133 +66,377 @@ export function DashboardPage() {
             }
             className="excel-btn-secondary"
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
             <span>PDF</span>
           </button>
         </div>
       </div>
 
-      {/* 4x4 Excel Grid (16 Cards) */}
+      {/* 4 Clean Executive KPI Cards (Hero Number + 2 Compact Lines) */}
       {isLoading ? (
-        <div className="border border-[#D1D5DB] p-8 text-center text-gray-500">
-          Ma&apos;lumotlar yuklanmoqda...
-        </div>
+        <div className="surface-card p-8 text-center text-slate-600">Ma&apos;lumotlar yuklanmoqda...</div>
       ) : (
-        <section aria-label="16 ta asosiy ko'rsatkich kartasi" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
-          {cards.map((card) => renderCard(card))}
+        <section aria-label="Asosiy moliyaviy ko'rsatkichlar" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          {/* 1. Opshiy sof qoldiq */}
+          <button
+            type="button"
+            onClick={() => navigate("/monthly-charts")}
+            className="surface-card text-left border-t-[3px] border-t-[#107C41] p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+          >
+            <div>
+              <div className="text-[12px] font-semibold text-slate-600">Umumiy sof qoldiq (so&apos;m)</div>
+              <div
+                className={`text-[20px] font-bold tabular-nums mt-1 ${
+                  Number(opshiyCard?.net_balance_uzs ?? 0) >= 0 ? "text-[#15803D]" : "text-[#B91C1C]"
+                }`}
+              >
+                {formatMoney(opshiyCard?.net_balance_uzs)}
+              </div>
+            </div>
+            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Yig&apos;ilgan:</span>
+                <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(opshiyCard?.total_revenue_uzs)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Xarajat:</span>
+                <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(opshiyCard?.total_expense_uzs)}</span>
+              </div>
+            </div>
+          </button>
+
+          {/* 2. Naqd kassa */}
+          <button
+            type="button"
+            onClick={() => navigate("/daily-expenses")}
+            className="surface-card text-left p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+          >
+            <div>
+              <div className="text-[12px] font-semibold text-slate-600">Naqd kassa qoldig&apos;i (so&apos;m)</div>
+              <div
+                className={`text-[20px] font-bold tabular-nums mt-1 ${
+                  Number(cashCard?.balance_uzs ?? 0) >= 0 ? "text-slate-900" : "text-[#B91C1C]"
+                }`}
+              >
+                {formatMoney(cashCard?.balance_uzs)}
+              </div>
+            </div>
+            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Kirim:</span>
+                <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(cashCard?.revenue_uzs)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Chiqim:</span>
+                <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(cashCard?.expense_uzs)}</span>
+              </div>
+            </div>
+          </button>
+
+          {/* 3. Bank shoti */}
+          <button
+            type="button"
+            onClick={() => navigate("/daily-expenses")}
+            className="surface-card text-left p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+          >
+            <div>
+              <div className="text-[12px] font-semibold text-slate-600">Shot qoldig&apos;i — Bank (so&apos;m)</div>
+              <div
+                className={`text-[20px] font-bold tabular-nums mt-1 ${
+                  Number(bankCard?.balance_uzs ?? 0) >= 0 ? "text-slate-900" : "text-[#B91C1C]"
+                }`}
+              >
+                {formatMoney(bankCard?.balance_uzs)}
+              </div>
+            </div>
+            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Kirim:</span>
+                <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(bankCard?.revenue_uzs)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Chiqim:</span>
+                <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(bankCard?.expense_uzs)}</span>
+              </div>
+            </div>
+          </button>
+
+          {/* 4. Jami Qarz & Bugungi xarajat */}
+          <button
+            type="button"
+            onClick={() => navigate("/daily-expenses")}
+            className="surface-card text-left p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+          >
+            <div>
+              <div className="text-[12px] font-semibold text-slate-600">Umumiy qarz (so&apos;m)</div>
+              <div className={`text-[20px] font-bold tabular-nums mt-1 ${totalDebtRow > 0 ? "text-[#B91C1C]" : "text-slate-900"}`}>
+                {formatMoney(totals?.total_debt_uzs)}
+              </div>
+            </div>
+            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Mat / Ish / Uy:</span>
+                <span className="font-semibold text-slate-800 tabular-nums text-right">
+                  {formatMoney(totals?.materials_debt_uzs)} / {formatMoney(totals?.payroll_debt_uzs)} / {formatMoney(totals?.houses_debt_uzs)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Bugungi xarajat:</span>
+                <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(data?.today_expense_uzs)}</span>
+              </div>
+            </div>
+          </button>
         </section>
       )}
 
-      {/* Bottom Split: Project Comparison Excel Table + Live Feed */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
-        {/* Project Comparison Table */}
-        <section className="xl:col-span-2 border border-[#D1D5DB] bg-white">
-          <h2 className="px-3 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB] font-bold text-[13px] text-gray-900">
-            Loyihalar solishtirma jadvali (UZS)
+      {/* Middle Row: Section Summary (7 cols) + Live Feed (5 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
+        <section className="xl:col-span-7 surface-card flex flex-col">
+          <h2 className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] font-bold text-[13px] text-slate-900">
+            Bo&apos;limlar bo&apos;yicha jamlanma (UZS)
           </h2>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto flex-1">
             <table className="excel-table">
               <thead>
                 <tr>
-                  <th>Kod</th>
-                  <th>Loyiha nomi</th>
-                  <th className="text-right">Byudjet</th>
-                  <th className="text-right">Yig&apos;ilgan pul</th>
-                  <th className="text-right">Jami xarajat</th>
-                  <th className="text-right">Jami qarz</th>
-                  <th className="text-right">Sof qoldiq</th>
+                  <th>Bo&apos;lim</th>
+                  <th className="text-right">Xarid / Hisob</th>
+                  <th className="text-right">Berilgan</th>
+                  <th className="text-right">Qarz</th>
+                  <th className="text-right">O&apos;tish</th>
                 </tr>
               </thead>
               <tbody>
-                {(data?.project_comparison ?? []).map((p) => {
-                  const net = Number(p.net_balance_uzs);
-                  return (
-                    <tr key={p.id}>
-                      <td className="font-mono text-[12px]">{p.code}</td>
-                      <td className="font-medium">{p.name}</td>
-                      <td className="num-cell">{formatMoney(p.budget_limit)}</td>
-                      <td className="num-cell text-[#15803D] font-medium">{formatMoney(p.total_revenue_uzs)}</td>
-                      <td className="num-cell">{formatMoney(p.total_expense_uzs)}</td>
-                      <td className="num-cell text-[#B91C1C] font-medium">{formatMoney(p.total_debt_uzs)}</td>
-                      <td className={`num-cell font-bold ${net >= 0 ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
-                        {formatMoney(p.net_balance_uzs)}
-                      </td>
-                    </tr>
-                  );
-                })}
-                {(data?.project_comparison?.length ?? 0) === 0 && (
-                  <tr>
-                    <td colSpan={7} className="text-center text-gray-500 py-4">
-                      Loyihalar topilmadi
-                    </td>
-                  </tr>
-                )}
+                <tr>
+                  <td className="font-semibold">
+                    Qurilish mahsulotlari ({totals?.materials_count ?? 0} ta tur)
+                  </td>
+                  <td className="num-cell">{formatMoney(totals?.materials_total_cost_uzs)}</td>
+                  <td className="num-cell text-[#15803D] font-semibold">
+                    {formatMoney(totals?.materials_paid_uzs)}
+                  </td>
+                  <td className="num-cell text-[#B91C1C] font-semibold">
+                    {formatMoney(totals?.materials_debt_uzs)}
+                  </td>
+                  <td className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/materials")}
+                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                    >
+                      <span>Barchasi</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="font-semibold">Ishchilar haqi</td>
+                  <td className="num-cell">{formatMoney(totals?.payroll_accrued_uzs)}</td>
+                  <td className="num-cell text-[#15803D] font-semibold">
+                    {formatMoney(totals?.payroll_paid_uzs)}
+                  </td>
+                  <td className="num-cell text-[#B91C1C] font-semibold">
+                    {formatMoney(totals?.payroll_debt_uzs)}
+                  </td>
+                  <td className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/payroll")}
+                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                    >
+                      <span>Ochish</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="font-semibold">
+                    Sotib olingan uylar ({totals?.houses_count ?? 0} ta)
+                  </td>
+                  <td className="num-cell">{formatMoney(totals?.houses_agreed_uzs)}</td>
+                  <td className="num-cell text-[#15803D] font-semibold">
+                    {formatMoney(totals?.houses_paid_uzs)}
+                  </td>
+                  <td className="num-cell text-[#B91C1C] font-semibold">
+                    {formatMoney(totals?.houses_debt_uzs)}
+                  </td>
+                  <td className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/housing")}
+                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                    >
+                      <span>Ochish</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="font-semibold">Kvartira puli (ijara)</td>
+                  <td className="num-cell">{formatMoney(totals?.apartment_allowance_uzs)}</td>
+                  <td className="num-cell text-[#15803D] font-semibold">
+                    {formatMoney(totals?.apartment_allowance_uzs)}
+                  </td>
+                  <td className="num-cell text-slate-600">0</td>
+                  <td className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/housing?tab=allowance")}
+                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                    >
+                      <span>Ochish</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+                <tr>
+                  <td className="font-semibold">Qo&apos;shimcha xarajatlar</td>
+                  <td className="num-cell">{formatMoney(totals?.extra_expense_uzs)}</td>
+                  <td className="num-cell text-[#15803D] font-semibold">
+                    {formatMoney(totals?.extra_expense_uzs)}
+                  </td>
+                  <td className="num-cell text-slate-600">0</td>
+                  <td className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => navigate("/daily-expenses")}
+                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                    >
+                      <span>Ochish</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
               </tbody>
-              {data && data.project_comparison.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={2}>JAMI:</td>
-                    <td className="num-cell">
-                      {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.budget_limit), 0))}
-                    </td>
-                    <td className="num-cell text-[#15803D]">
-                      {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.total_revenue_uzs), 0))}
-                    </td>
-                    <td className="num-cell">
-                      {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.total_expense_uzs), 0))}
-                    </td>
-                    <td className="num-cell text-[#B91C1C]">
-                      {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.total_debt_uzs), 0))}
-                    </td>
-                    <td className="num-cell">
-                      {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.net_balance_uzs), 0))}
-                    </td>
-                  </tr>
-                </tfoot>
-              )}
+              <tfoot>
+                <tr>
+                  <td>JAMI:</td>
+                  <td className="num-cell">{formatMoney(totalCostRow)}</td>
+                  <td className="num-cell text-[#15803D]">{formatMoney(totalPaidRow)}</td>
+                  <td className="num-cell text-[#B91C1C]">{formatMoney(totalDebtRow)}</td>
+                  <td />
+                </tr>
+              </tfoot>
             </table>
           </div>
         </section>
 
-        {/* Compact Real-Time Live Feed */}
-        <section className="border border-[#D1D5DB] bg-white flex flex-col">
-          <div className="px-3 py-2 bg-[#F3F4F6] border-b border-[#D1D5DB] flex items-center justify-between">
-            <h2 className="font-bold text-[13px] text-gray-900">Real-Time Jonli Lenta</h2>
+        <section className="xl:col-span-5 surface-card flex flex-col">
+          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between">
+            <h2 className="font-bold text-[13px] text-slate-900">Real-Time Jonli Lenta</h2>
             <span className="text-[11px] text-[#15803D] font-semibold">Oxirgi 15 amal</span>
           </div>
-          <div className="divide-y divide-[#E5E7EB] max-h-80 overflow-y-auto">
+          <div className="divide-y divide-[#E2E8F0] max-h-[248px] overflow-y-auto">
             {(data?.recent_feed ?? []).map((item) => {
               const badge =
                 item.action === "CANCEL"
-                  ? "bg-red-50 text-[#B91C1C] border-[#B91C1C]"
+                  ? "bg-red-50 text-[#B91C1C] border-[#B91C1C]/40"
                   : item.action === "TRANSFER"
                   ? "bg-blue-50 text-blue-800 border-blue-400"
-                  : "bg-emerald-50 text-[#15803D] border-[#15803D]";
+                  : "bg-emerald-50 text-[#15803D] border-[#15803D]/40";
               return (
-                <div key={item.id} className="px-3 py-2 text-[12px]">
+                <div key={item.id} className="px-3.5 py-2 text-[12px]">
                   <div className="flex items-center justify-between gap-2 mb-0.5">
-                    <span className={`px-1.5 py-0.2 border text-[10px] font-semibold ${badge}`}>
+                    <span className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold ${badge}`}>
                       {item.action === "CANCEL"
                         ? "BEKOR"
                         : item.action === "TRANSFER"
                         ? "KO'CHIRISH"
                         : "KIRITILDI"}
                     </span>
-                    <span className="text-[10px] text-gray-500 tabular-nums">
+                    <span className="text-[11px] text-slate-600 tabular-nums">
                       {new Date(item.timestamp).toLocaleString("uz-UZ")}
                     </span>
                   </div>
-                  <div className="text-gray-800 leading-snug">{item.summary}</div>
-                  <div className="text-[11px] text-gray-500 mt-0.5">Xodim: {item.user_name}</div>
+                  <div className="text-slate-800 leading-snug">{item.summary}</div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">{item.user_name}</div>
                 </div>
               );
             })}
             {(data?.recent_feed?.length ?? 0) === 0 && (
-              <div className="p-4 text-center text-gray-500 text-[12px]">Hozircha harakatlar yo&apos;q</div>
+              <div className="p-4 text-center text-slate-600 text-[12px]">Hozircha harakatlar yo&apos;q</div>
             )}
           </div>
         </section>
       </div>
+
+      {/* Full-Width Project Comparison Table (0 horizontal clipping on desktop) */}
+      <section className="surface-card">
+        <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+          <h2 className="font-bold text-[13px] text-slate-900">Loyihalar solishtirma jadvali (UZS)</h2>
+          <span className="text-[11px] text-slate-600">Filtrlash uchun loyiha nomini bosing</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th>Kod</th>
+                <th>Loyiha nomi</th>
+                <th className="text-right">Byudjet</th>
+                <th className="text-right">Yig&apos;ilgan pul</th>
+                <th className="text-right">Jami xarajat</th>
+                <th className="text-right">Jami qarz</th>
+                <th className="text-right">Sof qoldiq</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data?.project_comparison ?? []).map((p) => {
+                const net = Number(p.net_balance_uzs);
+                return (
+                  <tr key={p.id}>
+                    <td className="font-mono text-[12px] text-slate-600">{p.code}</td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProjectId(selectedProjectId === p.id ? null : p.id)}
+                        className="font-semibold text-slate-900 hover:text-[#107C41] hover:underline text-left"
+                      >
+                        {p.name}
+                      </button>
+                    </td>
+                    <td className="num-cell">{formatMoney(p.budget_limit)}</td>
+                    <td className="num-cell text-[#15803D] font-medium">{formatMoney(p.total_revenue_uzs)}</td>
+                    <td className="num-cell">{formatMoney(p.total_expense_uzs)}</td>
+                    <td className="num-cell text-[#B91C1C] font-medium">{formatMoney(p.total_debt_uzs)}</td>
+                    <td className={`num-cell font-bold ${net >= 0 ? "text-[#15803D]" : "text-[#B91C1C]"}`}>
+                      {formatMoney(p.net_balance_uzs)}
+                    </td>
+                  </tr>
+                );
+              })}
+              {(data?.project_comparison?.length ?? 0) === 0 && (
+                <tr>
+                  <td colSpan={7} className="text-center text-slate-600 py-4">
+                    Loyihalar topilmadi
+                  </td>
+                </tr>
+              )}
+            </tbody>
+            {data && data.project_comparison.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td colSpan={2}>JAMI:</td>
+                  <td className="num-cell">
+                    {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.budget_limit), 0))}
+                  </td>
+                  <td className="num-cell text-[#15803D]">
+                    {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.total_revenue_uzs), 0))}
+                  </td>
+                  <td className="num-cell">
+                    {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.total_expense_uzs), 0))}
+                  </td>
+                  <td className="num-cell text-[#B91C1C]">
+                    {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.total_debt_uzs), 0))}
+                  </td>
+                  <td className="num-cell">
+                    {formatMoney(data.project_comparison.reduce((a, b) => a + Number(b.net_balance_uzs), 0))}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

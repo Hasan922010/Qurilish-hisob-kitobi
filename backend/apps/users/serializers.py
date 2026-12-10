@@ -1,7 +1,8 @@
+from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from apps.projects.models import ConstructionProject
-from apps.users.models import User
+from apps.users.models import SystemSettings, User
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -62,3 +63,63 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         data = super().validate(attrs)
         data["user"] = UserSerializer(self.user).data
         return data
+
+
+class ProfileSerializer(serializers.ModelSerializer):
+    """Self-service profile editor — only full_name and phone are writable."""
+
+    class Meta:
+        model = User
+        fields = ["id", "username", "full_name", "phone", "role", "is_active", "assigned_projects"]
+        read_only_fields = ["id", "username", "role", "is_active", "assigned_projects"]
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    old_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(write_only=True, min_length=6)
+
+    def validate_old_password(self, value):
+        user = self.context["request"].user
+        if not user.check_password(value):
+            raise serializers.ValidationError("Joriy parol noto'g'ri.")
+        return value
+
+    def validate_new_password(self, value):
+        validate_password(value, self.context["request"].user)
+        return value
+
+
+class SystemSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SystemSettings
+        fields = [
+            "company_name",
+            "company_subtitle",
+            "company_phone",
+            "company_address",
+            "company_inn",
+            "default_usd_rate",
+            "default_currency",
+            "low_stock_alerts_enabled",
+            "allow_operator_cancel",
+            "is_test_mode",
+            "updated_at",
+        ]
+        read_only_fields = ["updated_at"]
+
+
+class ResetTestDataSerializer(serializers.Serializer):
+    scope = serializers.ChoiceField(choices=["transactions_only", "full_clean"], default="transactions_only")
+    current_password = serializers.CharField(write_only=True)
+    confirm_text = serializers.CharField(write_only=True)
+    switch_to_real_mode = serializers.BooleanField(default=True)
+
+    def validate_current_password(self, value):
+        if not self.context["request"].user.check_password(value):
+            raise serializers.ValidationError("Joriy parol noto'g'ri.")
+        return value
+
+    def validate_confirm_text(self, value):
+        if (value or "").strip().upper() != "TOZALASH":
+            raise serializers.ValidationError("Tasdiqlash uchun aynan TOZALASH so'zini kiriting.")
+        return value

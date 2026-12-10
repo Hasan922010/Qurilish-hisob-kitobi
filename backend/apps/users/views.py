@@ -1,6 +1,8 @@
 import secrets
 from django.conf import settings
 from django.core.cache import cache
+from django.core.management import call_command
+from django.db import transaction
 from rest_framework import generics, status, viewsets
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -9,9 +11,36 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from apps.users.models import User
+from apps.finance.models import (
+    ApartmentAllowance,
+    HousePurchase,
+    HousePurchasePayment,
+    ProjectExpense,
+    ProjectRevenue,
+    SupplierPayment,
+    WorkerPayroll,
+)
+from apps.projects.models import ConstructionProject
+from apps.realtime.models import AuditLog
+from apps.users.models import SystemSettings, User, UserRole
 from apps.users.permissions import IsSuperAdmin
-from apps.users.serializers import CustomTokenObtainPairSerializer, UserSerializer
+from apps.users.serializers import (
+    ChangePasswordSerializer,
+    CustomTokenObtainPairSerializer,
+    ProfileSerializer,
+    ResetTestDataSerializer,
+    SystemSettingsSerializer,
+    UserSerializer,
+)
+from apps.warehouse.models import (
+    Material,
+    MaterialCategory,
+    MaterialExpense,
+    MaterialIncome,
+    MaterialTransfer,
+    ProjectStock,
+    Supplier,
+)
 
 REFRESH_COOKIE_NAME = "qurilish_refresh"
 REFRESH_COOKIE_MAX_AGE = int(settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds())
@@ -96,12 +125,166 @@ class WsTicketView(APIView):
         return Response({"ticket": ticket}, status=status.HTTP_201_CREATED)
 
 
-class MeView(generics.RetrieveAPIView):
+class MeView(generics.RetrieveUpdateAPIView):
     permission_classes = [IsAuthenticated]
-    serializer_class = UserSerializer
+    serializer_class = ProfileSerializer
 
     def get_object(self):
         return self.request.user
+
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        user.set_password(serializer.validated_data["new_password"])
+        user.save(update_fields=["password"])
+        return Response({"detail": "Parol muvaffaqiyatli o'zgartirildi."}, status=status.HTTP_200_OK)
+
+
+class SystemSettingsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def _build_payload(self, obj: SystemSettings, user: User) -> dict:
+        data = SystemSettingsSerializer(obj).data
+        if user.role == UserRole.SUPERADMIN:
+            db_engine = settings.DATABASES["default"]["ENGINE"].rsplit(".", 1)[-1]
+            ch_backend = settings.CHANNEL_LAYERS["default"]["BACKEND"].rsplit(".", 1)[-1]
+            data["system_info"] = {
+                "db_engine": db_engine,
+                "channel_backend": ch_backend,
+                "active_users_count": User.objects.filter(is_active=True).count(),
+                "projects_count": ConstructionProject.objects.filter(is_cancelled=False).count(),
+                "suppliers_count": Supplier.objects.filter(is_cancelled=False).count(),
+                "materials_count": Material.objects.filter(is_cancelled=False).count(),
+                "transactions_count": (
+                    MaterialIncome.objects.count()
+                    + MaterialExpense.objects.count()
+                    + MaterialTransfer.objects.count()
+                    + SupplierPayment.objects.count()
+                    + WorkerPayroll.objects.count()
+                    + ProjectExpense.objects.count()
+                    + ProjectRevenue.objects.count()
+                    + HousePurchase.objects.count()
+                    + HousePurchasePayment.objects.count()
+                    + ApartmentAllowance.objects.count()
+                ),
+            }
+        return data
+
+    def get(self, request):
+        obj = SystemSettings.get_solo()
+        return Response(self._build_payload(obj, request.user))
+
+    def patch(self, request):
+        if request.user.role != UserRole.SUPERADMIN:
+            return Response(
+                {"detail": "Tizim sozlamalarini faqat Superadmin o'zgartira oladi."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        obj = SystemSettings.get_solo()
+        serializer = SystemSettingsSerializer(obj, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(self._build_payload(obj, request.user))
+
+    def put(self, request):
+        return self.patch(request)
+
+
+class ResetTestDataView(APIView):
+    """Superadmin-only, password + phrase protected reset from Test Mode to Real Production."""
+
+    permission_classes = [IsSuperAdmin]
+
+    @transaction.atomic
+    def post(self, request):
+        sys_settings = SystemSettings.get_solo()
+        if not sys_settings.is_test_mode:
+            return Response(
+                {
+                    "detail": (
+                        "Tizim hozir 'Real ish rejimi'da. Xavfsizlik uchun bazani tozalash faqat "
+                        "'Sinov (Test) rejimi' yoqilganda ruxsat etiladi."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = ResetTestDataSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        scope = serializer.validated_data["scope"]
+        switch_to_real = serializer.validated_data["switch_to_real_mode"]
+
+        deleted = {}
+        # Strict leaf-to-root order respecting on_delete=PROTECT foreign keys
+        for key, model in [
+            ("audit_logs", AuditLog),
+            ("supplier_payments", SupplierPayment),
+            ("house_purchase_payments", HousePurchasePayment),
+            ("apartment_allowances", ApartmentAllowance),
+            ("house_purchases", HousePurchase),
+            ("worker_payrolls", WorkerPayroll),
+            ("project_expenses", ProjectExpense),
+            ("project_revenues", ProjectRevenue),
+            ("material_transfers", MaterialTransfer),
+            ("material_expenses", MaterialExpense),
+            ("material_incomes", MaterialIncome),
+            ("project_stocks", ProjectStock),
+        ]:
+            count, _ = model.objects.all().delete()
+            deleted[key] = count
+
+        if scope == "full_clean":
+            for key, model in [
+                ("materials", Material),
+                ("suppliers", Supplier),
+                ("projects", ConstructionProject),
+            ]:
+                count, _ = model.objects.all().delete()
+                deleted[key] = count
+            deleted["custom_categories"], _ = MaterialCategory.objects.filter(is_system=False).delete()
+            deleted["other_users"], _ = User.objects.exclude(pk=request.user.pk).delete()
+
+        if switch_to_real:
+            sys_settings.is_test_mode = False
+            sys_settings.save(update_fields=["is_test_mode", "updated_at"])
+
+        return Response(
+            {
+                "detail": (
+                    "Barcha test ma'lumotlari tozalandi va tizim Real ish rejimiga o'tkazildi!"
+                    if switch_to_real
+                    else "Test ma'lumotlari muvaffaqiyatli tozalandi!"
+                ),
+                "scope": scope,
+                "is_test_mode": sys_settings.is_test_mode,
+                "deleted": deleted,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class LoadDemoDataView(APIView):
+    """Superadmin-only helper to load sample demo data while in Test Mode."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request):
+        sys_settings = SystemSettings.get_solo()
+        if not sys_settings.is_test_mode:
+            return Response(
+                {"detail": "Demo ma'lumot faqat 'Sinov (Test) rejimi'da yuklanishi mumkin."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        call_command("seed_data")
+        return Response(
+            {"detail": "Namuna (demo) ma'lumotlar sinov uchun yuklandi!"},
+            status=status.HTTP_200_OK,
+        )
 
 
 class UserViewSet(viewsets.ModelViewSet):

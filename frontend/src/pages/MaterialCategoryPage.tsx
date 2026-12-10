@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Download, FileText, Plus, Search } from "lucide-react";
+import { ArrowLeft, Ban, Download, FileText, Plus, Search } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { useAuthStore } from "../store/useAuthStore";
@@ -9,6 +9,7 @@ import { useUIStore } from "../store/useUIStore";
 import { formatMoney, formatQty, paymentMethodLabel } from "../utils/format";
 import type {
   CategorySummaryResponse,
+  MaterialCategory,
   MaterialExpense,
   MaterialIncome,
   MaterialTransfer,
@@ -55,6 +56,11 @@ export function MaterialCategoryPage() {
   const { data: suppliersData } = useQuery<Paginated<Supplier>>({
     queryKey: ["suppliers"],
     queryFn: async () => (await apiClient.get("/warehouse/suppliers/")).data,
+  });
+
+  const { data: categories } = useQuery<MaterialCategory[]>({
+    queryKey: ["categories"],
+    queryFn: async () => (await apiClient.get("/warehouse/categories/")).data,
   });
 
   const baseParams = {
@@ -139,18 +145,42 @@ export function MaterialCategoryPage() {
   return (
     <div className="space-y-3">
       {/* Header + Excel Toolbar */}
-      <div className="border border-[#D1D5DB] bg-[#F9FAFB] p-3 space-y-2.5">
+      <div className="surface-card p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="text-[16px] font-bold text-gray-900">
-              {summary?.category.name ?? code} — Ombor va Hisob-Kitob Jadvali
-            </h1>
-            <p className="text-[11px] text-gray-600">
-              O&apos;lchov birligi: <strong>{summary?.category.unit_label || "-"}</strong>
-              {summary?.category.secondary_unit_label ? ` / ${summary.category.secondary_unit_label}` : ""}
-            </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigate("/materials")}
+              className="excel-btn-secondary"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Qurilish mahsulotlari</span>
+            </button>
+            <div>
+              <h1 className="text-[16px] font-bold text-gray-900">
+                {summary?.category.name ?? code} — Ombor va Hisob-Kitob Jadvali
+              </h1>
+              <p className="text-[11px] text-gray-600">
+                O&apos;lchov birligi: <strong>{summary?.category.unit_label || "-"}</strong>
+                {summary?.category.secondary_unit_label ? ` / ${summary.category.secondary_unit_label}` : ""}
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            <select
+              id="mat-category-switcher"
+              name="category_switcher"
+              aria-label="Boshqa material kategoriyasiga o'tish"
+              value={code}
+              onChange={(e) => navigate(`/materials/${e.target.value}`)}
+              className="excel-input text-[12px]"
+            >
+              {(categories ?? []).map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
             {canWrite && (
               <button
                 type="button"
@@ -267,7 +297,7 @@ export function MaterialCategoryPage() {
       </div>
 
       {/* 4 Compact Summary Cells */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-[#D1D5DB] divide-y sm:divide-y-0 sm:divide-x divide-[#D1D5DB] bg-white">
+      <div className="surface-card grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E2E8F0]">
         <div className="p-2.5">
           <div className="text-[11px] text-gray-500 uppercase">Olib kelingan miqdor</div>
           <div className="text-[15px] font-bold text-gray-900 tabular-nums mt-0.5">
@@ -327,117 +357,112 @@ export function MaterialCategoryPage() {
       </div>
 
       {/* Main Excel Grid Table */}
-      <div className="overflow-x-auto border border-[#D1D5DB]">
+      <div className="surface-card overflow-x-auto">
         {tab === "incomes" && (
           <table className="excel-table">
             <thead>
               <tr>
-                <th>№</th>
-                <th>Sana</th>
-                <th>Loyiha</th>
+                <th>Sana / Hujjat</th>
                 <th>Yetkazib beruvchi</th>
-                <th>Material</th>
-                <th className="text-right">Miqdor / Razmer</th>
+                <th>Material / Miqdor</th>
                 <th className="text-right">Narx</th>
-                <th className="text-right">Jami summa (UZS)</th>
+                <th className="text-right">Jami (UZS)</th>
                 <th className="text-right">To&apos;langan</th>
                 <th className="text-right">Qarz</th>
                 <th>Holati</th>
-                <th>Xodim</th>
-                {canWrite && <th>Amal</th>}
               </tr>
             </thead>
             <tbody>
               {loadingIncomes && (
                 <tr>
-                  <td colSpan={canWrite ? 13 : 12} className="text-center py-6 text-gray-500">
+                  <td colSpan={8} className="text-center py-6 text-slate-600">
                     Yuklanmoqda...
                   </td>
                 </tr>
               )}
               {!loadingIncomes && incomes.length === 0 && (
                 <tr>
-                  <td colSpan={canWrite ? 13 : 12} className="text-center py-6 text-gray-500">
+                  <td colSpan={8} className="text-center py-6 text-slate-600">
                     Ma&apos;lumot topilmadi
                   </td>
                 </tr>
               )}
-              {incomes.map((row, idx) => (
+              {incomes.map((row) => (
                 <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
-                  <td className="tabular-nums text-gray-500">{idx + 1}</td>
-                  <td className="whitespace-nowrap tabular-nums">{row.date}</td>
-                  <td>{row.project_name}</td>
-                  <td>{row.supplier_name}</td>
-                  <td>
-                    <div className="font-medium">{row.material_name}</div>
+                  <td className="whitespace-nowrap">
+                    <div className="tabular-nums font-medium">{row.date}</div>
                     {row.invoice_number && (
-                      <div className="text-[11px] text-gray-500">Hujjat: {row.invoice_number}</div>
+                      <div className="text-[11px] text-slate-600">№ {row.invoice_number}</div>
                     )}
                   </td>
-                  <td className="num-cell">
-                    {formatQty(row.quantity)} {row.material_unit}
-                    {row.secondary_quantity && Number(row.secondary_quantity) > 0 && (
-                      <div className="text-[11px] text-gray-500">
-                        ({formatQty(row.secondary_quantity)} {row.material_secondary_unit})
-                      </div>
+                  <td>
+                    <div className="font-medium">{row.supplier_name}</div>
+                    {!selectedProjectId && (
+                      <div className="text-[11px] text-slate-600">{row.project_name}</div>
                     )}
-                    {row.size_spec && <div className="text-[11px] text-gray-600">Razmer: {row.size_spec}</div>}
+                  </td>
+                  <td>
+                    <div className="font-medium">{row.material_name}</div>
+                    <div className="text-[12px] text-slate-700 tabular-nums">
+                      <strong>{formatQty(row.quantity)}</strong> {row.material_unit}
+                      {row.secondary_quantity && Number(row.secondary_quantity) > 0
+                        ? ` (${formatQty(row.secondary_quantity)} ${row.material_secondary_unit})`
+                        : ""}
+                      {row.size_spec ? ` · ${row.size_spec}` : ""}
+                    </div>
                   </td>
                   <td className="num-cell">
                     {formatMoney(row.unit_price)} {row.currency}
                     {row.currency === "USD" && (
-                      <div className="text-[10px] text-gray-500">Kurs: {formatMoney(row.exchange_rate)}</div>
+                      <div className="text-[10px] text-slate-600">Kurs: {formatMoney(row.exchange_rate)}</div>
                     )}
                   </td>
                   <td className="num-cell font-semibold">{formatMoney(row.total_price_uzs)}</td>
                   <td className="num-cell text-[#15803D]">
-                    {formatMoney(row.total_paid_uzs)}
-                    <div className="text-[10px] text-gray-500">{paymentMethodLabel(row.payment_method)}</div>
+                    <div className="font-semibold">{formatMoney(row.total_paid_uzs)}</div>
+                    <div className="text-[10px] text-slate-600">{paymentMethodLabel(row.payment_method)}</div>
                   </td>
                   <td className="num-cell text-[#B91C1C] font-semibold">{formatMoney(row.debt_uzs)}</td>
-                  <td>
+                  <td className="whitespace-nowrap">
                     {row.is_cancelled ? (
                       <span className="text-[#B91C1C] text-[11px] font-semibold" title={row.cancel_reason}>
                         Bekor qilingan
                       </span>
                     ) : (
-                      <span className="text-[#15803D] text-[11px] font-semibold">Faol</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[#15803D] text-[11px] font-semibold">Faol</span>
+                        {canWrite && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelError("");
+                              setCancelTarget({
+                                endpoint: `/warehouse/incomes/${row.id}/cancel/`,
+                                title: `Kirim #${row.id} (${row.material_name})`,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 border border-transparent hover:border-red-200 rounded"
+                            title="Bekor qilish"
+                          >
+                            <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Bekor</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </td>
-                  <td className="text-[12px] text-gray-700">{row.created_by_name}</td>
-                  {canWrite && (
-                    <td>
-                      {!row.is_cancelled && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCancelError("");
-                            setCancelTarget({
-                              endpoint: `/warehouse/incomes/${row.id}/cancel/`,
-                              title: `Kirim #${row.id} (${row.material_name})`,
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 border border-transparent hover:border-red-200"
-                          title="Bekor qilish"
-                        >
-                          <Ban className="w-3.5 h-3.5" />
-                          <span>Bekor</span>
-                        </button>
-                      )}
-                    </td>
-                  )}
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={5}>JAMI (faol yozuvlar):</td>
-                <td className="num-cell">{formatQty(sumQty)}</td>
+                <td colSpan={2}>JAMI (faol):</td>
+                <td className="tabular-nums font-bold">{formatQty(sumQty)} {summary?.category.unit_label}</td>
                 <td />
                 <td className="num-cell">{formatMoney(sumTotal)}</td>
                 <td className="num-cell text-[#15803D]">{formatMoney(sumPaid)}</td>
                 <td className="num-cell text-[#B91C1C]">{formatMoney(sumDebt)}</td>
-                <td colSpan={canWrite ? 3 : 2} />
+                <td />
               </tr>
             </tfoot>
           </table>

@@ -1,5 +1,12 @@
+from decimal import Decimal
+from django.db.models import Sum
+from django.db.models.functions import Coalesce
 from rest_framework import serializers
+from apps.base import PaymentMethod
 from apps.finance.models import (
+    ApartmentAllowance,
+    HousePurchase,
+    HousePurchasePayment,
     ProjectExpense,
     ProjectRevenue,
     SupplierPayment,
@@ -145,6 +152,143 @@ class ProjectRevenueSerializer(serializers.ModelSerializer):
             "created_by_name",
         ]
         read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class HousePurchaseSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    paid_amount_uzs = serializers.DecimalField(
+        max_digits=18, decimal_places=2, required=False, default=Decimal("0.00"), write_only=True
+    )
+    payment_method = serializers.ChoiceField(
+        choices=PaymentMethod.choices, required=False, default=PaymentMethod.CASH, write_only=True
+    )
+    paid_uzs = serializers.SerializerMethodField()
+    debt_uzs = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = HousePurchase
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "owner_name",
+            "owner_phone",
+            "house_address",
+            "cadastral_number",
+            "agreed_price",
+            "currency",
+            "exchange_rate",
+            "agreed_price_uzs",
+            "paid_amount_uzs",
+            "payment_method",
+            "paid_uzs",
+            "debt_uzs",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["agreed_price_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+
+    def _get_paid(self, obj) -> Decimal:
+        annotated = getattr(obj, "paid_uzs_agg", None)
+        if annotated is not None:
+            return annotated
+        return obj.payments.filter(is_cancelled=False).aggregate(
+            total=Coalesce(Sum("amount_uzs"), Decimal("0.00"))
+        )["total"]
+
+    def get_paid_uzs(self, obj):
+        return f"{self._get_paid(obj):.2f}"
+
+    def get_debt_uzs(self, obj):
+        if obj.is_cancelled:
+            return "0.00"
+        return f"{(obj.agreed_price_uzs - self._get_paid(obj)):.2f}"
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class HousePurchasePaymentSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    owner_name = serializers.CharField(source="house_purchase.owner_name", read_only=True)
+    house_address = serializers.CharField(source="house_purchase.house_address", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = HousePurchasePayment
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "house_purchase",
+            "owner_name",
+            "house_address",
+            "amount",
+            "currency",
+            "exchange_rate",
+            "amount_uzs",
+            "payment_method",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["project", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class ApartmentAllowanceSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    house_label = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ApartmentAllowance
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "house_purchase",
+            "house_label",
+            "recipient_name",
+            "recipient_phone",
+            "period_month",
+            "amount",
+            "currency",
+            "exchange_rate",
+            "amount_uzs",
+            "payment_method",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        extra_kwargs = {
+            "recipient_name": {"required": False, "allow_blank": True},
+        }
+
+    def get_house_label(self, obj):
+        if not obj.house_purchase:
+            return ""
+        return f"{obj.house_purchase.owner_name} — {obj.house_purchase.house_address}"
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""

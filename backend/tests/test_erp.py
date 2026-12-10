@@ -10,6 +10,7 @@ from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connections
 from django.test import TestCase, TransactionTestCase
+from django.utils import timezone
 from openpyxl import load_workbook
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -231,11 +232,20 @@ class QurilishERPTests(TestCase):
         self._auth(self.prorab)
         ok_dash = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}")
         self.assertEqual(ok_dash.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(ok_dash.data["cards"]), 16)
+        # 1 dynamic MaterialCategory (BETON) + 7 finance/payroll/extra/housing cards = 8
+        self.assertEqual(len(ok_dash.data["cards"]), 8)
         beton_card = ok_dash.data["cards"][0]
         self.assertEqual(beton_card["code"], "BETON")
         self.assertEqual(beton_card["paid_uzs"], "5000000.00")
         self.assertEqual(beton_card["debt_uzs"], "7500000.00")
+        self.assertEqual(ok_dash.data["summary_totals"]["materials_count"], 1)
+        self.assertEqual(ok_dash.data["summary_totals"]["materials_debt_uzs"], "7500000.00")
+
+        # Adding a new MaterialCategory dynamically appears in dashboard without code changes
+        MaterialCategory.objects.create(code="KABEL", name="Elektr kabeli", unit_label="metr", display_order=20)
+        dash_after = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}").data
+        self.assertEqual(dash_after["summary_totals"]["materials_count"], 2)
+        self.assertIn("KABEL", [c["code"] for c in dash_after["cards"]])
 
         forbidden_dash = self.client.get(f"/api/finance/dashboard/?project={self.proj_b.id}")
         self.assertEqual(forbidden_dash.status_code, status.HTTP_403_FORBIDDEN)
@@ -472,6 +482,422 @@ class QurilishERPTests(TestCase):
         self._auth(self.director)
         inj = self.client.get('/api/reports/export/excel/?report=material&category=BETON";filename=evil.html')
         self.assertEqual(inj.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_house_purchases_installments_apartment_allowances_and_accounting(self):
+        self._auth(self.operator)
+        today_str = timezone.localdate().isoformat()
+        month_str = timezone.localdate().strftime("%Y-%m")
+
+        # 1. Create a HousePurchase (500M agreed, 200M initial cash payment -> 300M debt)
+        res = self.client.post(
+            "/api/finance/house-purchases/",
+            {
+                "project": self.proj_a.id,
+                "owner_name": "Karimov Botir",
+                "owner_phone": "+998 90 555 11 22",
+                "house_address": "Chilonzor 19, 5-hovli",
+                "cadastral_number": "10:07:01:0005",
+                "agreed_price": "500000000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "200000000.00",
+                "payment_method": "CASH",
+                "date": today_str,
+                "notes": "Snos shartnomasi",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        house_id = res.data["id"]
+        self.assertEqual(Decimal(res.data["agreed_price_uzs"]), Decimal("500000000.00"))
+        self.assertEqual(Decimal(res.data["paid_uzs"]), Decimal("200000000.00"))
+        self.assertEqual(Decimal(res.data["debt_uzs"]), Decimal("300000000.00"))
+
+        # 2. Add a second installment payment via Bank Transfer (100M -> debt becomes 200M)
+        pay_res = self.client.post(
+            "/api/finance/house-purchase-payments/",
+            {
+                "house_purchase": house_id,
+                "amount": "100000000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "BANK_TRANSFER",
+                "date": today_str,
+                "notes": "2-to'lov",
+            },
+            format="json",
+        )
+        self.assertEqual(pay_res.status_code, status.HTTP_201_CREATED)
+        pay_id = pay_res.data["id"]
+
+        # 3. Create an ApartmentAllowance linked to that house (auto-fills recipient if omitted)
+        allow_res = self.client.post(
+            "/api/finance/apartment-allowances/",
+            {
+                "project": self.proj_a.id,
+                "house_purchase": house_id,
+                "recipient_name": "",
+                "period_month": month_str,
+                "amount": "6000000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "date": today_str,
+                "notes": "Dekabr ijara puli",
+            },
+            format="json",
+        )
+        self.assertEqual(allow_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(allow_res.data["recipient_name"], "Karimov Botir")
+        self.assertEqual(allow_res.data["recipient_phone"], "+998 90 555 11 22")
+        allow_id = allow_res.data["id"]
+
+        # 4. Verify Dashboard, Daily Expenses, Monthly Summary, and Reports include all of them
+        self._auth(self.director)
+        dash = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}").data
+        st = dash["summary_totals"]
+        self.assertEqual(st["houses_count"], 1)
+        self.assertEqual(Decimal(st["houses_agreed_uzs"]), Decimal("500000000.00"))
+        self.assertEqual(Decimal(st["houses_paid_uzs"]), Decimal("300000000.00"))
+        self.assertEqual(Decimal(st["houses_debt_uzs"]), Decimal("200000000.00"))
+        self.assertEqual(Decimal(st["apartment_allowance_uzs"]), Decimal("6000000.00"))
+        self.assertEqual(Decimal(st["total_debt_uzs"]), Decimal("200000000.00"))
+
+        cards = {c["code"]: c for c in dash["cards"]}
+        self.assertEqual(Decimal(cards["NAQD_PUL"]["expense_uzs"]), Decimal("206000000.00"))
+        self.assertEqual(Decimal(cards["SHOT_PUL"]["expense_uzs"]), Decimal("100000000.00"))
+        self.assertEqual(Decimal(cards["OPSHIY_SUMMA"]["total_expense_uzs"]), Decimal("306000000.00"))
+
+        daily = self.client.get(f"/api/finance/daily-expenses/?date={today_str}&project={self.proj_a.id}").data
+        self.assertEqual(Decimal(daily["totals"]["cash_uzs"]), Decimal("206000000.00"))
+        self.assertEqual(Decimal(daily["totals"]["bank_uzs"]), Decimal("100000000.00"))
+        self.assertEqual(len(daily["items"]), 3)
+
+        monthly = self.client.get(
+            f"/api/finance/monthly-charts/?year={timezone.localdate().year}&project={self.proj_a.id}"
+        ).data
+        self.assertEqual(Decimal(monthly["totals"]["total_expense_uzs"]), Decimal("306000000.00"))
+
+        # Reports Excel & PDF work for both new report types
+        for rtype in ("houses", "allowances"):
+            ex = self.client.get(f"/api/reports/export/excel/?report={rtype}&project={self.proj_a.id}")
+            self.assertEqual(ex.status_code, status.HTTP_200_OK)
+            pdf = self.client.get(f"/api/reports/export/pdf/?report={rtype}&project={self.proj_a.id}")
+            self.assertEqual(pdf.status_code, status.HTTP_200_OK)
+
+        # RBAC: Director cannot write
+        self.assertEqual(
+            self.client.post("/api/finance/apartment-allowances/", {}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # 5. Cancel the 2nd installment -> debt returns to 300M, bank expense drops to 0
+        self._auth(self.operator)
+        c_pay = self.client.post(
+            f"/api/finance/house-purchase-payments/{pay_id}/cancel/",
+            {"cancel_reason": "Xato summa"},
+            format="json",
+        )
+        self.assertEqual(c_pay.status_code, status.HTTP_200_OK)
+        house_list = self.client.get(f"/api/finance/house-purchases/?project={self.proj_a.id}").data["results"]
+        self.assertEqual(Decimal(house_list[0]["debt_uzs"]), Decimal("300000000.00"))
+
+        # 6. Cancel the HousePurchase -> atomically cancels initial linked payment too; allowance stays active
+        c_house = self.client.post(
+            f"/api/finance/house-purchases/{house_id}/cancel/",
+            {"cancel_reason": "Kelishuv bekor"},
+            format="json",
+        )
+        self.assertEqual(c_house.status_code, status.HTTP_200_OK)
+        self._auth(self.director)
+        dash_after = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}").data
+        self.assertEqual(dash_after["summary_totals"]["houses_count"], 0)
+        self.assertEqual(Decimal(dash_after["summary_totals"]["houses_paid_uzs"]), Decimal("0.00"))
+        self.assertEqual(Decimal(dash_after["summary_totals"]["apartment_allowance_uzs"]), Decimal("6000000.00"))
+
+        # Cancel allowance too -> cash expense returns to 0
+        self._auth(self.operator)
+        c_allow = self.client.post(
+            f"/api/finance/apartment-allowances/{allow_id}/cancel/",
+            {"cancel_reason": "Qayta rasmiylashtirish"},
+            format="json",
+        )
+        self.assertEqual(c_allow.status_code, status.HTTP_200_OK)
+        self._auth(self.director)
+        dash_zero = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}").data
+        cards_zero = {c["code"]: c for c in dash_zero["cards"]}
+        self.assertEqual(Decimal(cards_zero["OPSHIY_SUMMA"]["total_expense_uzs"]), Decimal("0.00"))
+
+    def test_init_production_creates_clean_catalog_without_demo_data(self):
+        # Clear test fixtures to simulate a brand-new production database
+        Material.objects.all().delete()
+        MaterialCategory.objects.all().delete()
+        Supplier.objects.all().delete()
+        ConstructionProject.objects.all().delete()
+        User.objects.all().delete()
+
+        call_command("init_production", username="rootadmin", password="StrongRealPassword!99")
+        self.assertEqual(MaterialCategory.objects.count(), 11)
+        self.assertEqual(User.objects.count(), 1)
+        admin_user = User.objects.get(username="rootadmin")
+        self.assertEqual(admin_user.role, UserRole.SUPERADMIN)
+        self.assertTrue(admin_user.check_password("StrongRealPassword!99"))
+        self.assertEqual(ConstructionProject.objects.count(), 0)
+        self.assertEqual(Supplier.objects.count(), 0)
+        self.assertEqual(MaterialIncome.objects.count(), 0)
+
+        # Running init_production again is idempotent and preserves existing password
+        call_command("init_production", username="rootadmin", password="ShouldNotOverwrite!11")
+        admin_user.refresh_from_db()
+        self.assertEqual(MaterialCategory.objects.count(), 11)
+        self.assertEqual(User.objects.count(), 1)
+        self.assertTrue(admin_user.check_password("StrongRealPassword!99"))
+
+    def test_profile_password_change_and_system_settings_policies(self):
+        cache.clear()
+        # 1. Self-service profile update (cannot escalate role)
+        self._auth(self.operator)
+        prof = self.client.patch(
+            "/api/auth/me/",
+            {"full_name": "Jasur Operator", "phone": "+998 90 777 88 99", "role": UserRole.SUPERADMIN},
+            format="json",
+        )
+        self.assertEqual(prof.status_code, status.HTTP_200_OK)
+        self.operator.refresh_from_db()
+        self.assertEqual(self.operator.full_name, "Jasur Operator")
+        self.assertEqual(self.operator.phone, "+998 90 777 88 99")
+        self.assertEqual(self.operator.role, UserRole.OPERATOR)
+
+        # 2. Password change rejects wrong old password, succeeds with right one
+        bad_pwd = self.client.post(
+            "/api/auth/change-password/",
+            {"old_password": "wrongpassword", "new_password": "NewStrongPass!2026"},
+            format="json",
+        )
+        self.assertEqual(bad_pwd.status_code, status.HTTP_400_BAD_REQUEST)
+
+        ok_pwd = self.client.post(
+            "/api/auth/change-password/",
+            {"old_password": "password123", "new_password": "NewStrongPass!2026"},
+            format="json",
+        )
+        self.assertEqual(ok_pwd.status_code, status.HTTP_200_OK)
+        self.client.force_authenticate(user=None)
+        login_res = self.client.post(
+            "/api/auth/login/",
+            {"username": self.operator.username, "password": "NewStrongPass!2026"},
+            format="json",
+        )
+        self.assertEqual(login_res.status_code, status.HTTP_200_OK)
+
+        # 3. SystemSettings: Operator can GET (no system_info), cannot PATCH (403)
+        self._auth(self.operator)
+        get_op = self.client.get("/api/auth/settings/")
+        self.assertEqual(get_op.status_code, status.HTTP_200_OK)
+        self.assertNotIn("system_info", get_op.data)
+        patch_op = self.client.patch("/api/auth/settings/", {"company_name": "Hacked"}, format="json")
+        self.assertEqual(patch_op.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 4. Superadmin updates company_name, USD rate, and disables operator cancel
+        self._auth(self.superadmin)
+        patch_admin = self.client.patch(
+            "/api/auth/settings/",
+            {
+                "company_name": "Yangi Qurilish MCHJ",
+                "default_usd_rate": "12950.00",
+                "allow_operator_cancel": False,
+            },
+            format="json",
+        )
+        self.assertEqual(patch_admin.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_admin.data["company_name"], "Yangi Qurilish MCHJ")
+        self.assertEqual(Decimal(patch_admin.data["default_usd_rate"]), Decimal("12950.00"))
+        self.assertIn("system_info", patch_admin.data)
+
+        # Operator creates an expense, then cancel is blocked by allow_operator_cancel=False
+        self._auth(self.operator)
+        exp = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "project": self.proj_a.id,
+                "category": "EXTRA",
+                "title": "Test",
+                "amount": "100000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "date": "2026-04-10",
+            },
+            format="json",
+        )
+        self.assertEqual(exp.status_code, status.HTTP_201_CREATED)
+        blocked_cancel = self.client.post(
+            f"/api/finance/expenses/{exp.data['id']}/cancel/",
+            {"cancel_reason": "Bekor"},
+            format="json",
+        )
+        self.assertEqual(blocked_cancel.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Superadmin can still cancel
+        self._auth(self.superadmin)
+        admin_cancel = self.client.post(
+            f"/api/finance/expenses/{exp.data['id']}/cancel/",
+            {"cancel_reason": "Admin bekor qildi"},
+            format="json",
+        )
+        self.assertEqual(admin_cancel.status_code, status.HTTP_200_OK)
+
+    def test_test_mode_reset_data_and_real_mode_safety_guards(self):
+        from apps.finance.models import ApartmentAllowance, HousePurchase, HousePurchasePayment, ProjectExpense
+
+        # 1. Operator cannot call reset-data or load-demo (403)
+        self._auth(self.operator)
+        self.assertEqual(
+            self.client.post("/api/auth/settings/reset-data/", {}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post("/api/auth/settings/load-demo/", {}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # 2. Superadmin creates test operational records in Test Mode
+        self._auth(self.superadmin)
+        today_str = timezone.localdate().isoformat()
+        self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "5.00",
+                "unit_price": "500000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "1000000.00",
+                "payment_method": "CASH",
+                "date": today_str,
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/finance/house-purchases/",
+            {
+                "project": self.proj_a.id,
+                "owner_name": "Test Owner",
+                "house_address": "Test Street 1",
+                "agreed_price": "300000000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "100000000.00",
+                "payment_method": "CASH",
+                "date": today_str,
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/finance/apartment-allowances/",
+            {
+                "project": self.proj_a.id,
+                "recipient_name": "Test Tenant",
+                "period_month": today_str[:7],
+                "amount": "4000000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "date": today_str,
+            },
+            format="json",
+        )
+        self.assertEqual(MaterialIncome.objects.count(), 1)
+        self.assertEqual(HousePurchase.objects.count(), 1)
+        self.assertEqual(HousePurchasePayment.objects.count(), 1)
+        self.assertEqual(ApartmentAllowance.objects.count(), 1)
+
+        # 3. Wrong password or wrong confirm text rejected (400)
+        bad_pwd = self.client.post(
+            "/api/auth/settings/reset-data/",
+            {
+                "scope": "transactions_only",
+                "current_password": "wrong",
+                "confirm_text": "TOZALASH",
+                "switch_to_real_mode": False,
+            },
+            format="json",
+        )
+        self.assertEqual(bad_pwd.status_code, status.HTTP_400_BAD_REQUEST)
+        bad_txt = self.client.post(
+            "/api/auth/settings/reset-data/",
+            {
+                "scope": "transactions_only",
+                "current_password": "password123",
+                "confirm_text": "DELETE",
+                "switch_to_real_mode": False,
+            },
+            format="json",
+        )
+        self.assertEqual(bad_txt.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4. transactions_only reset wipes all transactions & stock, keeps projects/suppliers/materials/users
+        r_tx = self.client.post(
+            "/api/auth/settings/reset-data/",
+            {
+                "scope": "transactions_only",
+                "current_password": "password123",
+                "confirm_text": "TOZALASH",
+                "switch_to_real_mode": False,
+            },
+            format="json",
+        )
+        self.assertEqual(r_tx.status_code, status.HTTP_200_OK)
+        self.assertEqual(MaterialIncome.objects.count(), 0)
+        self.assertEqual(ProjectStock.objects.count(), 0)
+        self.assertEqual(HousePurchase.objects.count(), 0)
+        self.assertEqual(HousePurchasePayment.objects.count(), 0)
+        self.assertEqual(ApartmentAllowance.objects.count(), 0)
+        self.assertEqual(SupplierPayment.objects.count(), 0)
+        self.assertGreater(ConstructionProject.objects.count(), 0)
+        self.assertGreater(Supplier.objects.count(), 0)
+        self.assertGreater(Material.objects.count(), 0)
+
+        # 5. Load demo in test mode, then full_clean + switch_to_real_mode=True
+        demo_res = self.client.post("/api/auth/settings/load-demo/", {}, format="json")
+        self.assertEqual(demo_res.status_code, status.HTTP_200_OK)
+        self.assertGreater(ProjectExpense.objects.count(), 0)
+
+        r_full = self.client.post(
+            "/api/auth/settings/reset-data/",
+            {
+                "scope": "full_clean",
+                "current_password": "password123",
+                "confirm_text": "TOZALASH",
+                "switch_to_real_mode": True,
+            },
+            format="json",
+        )
+        self.assertEqual(r_full.status_code, status.HTTP_200_OK)
+        self.assertFalse(r_full.data["is_test_mode"])
+        self.assertEqual(ConstructionProject.objects.count(), 0)
+        self.assertEqual(Supplier.objects.count(), 0)
+        self.assertEqual(Material.objects.count(), 0)
+        self.assertEqual(ProjectExpense.objects.count(), 0)
+        self.assertEqual(User.objects.count(), 1)
+        self.assertEqual(User.objects.first().id, self.superadmin.id)
+
+        # 6. Now in Real Mode (is_test_mode=False), reset-data & load-demo are blocked with 400
+        blocked_reset = self.client.post(
+            "/api/auth/settings/reset-data/",
+            {
+                "scope": "transactions_only",
+                "current_password": "password123",
+                "confirm_text": "TOZALASH",
+                "switch_to_real_mode": True,
+            },
+            format="json",
+        )
+        self.assertEqual(blocked_reset.status_code, status.HTTP_400_BAD_REQUEST)
+        blocked_demo = self.client.post("/api/auth/settings/load-demo/", {}, format="json")
+        self.assertEqual(blocked_demo.status_code, status.HTTP_400_BAD_REQUEST)
 
 
 class WebSocketAuthTests(TransactionTestCase):

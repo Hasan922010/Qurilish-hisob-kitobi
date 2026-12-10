@@ -18,6 +18,29 @@ export interface User {
   assigned_projects: number[];
 }
 
+export interface SystemSettings {
+  company_name: string;
+  company_subtitle: string;
+  company_phone: string;
+  company_address: string;
+  company_inn: string;
+  default_usd_rate: string;
+  default_currency: Currency;
+  low_stock_alerts_enabled: boolean;
+  allow_operator_cancel: boolean;
+  is_test_mode: boolean;
+  updated_at: string;
+  system_info?: {
+    db_engine: string;
+    channel_backend: string;
+    active_users_count: number;
+    projects_count: number;
+    suppliers_count: number;
+    materials_count: number;
+    transactions_count: number;
+  };
+}
+
 export interface ConstructionProject {
   id: number;
   name: string;
@@ -229,6 +252,67 @@ export interface ProjectRevenue {
   created_by_name: string;
 }
 
+export interface HousePurchase {
+  id: number;
+  project: number;
+  project_name: string;
+  owner_name: string;
+  owner_phone: string;
+  house_address: string;
+  cadastral_number: string;
+  agreed_price: string;
+  currency: Currency;
+  exchange_rate: string;
+  agreed_price_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface HousePurchasePayment {
+  id: number;
+  project: number;
+  project_name: string;
+  house_purchase: number;
+  owner_name: string;
+  house_address: string;
+  amount: string;
+  currency: Currency;
+  exchange_rate: string;
+  amount_uzs: string;
+  payment_method: PaymentMethod;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface ApartmentAllowance {
+  id: number;
+  project: number;
+  project_name: string;
+  house_purchase: number | null;
+  house_label: string;
+  recipient_name: string;
+  recipient_phone: string;
+  period_month: string;
+  amount: string;
+  currency: Currency;
+  exchange_rate: string;
+  amount_uzs: string;
+  payment_method: PaymentMethod;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
 export interface AuditFeedItem {
   id: number;
   user_name: string;
@@ -250,6 +334,7 @@ export interface MaterialCard {
   secondary_unit_label: string;
   total_quantity: string;
   secondary_quantity: string;
+  used_quantity: string;
   remaining_quantity: string;
   remaining_secondary: string;
   total_cost_uzs: string;
@@ -277,6 +362,26 @@ export interface PayrollCard {
   route: string;
 }
 
+export interface HousePurchaseCard {
+  code: "SOTIB_OLINGAN_UYLAR";
+  kind: "house_purchase";
+  title: string;
+  houses_count: number;
+  agreed_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+  route: string;
+}
+
+export interface ApartmentAllowanceCard {
+  code: "KVARTIRA_PULI";
+  kind: "apartment_allowance";
+  title: string;
+  payments_count: number;
+  total_uzs: string;
+  route: string;
+}
+
 export interface FinanceTotalCard {
   code: "OPSHIY_SUMMA";
   kind: "finance_total";
@@ -301,6 +406,8 @@ export type DashboardCard =
   | MaterialCard
   | ExtraExpenseCard
   | PayrollCard
+  | HousePurchaseCard
+  | ApartmentAllowanceCard
   | FinanceTotalCard
   | FinanceMethodCard;
 
@@ -316,8 +423,26 @@ export interface ProjectComparisonRow {
   net_balance_uzs: string;
 }
 
+export interface DashboardSummaryTotals {
+  materials_count: number;
+  materials_total_cost_uzs: string;
+  materials_paid_uzs: string;
+  materials_debt_uzs: string;
+  payroll_accrued_uzs: string;
+  payroll_paid_uzs: string;
+  payroll_debt_uzs: string;
+  extra_expense_uzs: string;
+  houses_count: number;
+  houses_agreed_uzs: string;
+  houses_paid_uzs: string;
+  houses_debt_uzs: string;
+  apartment_allowance_uzs: string;
+  total_debt_uzs: string;
+}
+
 export interface DashboardResponse {
   cards: DashboardCard[];
+  summary_totals: DashboardSummaryTotals;
   today_date: string;
   today_expense_uzs: string;
   project_comparison: ProjectComparisonRow[];
@@ -345,7 +470,12 @@ export interface CategorySummaryResponse {
 export interface DailyExpenseItem {
   id: string;
   raw_id: number;
-  source_type: "SUPPLIER_PAYMENT" | "WORKER_PAYROLL" | "PROJECT_EXPENSE";
+  source_type:
+    | "SUPPLIER_PAYMENT"
+    | "WORKER_PAYROLL"
+    | "PROJECT_EXPENSE"
+    | "HOUSE_PURCHASE_PAYMENT"
+    | "APARTMENT_ALLOWANCE";
   source_label: string;
   project_id: number;
   project_name: string;

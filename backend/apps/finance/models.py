@@ -220,3 +220,144 @@ class ProjectRevenue(TrackedModel):
         self.exchange_rate = quantize_money(rate)
         self.amount_uzs = quantize_money(self.amount * self.exchange_rate)
         super().save(*args, **kwargs)
+
+
+class HousePurchase(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="house_purchases",
+    )
+    owner_name = models.CharField(max_length=200)
+    owner_phone = models.CharField(max_length=32, blank=True, default="")
+    house_address = models.CharField(max_length=300)
+    cadastral_number = models.CharField(max_length=80, blank=True, default="")
+    agreed_price = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    agreed_price_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "is_cancelled"]),
+            models.Index(fields=["project", "date", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
+        self.exchange_rate = quantize_money(rate)
+        self.agreed_price_uzs = quantize_money(self.agreed_price * self.exchange_rate)
+        super().save(*args, **kwargs)
+
+
+class HousePurchasePayment(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="house_purchase_payments",
+    )
+    house_purchase = models.ForeignKey(
+        HousePurchase,
+        on_delete=models.PROTECT,
+        related_name="payments",
+    )
+    amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.CASH,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["house_purchase", "is_cancelled"]),
+            models.Index(fields=["payment_method", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
+        self.exchange_rate = quantize_money(rate)
+        self.amount_uzs = quantize_money(self.amount * self.exchange_rate)
+        super().save(*args, **kwargs)
+
+
+class ApartmentAllowance(TrackedModel):
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="apartment_allowances",
+    )
+    house_purchase = models.ForeignKey(
+        HousePurchase,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="apartment_allowances",
+    )
+    recipient_name = models.CharField(max_length=200)
+    recipient_phone = models.CharField(max_length=32, blank=True, default="")
+    period_month = models.CharField(max_length=7, blank=True, default="", db_index=True)
+    amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.CASH,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["project", "period_month", "is_cancelled"]),
+            models.Index(fields=["payment_method", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
+        self.exchange_rate = quantize_money(rate)
+        self.amount_uzs = quantize_money(self.amount * self.exchange_rate)
+        super().save(*args, **kwargs)

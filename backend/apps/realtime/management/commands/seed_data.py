@@ -7,8 +7,11 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.base import Currency, PaymentMethod
-from apps.finance.models import ExpenseCategory, RevenueSourceType
+from apps.finance.models import ExpenseCategory, HousePurchase, RevenueSourceType
 from apps.finance.services import (
+    create_apartment_allowance,
+    create_house_purchase,
+    create_house_purchase_payment,
     create_project_expense,
     create_project_revenue,
     create_supplier_payment,
@@ -158,8 +161,102 @@ class Command(BaseCommand):
             )
             suppliers.append(sup)
 
+        def _seed_housing_if_missing():
+            if HousePurchase.objects.exists():
+                return
+            month_str = today.strftime("%Y-%m")
+            prev_month_str = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+            h1 = create_house_purchase(
+                {
+                    "project": projects[0],
+                    "owner_name": "Rahimov Anvar",
+                    "owner_phone": "+998 90 312 45 67",
+                    "house_address": "Chilonzor 19-kvartal, 14-hovli",
+                    "cadastral_number": "10:07:03:01:0042",
+                    "agreed_price": Decimal("850000000.00"),
+                    "currency": Currency.UZS,
+                    "exchange_rate": Decimal("1.00"),
+                    "paid_amount_uzs": Decimal("500000000.00"),
+                    "payment_method": PaymentMethod.BANK_TRANSFER,
+                    "date": today - timedelta(days=18),
+                    "notes": "Snos shartnomasi #01, qolgan qismi kadastr topshirilganda",
+                },
+                operator,
+            )
+            create_house_purchase_payment(
+                {
+                    "house_purchase": h1,
+                    "amount": Decimal("150000000.00"),
+                    "currency": Currency.UZS,
+                    "exchange_rate": Decimal("1.00"),
+                    "payment_method": PaymentMethod.CASH,
+                    "date": today - timedelta(days=4),
+                    "notes": "2-bosqich bo'lib to'lash",
+                },
+                operator,
+            )
+            h2 = create_house_purchase(
+                {
+                    "project": projects[1],
+                    "owner_name": "Sultonova Gulnora",
+                    "owner_phone": "+998 93 511 22 88",
+                    "house_address": "Yunusobod 11-mavze, 8-uy",
+                    "cadastral_number": "10:09:05:02:0118",
+                    "agreed_price": Decimal("620000000.00"),
+                    "currency": Currency.UZS,
+                    "exchange_rate": Decimal("1.00"),
+                    "paid_amount_uzs": Decimal("620000000.00"),
+                    "payment_method": PaymentMethod.BANK_TRANSFER,
+                    "date": today - timedelta(days=12),
+                    "notes": "To'liq hisob-kitob qilindi",
+                },
+                operator,
+            )
+            h3 = create_house_purchase(
+                {
+                    "project": projects[2],
+                    "owner_name": "Mahmudov Otabek",
+                    "owner_phone": "+998 97 704 19 30",
+                    "house_address": "Sergeli 6A-hudud, 27-hovli",
+                    "cadastral_number": "10:11:02:04:0089",
+                    "agreed_price": Decimal("40000.00"),
+                    "currency": Currency.USD,
+                    "exchange_rate": Decimal("12850.00"),
+                    "paid_amount_uzs": Decimal("300000000.00"),
+                    "payment_method": PaymentMethod.CASH,
+                    "date": today - timedelta(days=7),
+                    "notes": "USD bo'yicha kelishilgan sotib olish",
+                },
+                operator,
+            )
+            allowances_spec = [
+                (projects[0], h1, "Rahimov Anvar", "+998 90 312 45 67", prev_month_str, Decimal("6500000.00"), PaymentMethod.CASH, today - timedelta(days=25), "Oylik ijara puli"),
+                (projects[0], h1, "Rahimov Anvar", "+998 90 312 45 67", month_str, Decimal("6500000.00"), PaymentMethod.CASH, today, "Joriy oy kvartira puli"),
+                (projects[1], h2, "Sultonova Gulnora", "+998 93 511 22 88", month_str, Decimal("5500000.00"), PaymentMethod.BANK_TRANSFER, today - timedelta(days=2), "Karta orqali ijara puli"),
+                (projects[2], h3, "Mahmudov Otabek", "+998 97 704 19 30", month_str, Decimal("5000000.00"), PaymentMethod.CASH, today - timedelta(days=1), "Kvartira ijara kompensatsiyasi"),
+                (projects[0], None, "Yusupova Dilnoza", "+998 99 845 10 20", month_str, Decimal("4500000.00"), PaymentMethod.CASH, today, "Qo'shimcha oila kvartira puli"),
+            ]
+            for proj, hp, name, phone, period, amt, method, dt, note in allowances_spec:
+                create_apartment_allowance(
+                    {
+                        "project": proj,
+                        "house_purchase": hp,
+                        "recipient_name": name,
+                        "recipient_phone": phone,
+                        "period_month": period,
+                        "amount": amt,
+                        "currency": Currency.UZS,
+                        "exchange_rate": Decimal("1.00"),
+                        "payment_method": method,
+                        "date": dt,
+                        "notes": note,
+                    },
+                    operator,
+                )
+
         # Idempotency guard: if transactions already exist, skip creating duplicate 30-day dataset
         if MaterialIncome.objects.exists():
+            _seed_housing_if_missing()
             self.stdout.write(self.style.SUCCESS("Seed ma'lumotlari allaqachon mavjud (idempotent o'tkazib yuborildi)."))
             return
 
@@ -338,6 +435,8 @@ class Command(BaseCommand):
                 },
                 operator,
             )
+
+        _seed_housing_if_missing()
 
         self.stdout.write(
             self.style.SUCCESS(

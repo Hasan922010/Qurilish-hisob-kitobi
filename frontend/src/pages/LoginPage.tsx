@@ -56,7 +56,7 @@ export function LoginPage() {
               autoFocus
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Masalan: director yoki operator"
+              placeholder="Foydalanuvchi nomini kiriting"
               className="excel-input w-full"
             />
           </div>
@@ -92,12 +92,6 @@ export function LoginPage() {
             <LogIn className="w-4 h-4" />
             <span>{loading ? "Kirilmoqda..." : "Tizimga kirish"}</span>
           </button>
-
-          <div className="border-t border-[#E5E7EB] pt-3 text-[11px] text-gray-600 space-y-1">
-            <div className="font-semibold text-gray-700">Demo kirish (seed_data yuklanganda):</div>
-            <div>Superadmin: <code>admin</code> · Direktor: <code>director</code></div>
-            <div>Operator: <code>operator</code> · Hisobchi: <code>accountant</code> · Prorab: <code>prorab</code></div>
-          </div>
         </form>
       </div>
     </main>

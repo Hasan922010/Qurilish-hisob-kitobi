@@ -1,5 +1,8 @@
 from datetime import date
+from decimal import Decimal
 import django_filters
+from django.db.models import Q, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -8,12 +11,18 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.finance.models import (
+    ApartmentAllowance,
+    HousePurchase,
+    HousePurchasePayment,
     ProjectExpense,
     ProjectRevenue,
     SupplierPayment,
     WorkerPayroll,
 )
 from apps.finance.serializers import (
+    ApartmentAllowanceSerializer,
+    HousePurchasePaymentSerializer,
+    HousePurchaseSerializer,
     ProjectExpenseSerializer,
     ProjectRevenueSerializer,
     SupplierPaymentSerializer,
@@ -21,6 +30,10 @@ from apps.finance.serializers import (
 )
 from apps.finance.services import (
     cancel_finance_record,
+    cancel_house_purchase,
+    create_apartment_allowance,
+    create_house_purchase,
+    create_house_purchase_payment,
     create_project_expense,
     create_project_revenue,
     create_supplier_payment,
@@ -168,6 +181,117 @@ class ProjectRevenueViewSet(viewsets.ModelViewSet):
         s = CancelReasonSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         updated = cancel_finance_record(obj, request.user, s.validated_data["cancel_reason"], "Pul yig'imi")
+        return Response(self.get_serializer(updated).data)
+
+
+class HousePurchaseFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = HousePurchase
+        fields = ["project", "is_cancelled"]
+
+
+class HousePurchaseViewSet(viewsets.ModelViewSet):
+    serializer_class = HousePurchaseSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = HousePurchaseFilter
+    search_fields = ["owner_name", "owner_phone", "house_address", "cadastral_number", "notes"]
+
+    def get_queryset(self):
+        qs = (
+            HousePurchase.objects.select_related("project", "created_by")
+            .annotate(
+                paid_uzs_agg=Coalesce(
+                    Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
+                    Decimal("0.00"),
+                )
+            )
+            .order_by("-date", "-id")
+        )
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        obj = create_house_purchase(serializer.validated_data, request.user)
+        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        obj = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_house_purchase(obj, request.user, s.validated_data["cancel_reason"])
+        return Response(self.get_serializer(updated).data)
+
+
+class HousePurchasePaymentFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = HousePurchasePayment
+        fields = ["project", "house_purchase", "payment_method", "is_cancelled"]
+
+
+class HousePurchasePaymentViewSet(viewsets.ModelViewSet):
+    serializer_class = HousePurchasePaymentSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = HousePurchasePaymentFilter
+    search_fields = ["house_purchase__owner_name", "house_purchase__house_address", "notes"]
+
+    def get_queryset(self):
+        qs = HousePurchasePayment.objects.select_related("project", "house_purchase", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        obj = create_house_purchase_payment(serializer.validated_data, request.user)
+        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        obj = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_finance_record(obj, request.user, s.validated_data["cancel_reason"], "Uy to'lovi")
+        return Response(self.get_serializer(updated).data)
+
+
+class ApartmentAllowanceFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = ApartmentAllowance
+        fields = ["project", "house_purchase", "period_month", "payment_method", "is_cancelled"]
+
+
+class ApartmentAllowanceViewSet(viewsets.ModelViewSet):
+    serializer_class = ApartmentAllowanceSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = ApartmentAllowanceFilter
+    search_fields = ["recipient_name", "recipient_phone", "period_month", "notes"]
+
+    def get_queryset(self):
+        qs = ApartmentAllowance.objects.select_related("project", "house_purchase", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        obj = create_apartment_allowance(serializer.validated_data, request.user)
+        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        obj = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_finance_record(obj, request.user, s.validated_data["cancel_reason"], "Kvartira puli")
         return Response(self.get_serializer(updated).data)
 
 

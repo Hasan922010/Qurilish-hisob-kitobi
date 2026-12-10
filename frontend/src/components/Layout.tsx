@@ -1,16 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowLeftRight,
   BarChart3,
   Building2,
   CalendarDays,
   FileSpreadsheet,
+  Home,
   LayoutGrid,
   LogOut,
   Menu,
-  PlusSquare,
+  Package,
+  Plus,
+  Settings,
   ShieldCheck,
   Users,
   X,
@@ -21,22 +23,15 @@ import { useUIStore } from "../store/useUIStore";
 import { useRealtimeDashboard } from "../hooks/useRealtimeDashboard";
 import { roleLabel } from "../utils/format";
 import { ToastStack } from "./ToastStack";
-import type { ConstructionProject, Paginated } from "../types";
+import type { ConstructionProject, Paginated, SystemSettings } from "../types";
 
-const SHEET_TABS = [
+const PRIMARY_NAV = [
   { to: "/", label: "Asosiy panel", icon: LayoutGrid, exact: true },
-  { to: "/materials/BETON", label: "Biton" },
-  { to: "/materials/TEMIR", label: "Temir" },
-  { to: "/materials/PLITA", label: "Plita" },
-  { to: "/materials/GISHT", label: "G'isht" },
-  { to: "/materials/SEMENT", label: "Sment" },
-  { to: "/materials/QUM", label: "Qum" },
-  { to: "/materials/TAXTA", label: "Taxta" },
-  { to: "/materials/APALAFKA", label: "Apalafka" },
-  { to: "/materials/QOSHIMCHA_MAT", label: "Qo'shimcha" },
-  { to: "/materials/QURILISH_MAX", label: "Qurilish mahsulotlari" },
-  { to: "/monthly-charts", label: "Oylik grafik", icon: BarChart3 },
-  { to: "/daily-expenses", label: "Kunlik xarajat", icon: CalendarDays },
+  { to: "/materials", label: "Qurilish mahsulotlari", icon: Package, exact: false },
+  { to: "/payroll", label: "Ishchilar haqi", icon: Users, exact: false },
+  { to: "/housing", label: "Uylar va ijara", icon: Home, exact: false },
+  { to: "/daily-expenses", label: "Kunlik xarajat", icon: CalendarDays, exact: false },
+  { to: "/monthly-charts", label: "Oylik grafik", icon: BarChart3, exact: false },
 ];
 
 export function Layout() {
@@ -48,13 +43,26 @@ export function Layout() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const setSelectedProjectId = useUIStore((s) => s.setSelectedProjectId);
   const wsConnected = useUIStore((s) => s.wsConnected);
+  const compactTables = useUIStore((s) => s.prefs.compactTables);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("compact-mode", compactTables);
+  }, [compactTables]);
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
     queryKey: ["projects"],
     queryFn: async () => (await apiClient.get("/projects/")).data,
   });
 
+  const { data: sysSettings } = useQuery<SystemSettings>({
+    queryKey: ["system-settings"],
+    queryFn: async () => (await apiClient.get("/auth/settings/")).data,
+    staleTime: 60_000,
+  });
+
   const projects = projectsData?.results ?? [];
+  const companyName = sysSettings?.company_name || "BinoHisob";
+  const companySubtitle = sysSettings?.company_subtitle || "Qurilish nazorati";
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const isSuperAdmin = user?.role === "SUPERADMIN";
 
@@ -68,51 +76,37 @@ export function Layout() {
     navigate("/login");
   };
 
+  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+    `flex items-center gap-2.5 px-3 py-2 rounded-[5px] text-[13px] transition-colors ${
+      isActive
+        ? "bg-[#107C41] text-white font-semibold"
+        : "text-slate-700 hover:bg-[#F1F5F9] hover:text-slate-900"
+    }`;
+
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-[#D1D5DB] w-60 select-none">
+    <div className="flex flex-col h-full bg-white border-r border-[#E2E8F0] w-56 select-none">
       {/* Brand header */}
-      <div className="px-3 py-2.5 bg-[#107C41] text-white flex items-center justify-between border-b border-[#0B5C2F]">
+      <div className="h-12 px-3 bg-[#107C41] text-white flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
-          <Building2 className="w-4 h-4 shrink-0" />
-          <div className="leading-tight">
-            <div className="font-bold text-[14px] tracking-tight">BinoHisob ERP</div>
-            <div className="text-[11px] text-white">Qurilish moliyaviy nazorati</div>
+          <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <div className="leading-tight min-w-0">
+            <div className="font-bold text-[14px] tracking-tight truncate">{companyName}</div>
+            <div className="text-[11px] text-white truncate">{companySubtitle}</div>
           </div>
         </div>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
-          className="lg:hidden text-white"
+          className="lg:hidden p-1 text-white"
           aria-label="Menyuni yopish"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Project Filter Dropdown */}
-      <div className="p-2 bg-[#F3F4F6] border-b border-[#D1D5DB]">
-        <label htmlFor="sidebar-project-filter" className="block text-[11px] font-semibold text-gray-600 mb-1">
-          Loyiha (Obyekt) filtri:
-        </label>
-        <select
-          id="sidebar-project-filter"
-          name="project_filter"
-          value={selectedProjectId ?? ""}
-          onChange={(e) => setSelectedProjectId(e.target.value ? Number(e.target.value) : null)}
-          className="excel-input w-full text-[12px] py-1"
-        >
-          <option value="">Barcha loyihalar (Jamlanma)</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Sheet Tabs List */}
-      <nav className="flex-1 overflow-y-auto divide-y divide-[#E5E7EB]" aria-label="Asosiy bo'limlar">
-        {SHEET_TABS.map((item, index) => {
+      {/* Primary Navigation */}
+      <nav className="flex-1 overflow-y-auto p-2 space-y-0.5" aria-label="Asosiy bo'limlar">
+        {PRIMARY_NAV.map((item) => {
           const Icon = item.icon;
           return (
             <NavLink
@@ -120,129 +114,71 @@ export function Layout() {
               to={item.to}
               end={item.exact}
               onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center justify-between px-3 py-2 text-[13px] transition-colors ${
-                  isActive
-                    ? "bg-[#107C41] text-white font-semibold"
-                    : "bg-white text-gray-800 hover:bg-[#F3F4F6]"
-                }`
-              }
+              className={navLinkClass}
             >
-              {({ isActive }) => (
-                <span className="flex items-center gap-2 truncate">
-                  <span
-                    className={`text-[11px] w-4 tabular-nums ${
-                      isActive ? "text-white" : "text-gray-600"
-                    }`}
-                  >
-                    {index + 1}.
-                  </span>
-                  {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
-                  <span className="truncate">{item.label}</span>
-                </span>
-              )}
+              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{item.label}</span>
             </NavLink>
           );
         })}
 
-        {/* Direct Payroll link */}
-        <NavLink
-          to="/payroll"
-          onClick={() => setMobileOpen(false)}
-          className={({ isActive }) =>
-            `flex items-center gap-2 px-3 py-2 text-[13px] ${
-              isActive ? "bg-[#107C41] text-white font-semibold" : "bg-white text-gray-800 hover:bg-[#F3F4F6]"
-            }`
-          }
-        >
-          <Users className="w-3.5 h-3.5 shrink-0" />
-          <span>Ishchilar haqi</span>
-        </NavLink>
-      </nav>
-
-      {/* Bottom Operational & Admin Section */}
-      <div className="border-t border-[#D1D5DB] bg-[#F9FAFB] divide-y divide-[#E5E7EB]">
-        {canWrite && (
-          <>
-            <NavLink
-              to="/operator-desk"
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-2 px-3 py-2 text-[12px] font-semibold ${
-                  isActive
-                    ? "bg-[#107C41] text-white"
-                    : "text-[#107C41] hover:bg-emerald-50"
-                }`
-              }
-            >
-              <PlusSquare className="w-4 h-4 shrink-0" />
-              <span>Kirim-chiqim kiritish</span>
-            </NavLink>
-            <NavLink
-              to="/operator-desk?tab=transfer"
-              onClick={() => setMobileOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-gray-800 hover:bg-[#F3F4F6]"
-            >
-              <ArrowLeftRight className="w-4 h-4 shrink-0 text-gray-600" />
-              <span>Obyektlararo ko&apos;chirish</span>
-            </NavLink>
-          </>
-        )}
+        <div className="my-2 border-t border-[#E2E8F0]" />
 
         <NavLink
           to="/reports"
           onClick={() => setMobileOpen(false)}
-          className={({ isActive }) =>
-            `flex items-center gap-2 px-3 py-2 text-[12px] font-medium ${
-              isActive ? "bg-[#107C41] text-white" : "text-gray-800 hover:bg-[#F3F4F6]"
-            }`
-          }
+          className={navLinkClass}
         >
-          <FileSpreadsheet className="w-4 h-4 shrink-0" />
-          <span>Hisobotlar (Excel/PDF)</span>
+          <FileSpreadsheet className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Hisobotlar</span>
+        </NavLink>
+
+        <NavLink
+          to="/settings"
+          onClick={() => setMobileOpen(false)}
+          className={navLinkClass}
+        >
+          <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Sozlanmalar</span>
         </NavLink>
 
         {isSuperAdmin && (
           <NavLink
             to="/admin-panel"
             onClick={() => setMobileOpen(false)}
-            className={({ isActive }) =>
-              `flex items-center gap-2 px-3 py-2 text-[12px] font-medium ${
-                isActive ? "bg-[#107C41] text-white" : "text-gray-800 hover:bg-[#F3F4F6]"
-              }`
-            }
+            className={navLinkClass}
           >
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>Foydalanuvchilar / Loyihalar</span>
+            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Boshqaruv</span>
           </NavLink>
         )}
+      </nav>
 
-        {/* User Footer */}
-        <div className="px-3 py-2 flex items-center justify-between gap-2 bg-[#F3F4F6]">
-          <div className="min-w-0">
-            <div className="text-[12px] font-semibold text-gray-900 truncate">
-              {user?.full_name || user?.username}
-            </div>
-            <div className="text-[11px] text-gray-600 truncate">
-              {user ? roleLabel(user.role) : ""}
-            </div>
+      {/* User Footer */}
+      <div className="p-2.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[12px] font-semibold text-slate-900 truncate">
+            {user?.full_name || user?.username}
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Chiqish"
-            aria-label="Tizimdan chiqish"
-            className="min-w-[32px] min-h-[32px] flex items-center justify-center border border-[#D1D5DB] bg-white hover:bg-red-50 hover:text-[#B91C1C] text-gray-700"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          <div className="text-[11px] text-slate-600 truncate">
+            {user ? roleLabel(user.role) : ""}
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={handleLogout}
+          title="Chiqish"
+          aria-label="Tizimdan chiqish"
+          className="min-w-[32px] min-h-[32px] rounded-[5px] flex items-center justify-center border border-[#CBD5E1] bg-white hover:bg-red-50 hover:text-[#B91C1C] text-slate-700"
+        >
+          <LogOut className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-white text-gray-900">
+    <div className="min-h-screen flex bg-[#F8FAFC] text-slate-900">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block shrink-0 h-screen sticky top-0">
         {sidebarContent}
@@ -258,43 +194,76 @@ export function Layout() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Compact Top Bar */}
-        <header className="h-11 bg-[#F3F4F6] border-b border-[#D1D5DB] px-3 flex items-center justify-between gap-2 sticky top-0 z-20">
-          <div className="flex items-center gap-2 min-w-0">
+        {/* Global Sticky Top Bar: Project Selector + Quick CTA + Live Status */}
+        <header className="h-12 bg-white border-b border-[#E2E8F0] px-3 lg:px-5 flex items-center justify-between gap-2 sticky top-0 z-20">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1 border border-[#D1D5DB] bg-white"
+              className="lg:hidden min-w-[34px] min-h-[34px] rounded-[5px] flex items-center justify-center border border-[#CBD5E1] bg-white text-slate-700"
               aria-label="Menyuni ochish"
             >
               <Menu className="w-4 h-4" />
             </button>
-            <span className="text-[12px] font-semibold text-gray-700 truncate">
-              {selectedProjectId
-                ? projects.find((p) => p.id === selectedProjectId)?.name ?? "Tanlangan loyiha"
-                : "Barcha loyihalar (Umumiy jamlanma)"}
-            </span>
+
+            <select
+              id="topbar-project-filter"
+              name="project_filter"
+              aria-label="Loyiha (obyekt) filtri"
+              value={selectedProjectId ?? ""}
+              onChange={(e) => setSelectedProjectId(e.target.value ? Number(e.target.value) : null)}
+              className="excel-input text-[12.5px] font-medium py-1.5 max-w-[260px] w-full"
+            >
+              <option value="">Barcha loyihalar (Jamlanma)</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {sysSettings?.is_test_mode && (
+              <button
+                type="button"
+                onClick={() => navigate(isSuperAdmin ? "/settings?tab=system" : "/settings")}
+                title="Sinov (Test) rejimi faol — tayyor bo'lgach Sozlanmalardan Real rejimga o'tkazing"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] text-[11px] font-semibold border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors"
+              >
+                <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
+                <span>Sinov rejimi</span>
+              </button>
+            )}
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => navigate("/operator-desk")}
+                className="excel-btn-primary text-[12.5px] py-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Kirim / Chiqim</span>
+                <span className="sm:hidden">Kiritish</span>
+              </button>
+            )}
             <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold border ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] text-[11px] font-semibold border ${
                 wsConnected
-                  ? "border-[#15803D] bg-emerald-50 text-[#15803D]"
-                  : "border-[#D1D5DB] bg-white text-gray-500"
+                  ? "border-[#15803D]/30 bg-emerald-50 text-[#15803D]"
+                  : "border-[#CBD5E1] bg-[#F8FAFC] text-slate-600"
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  wsConnected ? "bg-[#15803D]" : "bg-gray-400"
+                  wsConnected ? "bg-[#15803D]" : "bg-slate-400"
                 }`}
               />
-              {wsConnected ? "Jonli" : "Ulanmoqda..."}
+              {wsConnected ? "Jonli" : "Ulanmoqda"}
             </span>
           </div>
         </header>
 
-        <main className="flex-1 p-3 lg:p-4 overflow-x-auto">
+        <main className="flex-1 p-3 lg:p-5 max-w-[1440px] w-full mx-auto">
           <Outlet />
         </main>
       </div>

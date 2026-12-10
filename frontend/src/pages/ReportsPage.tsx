@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileText } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
+import { NumericInput } from "../components/NumericInput";
 import { useUIStore } from "../store/useUIStore";
 import { todayISO } from "../utils/format";
 import type { MaterialCategory } from "../types";
@@ -9,8 +10,9 @@ import type { MaterialCategory } from "../types";
 export function ReportsPage() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const [date, setDate] = useState(todayISO());
-  const [year, setYear] = useState(new Date().getFullYear());
+  const [year, setYear] = useState(String(new Date().getFullYear()));
   const [categoryCode, setCategoryCode] = useState("BETON");
+  const resolvedYear = Number(year) || new Date().getFullYear();
 
   const { data: categories } = useQuery<MaterialCategory[]>({
     queryKey: ["categories"],
@@ -19,25 +21,26 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-4 max-w-4xl">
-      <div className="border border-[#D1D5DB] bg-[#F9FAFB] px-3 py-2">
-        <h1 className="text-[16px] font-bold text-gray-900">Hisobotlar (Excel .xlsx va PDF eksport)</h1>
-        <p className="text-[11px] text-gray-600">
-          Tanlangan loyiha filtri bo&apos;yicha rasmiy hisobotlarni yuklab oling.
+      <div className="surface-card px-3.5 py-2.5">
+        <h1 className="text-[17px] font-bold text-slate-900">Hisobotlar (Excel va PDF)</h1>
+        <p className="text-[12px] text-slate-600">
+          Yuqoridagi loyiha filtri bo&apos;yicha rasmiy hisobotlarni yuklab oling.
         </p>
       </div>
 
-      <table className="excel-table">
-        <thead>
-          <tr>
-            <th>Hisobot nomi</th>
-            <th>Parametrlar</th>
-            <th className="text-right">Yuklab olish</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td className="font-semibold">1. Asosiy Panel 16 ta karta jamlanmasi</td>
-            <td className="text-gray-600 text-[12px]">Joriy loyiha filtri bo&apos;yicha to&apos;liq holat</td>
+      <div className="surface-card overflow-x-auto">
+        <table className="excel-table">
+          <thead>
+            <tr>
+              <th>Hisobot nomi</th>
+              <th>Parametrlar</th>
+              <th className="text-right">Yuklab olish</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td className="font-semibold">1. Asosiy Panel umumiy jamlanmasi</td>
+              <td className="text-slate-600 text-[12px]">Joriy loyiha filtri bo&apos;yicha to&apos;liq holat</td>
             <td className="text-right whitespace-nowrap space-x-1.5">
               <button
                 type="button"
@@ -160,14 +163,16 @@ export function ReportsPage() {
           <tr>
             <td className="font-semibold">4. Oylik moliyaviy jamlanma (12 oy)</td>
             <td>
-              <input
+              <NumericInput
                 id="report-monthly-year"
                 name="report_year"
                 aria-label="Oylik hisobot yili"
-                type="number"
+                mode="year"
+                min={2020}
+                max={2100}
                 value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-                className="excel-input w-24 text-[12px]"
+                onValueChange={setYear}
+                className="excel-input w-24 text-[12px] text-center tabular-nums"
               />
             </td>
             <td className="text-right whitespace-nowrap space-x-1.5">
@@ -176,8 +181,8 @@ export function ReportsPage() {
                 onClick={() =>
                   downloadReport(
                     "excel",
-                    { report: "monthly", year, project: selectedProjectId },
-                    `oylik_${year}.xlsx`
+                    { report: "monthly", year: resolvedYear, project: selectedProjectId },
+                    `oylik_${resolvedYear}.xlsx`
                   )
                 }
                 className="excel-btn-primary"
@@ -190,8 +195,8 @@ export function ReportsPage() {
                 onClick={() =>
                   downloadReport(
                     "pdf",
-                    { report: "monthly", year, project: selectedProjectId },
-                    `oylik_${year}.pdf`
+                    { report: "monthly", year: resolvedYear, project: selectedProjectId },
+                    `oylik_${resolvedYear}.pdf`
                   )
                 }
                 className="excel-btn-secondary"
@@ -201,8 +206,79 @@ export function ReportsPage() {
               </button>
             </td>
           </tr>
-        </tbody>
-      </table>
+
+          <tr>
+            <td className="font-semibold">5. Sotib olingan uylar (kelishuv va qarzlar)</td>
+            <td className="text-[12px] text-slate-600">Barcha sotib olingan uylar</td>
+            <td className="text-right whitespace-nowrap space-x-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadReport(
+                    "excel",
+                    { report: "houses", project: selectedProjectId },
+                    "sotib_olingan_uylar.xlsx"
+                  )
+                }
+                className="excel-btn-primary"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadReport(
+                    "pdf",
+                    { report: "houses", project: selectedProjectId },
+                    "sotib_olingan_uylar.pdf"
+                  )
+                }
+                className="excel-btn-secondary"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>PDF</span>
+              </button>
+            </td>
+          </tr>
+
+          <tr>
+            <td className="font-semibold">6. Odamlarga berilgan kvartira puli</td>
+            <td className="text-[12px] text-slate-600">Ijara va kompensatsiya to&apos;lovlari</td>
+            <td className="text-right whitespace-nowrap space-x-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadReport(
+                    "excel",
+                    { report: "allowances", project: selectedProjectId },
+                    "kvartira_puli.xlsx"
+                  )
+                }
+                className="excel-btn-primary"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadReport(
+                    "pdf",
+                    { report: "allowances", project: selectedProjectId },
+                    "kvartira_puli.pdf"
+                  )
+                }
+                className="excel-btn-secondary"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>PDF</span>
+              </button>
+            </td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

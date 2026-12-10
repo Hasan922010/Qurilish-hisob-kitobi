@@ -1,4 +1,6 @@
+from decimal import Decimal
 from django.contrib.auth.models import AbstractUser
+from django.core.validators import MinValueValidator
 from django.db import models
 
 
@@ -30,3 +32,40 @@ class User(AbstractUser):
 
     def __str__(self) -> str:
         return f"{self.full_name or self.username} ({self.role})"
+
+
+class SystemSettings(models.Model):
+    """Singleton application & financial configuration (always pk=1)."""
+
+    company_name = models.CharField(max_length=150, default="BinoHisob")
+    company_subtitle = models.CharField(max_length=150, default="Qurilish nazorati")
+    company_phone = models.CharField(max_length=32, blank=True, default="")
+    company_address = models.CharField(max_length=300, blank=True, default="")
+    company_inn = models.CharField(max_length=32, blank=True, default="")
+    default_usd_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("12850.00"),
+        validators=[MinValueValidator(Decimal("1.00"))],
+    )
+    default_currency = models.CharField(
+        max_length=3,
+        choices=[("UZS", "UZS"), ("USD", "USD")],
+        default="UZS",
+    )
+    low_stock_alerts_enabled = models.BooleanField(default=True)
+    allow_operator_cancel = models.BooleanField(default=True)
+    is_test_mode = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Tizim sozlamalari"
+        verbose_name_plural = "Tizim sozlamalari"
+
+    @classmethod
+    def get_solo(cls) -> "SystemSettings":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def __str__(self) -> str:
+        return f"{self.company_name} sozlamalari"

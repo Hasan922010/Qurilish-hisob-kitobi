@@ -15,8 +15,13 @@ def validate_cancel(obj, user, reason: str) -> str:
         raise ValidationError({"cancel_reason": "Bekor qilish sababi majburiy."})
     if obj.is_cancelled:
         raise ValidationError({"detail": "Bu yozuv allaqachon bekor qilingan."})
-    if user.role == "OPERATOR" and obj.created_by_id != user.id:
-        raise PermissionDenied("Operator faqat o'zi kiritgan yozuvni bekor qila oladi.")
+    if user.role == "OPERATOR":
+        from apps.users.models import SystemSettings
+
+        if not SystemSettings.get_solo().allow_operator_cancel:
+            raise PermissionDenied("Operatorlar uchun yozuvni bekor qilish sozlamalarda o'chirilgan.")
+        if obj.created_by_id != user.id:
+            raise PermissionDenied("Operator faqat o'zi kiritgan yozuvni bekor qila oladi.")
     return clean
 
 

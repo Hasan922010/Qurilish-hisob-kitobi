@@ -88,21 +88,24 @@ def record_audit_and_broadcast(
                 )
 
             if low_stock_alert:
-                alert_payload = {
-                    "event_type": "LOW_STOCK_ALERT",
-                    "project_id": low_stock_alert.get("project_id"),
-                    "alert": low_stock_alert,
-                    "feed_item": feed_item,
-                }
-                alert_groups = ["dashboard_all"]
-                if low_stock_alert.get("project_id"):
-                    alert_groups.append(f"project_{low_stock_alert['project_id']}")
-                if operator_group:
-                    alert_groups.append(operator_group)
-                for grp in alert_groups:
-                    async_to_sync(channel_layer.group_send)(
-                        grp, {"type": "dashboard.event", "payload": alert_payload}
-                    )
+                from apps.users.models import SystemSettings
+
+                if SystemSettings.get_solo().low_stock_alerts_enabled:
+                    alert_payload = {
+                        "event_type": "LOW_STOCK_ALERT",
+                        "project_id": low_stock_alert.get("project_id"),
+                        "alert": low_stock_alert,
+                        "feed_item": feed_item,
+                    }
+                    alert_groups = ["dashboard_all"]
+                    if low_stock_alert.get("project_id"):
+                        alert_groups.append(f"project_{low_stock_alert['project_id']}")
+                    if operator_group:
+                        alert_groups.append(operator_group)
+                    for grp in alert_groups:
+                        async_to_sync(channel_layer.group_send)(
+                            grp, {"type": "dashboard.event", "payload": alert_payload}
+                        )
             _reset_breaker()
         except Exception as exc:
             _breaker_failures += 1

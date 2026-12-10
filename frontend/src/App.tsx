@@ -6,11 +6,14 @@ import { Layout } from "./components/Layout";
 import { useAuthStore } from "./store/useAuthStore";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { MaterialsHubPage } from "./pages/MaterialsHubPage";
 import { MaterialCategoryPage } from "./pages/MaterialCategoryPage";
 import { DailyExpensesPage } from "./pages/DailyExpensesPage";
+import { HousingPage } from "./pages/HousingPage";
 import { PayrollPage } from "./pages/PayrollPage";
 import { OperatorDeskPage } from "./pages/OperatorDeskPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import type { UserRole } from "./types";
 
 const MonthlyChartsPage = lazy(() =>
@@ -89,6 +92,7 @@ export function App() {
             }
           >
             <Route index element={<DashboardPage />} />
+            <Route path="materials" element={<MaterialsHubPage />} />
             <Route path="materials/:code" element={<MaterialCategoryPage />} />
             <Route
               path="monthly-charts"
@@ -99,8 +103,10 @@ export function App() {
               }
             />
             <Route path="daily-expenses" element={<DailyExpensesPage />} />
+            <Route path="housing" element={<HousingPage />} />
             <Route path="payroll" element={<PayrollPage />} />
             <Route path="reports" element={<ReportsPage />} />
+            <Route path="settings" element={<SettingsPage />} />
             <Route
               path="operator-desk"
               element={

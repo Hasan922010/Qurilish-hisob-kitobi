@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "esbuild tests/numericInput.test.ts --bundle --platform=node --format=esm --outfile=/tmp/qurilish-numeric-test.mjs && node --test /tmp/qurilish-numeric-test.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",

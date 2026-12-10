@@ -39,11 +39,12 @@ PY
     VITE_API_URL="http://localhost:${BACKEND_PORT}/api" \
     VITE_WS_URL="ws://localhost:${BACKEND_PORT}/ws" \
     docker compose up --build -d
-  docker compose exec backend python manage.py seed_data
+  docker compose exec backend python manage.py init_production
   echo ""
   echo "Docker muhiti tayyor (PostgreSQL + Redis + Daphne + Nginx):"
   echo "  Frontend: http://localhost:${FRONTEND_PORT}"
   echo "  API Docs: http://localhost:${BACKEND_PORT}/api/docs/"
+  echo "  Superadmin parolini o'zgartirish: docker compose exec backend python manage.py changepassword admin"
   exit 0
 fi
 
@@ -66,8 +67,8 @@ export USE_SQLITE=1
 export USE_INMEMORY_CHANNELS=1
 export CORS_ALLOWED_ORIGINS="http://localhost:${FRONTEND_PORT},http://127.0.0.1:${FRONTEND_PORT}"
 
-echo "1/3 Migratsiya va test ma'lumotlari (seed_data) tekshirilmoqda..."
-(cd "$ROOT_DIR/backend" && "$VENV_BIN/python" manage.py migrate --noinput >/dev/null && "$VENV_BIN/python" manage.py seed_data)
+echo "1/3 Migratsiya va boshlang'ich tizim bazasi (init_production) tekshirilmoqda..."
+(cd "$ROOT_DIR/backend" && "$VENV_BIN/python" manage.py migrate --noinput >/dev/null && "$VENV_BIN/python" manage.py init_production)
 
 BACK_PID=""
 FRONT_PID=""
@@ -82,8 +83,8 @@ echo "2/3 Backend (Daphne ASGI) ishga tushmoqda -> http://127.0.0.1:${BACKEND_PO
 BACK_PID=$!
 
 echo "3/3 Frontend (Vite) ishga tushmoqda -> http://localhost:${FRONTEND_PORT}"
-VITE_API_URL="http://127.0.0.1:${BACKEND_PORT}/api" \
-VITE_WS_URL="ws://127.0.0.1:${BACKEND_PORT}/ws" \
+VITE_API_URL="http://localhost:${BACKEND_PORT}/api" \
+VITE_WS_URL="ws://localhost:${BACKEND_PORT}/ws" \
   npm --prefix "$ROOT_DIR/frontend" run dev -- --port "$FRONTEND_PORT" --strictPort &
 FRONT_PID=$!
 
@@ -96,12 +97,10 @@ cat <<EOF
   Frontend : http://localhost:${FRONTEND_PORT}
   API Docs : http://127.0.0.1:${BACKEND_PORT}/api/docs/
 
-  Demo loginlar:
-    Superadmin : admin      / Admin123!
-    Direktor   : director   / Director123!
-    Hisobchi   : accountant / Account123!
-    Operator   : operator   / Oper123!
-    Prorab     : prorab     / Prorab123!
+  Boshqaruv:
+    Boshqaruv paneli (/admin-panel) orqali real loyihalar,
+    yetkazib beruvchilar, materiallar va xodimlarni qo'shing.
+    Parolni o'zgartirish: .venv/bin/python backend/manage.py changepassword admin
 
   PostgreSQL + Redis (Docker) uchun: ./run.sh docker
 ============================================================

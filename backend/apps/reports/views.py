@@ -19,6 +19,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.finance.models import ApartmentAllowance, HousePurchase
+from apps.users.models import SystemSettings
 from apps.finance.services import (
     _resolve_scope,
     get_daily_expenses,
@@ -182,6 +184,70 @@ def _build_report_rows(request, *, for_pdf: bool = False):
         ]
         return title, f"oylik_hisobot_{year}.xlsx", headers, rows, total_row, [1, 2, 3, 4, 5]
 
+    if report_type == "houses":
+        qs = (
+            HousePurchase.objects.select_related("project", "created_by")
+            .filter(is_cancelled=False)
+            .annotate(
+                paid_uzs_agg=Coalesce(
+                    Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
+                    Decimal("0.00"),
+                )
+            )
+            .order_by("-date", "-id")
+        )
+        if project_ids is not None:
+            qs = qs.filter(project_id__in=project_ids)
+        if operator_user is not None:
+            qs = qs.filter(created_by=operator_user)
+        if date_from:
+            qs = qs.filter(date__gte=date_from)
+        if date_to:
+            qs = qs.filter(date__lte=date_to)
+        if for_pdf and qs.count() > 500:
+            raise ValidationError(
+                {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
+            )
+        title = "Sotib olingan uylar hisoboti"
+        headers = ["#", "Sana", "Loyiha", "Uy egasi", "Telefon", "Manzil / Kadastr", "Kelishilgan (UZS)", "To'langan (UZS)", "Qarz (UZS)"]
+        rows = []
+        t_agreed = Decimal("0.00")
+        t_paid = Decimal("0.00")
+        for idx, h in enumerate(qs.iterator(chunk_size=500), start=1):
+            paid = h.paid_uzs_agg
+            debt = h.agreed_price_uzs - paid
+            t_agreed += h.agreed_price_uzs
+            t_paid += paid
+            addr = f"{h.house_address} ({h.cadastral_number})" if h.cadastral_number else h.house_address
+            rows.append([idx, h.date.isoformat(), h.project.name, h.owner_name, h.owner_phone or "-", addr, h.agreed_price_uzs, paid, debt])
+        total_row = ["JAMI", "", "", f"{len(rows)} ta uy", "", "", t_agreed, t_paid, t_agreed - t_paid]
+        return title, f"sotib_olingan_uylar_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6, 7, 8]
+
+    if report_type == "allowances":
+        qs = ApartmentAllowance.objects.select_related("project", "house_purchase", "created_by").filter(is_cancelled=False).order_by("-date", "-id")
+        if project_ids is not None:
+            qs = qs.filter(project_id__in=project_ids)
+        if operator_user is not None:
+            qs = qs.filter(created_by=operator_user)
+        if date_from:
+            qs = qs.filter(date__gte=date_from)
+        if date_to:
+            qs = qs.filter(date__lte=date_to)
+        if for_pdf and qs.count() > 500:
+            raise ValidationError(
+                {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
+            )
+        title = "Odamlarga berilgan kvartira puli hisoboti"
+        headers = ["#", "Sana", "Loyiha", "Oluvchi", "Telefon", "Qaysi oy", "To'lov turi", "Summa (UZS)", "Izoh"]
+        rows = []
+        t_sum = Decimal("0.00")
+        for idx, a in enumerate(qs.iterator(chunk_size=500), start=1):
+            t_sum += a.amount_uzs
+            pm = "Naqd" if a.payment_method == "CASH" else "Shotdan"
+            rows.append([idx, a.date.isoformat(), a.project.name, a.recipient_name, a.recipient_phone or "-", a.period_month or "-", pm, a.amount_uzs, a.notes or ""])
+        total_row = ["JAMI", "", "", f"{len(rows)} ta to'lov", "", "", "", t_sum, ""]
+        return title, f"kvartira_puli_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [7]
+
     # Default: Dashboard summary (all 16 cards)
     summary = get_dashboard_summary(request.user, project_id=pid)
     title = f"Asosiy Panel Jamlanmasi — {summary['today_date']}"
@@ -208,6 +274,16 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             t_paid += paid
             t_debt += debt
             rows.append([idx, card["title"], "-", paid, debt, Decimal(card["accrued_uzs"])])
+        elif kind == "house_purchase":
+            paid = Decimal(card["paid_uzs"])
+            debt = Decimal(card["debt_uzs"])
+            t_paid += paid
+            t_debt += debt
+            rows.append([idx, card["title"], f"{card['houses_count']} ta uy", paid, debt, Decimal(card["agreed_uzs"])])
+        elif kind == "apartment_allowance":
+            val = Decimal(card["total_uzs"])
+            t_paid += val
+            rows.append([idx, card["title"], f"{card['payments_count']} ta to'lov", val, Decimal("0.00"), val])
         elif kind == "finance_total":
             rows.append(
                 [
@@ -240,12 +316,14 @@ class ExcelExportView(APIView):
 
     def get(self, request):
         title, filename, headers, rows, total_row, money_cols = _build_report_rows(request, for_pdf=False)
+        company = SystemSettings.get_solo().company_name
+        full_title = f"{company} — {title}" if company else title
         wb = Workbook()
         ws = wb.active
         ws.title = "Hisobot"
 
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
-        title_cell = ws.cell(row=1, column=1, value=_safe_excel_val(title))
+        title_cell = ws.cell(row=1, column=1, value=_safe_excel_val(full_title))
         title_cell.font = Font(bold=True, size=13, color="107C41")
 
         for c_idx, h in enumerate(headers, start=1):
@@ -293,11 +371,13 @@ class PdfExportView(APIView):
 
     def get(self, request):
         title, filename, headers, rows, total_row, money_cols = _build_report_rows(request, for_pdf=True)
+        company = SystemSettings.get_solo().company_name
+        full_title = f"{company} — {title}" if company else title
         pdf_name = filename.replace(".xlsx", ".pdf")
         buf = io.BytesIO()
         doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=20, rightMargin=20, topMargin=24, bottomMargin=24)
         styles = getSampleStyleSheet()
-        elements = [Paragraph(f"<b>{xml_escape(title)}</b>", styles["Heading2"]), Spacer(1, 8)]
+        elements = [Paragraph(f"<b>{xml_escape(full_title)}</b>", styles["Heading2"]), Spacer(1, 8)]
 
         formatted_rows = [headers]
         for r in rows:

@@ -1,0 +1,701 @@
+import { useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ban, Download, FileText, Plus, Search, Wallet } from "lucide-react";
+import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
+import { CancelModal } from "../components/CancelModal";
+import { useAuthStore } from "../store/useAuthStore";
+import { useUIStore } from "../store/useUIStore";
+import { formatMoney, paymentMethodLabel } from "../utils/format";
+import type {
+  ApartmentAllowance,
+  HousePurchase,
+  HousePurchasePayment,
+  Paginated,
+} from "../types";
+
+type HousingTab = "purchases" | "allowance";
+
+export function HousingPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const selectedProjectId = useUIStore((s) => s.selectedProjectId);
+  const addToast = useUIStore((s) => s.addToast);
+
+  const tab: HousingTab = searchParams.get("tab") === "allowance" ? "allowance" : "purchases";
+  const setTab = (next: HousingTab) => {
+    setSearchParams(next === "allowance" ? { tab: "allowance" } : {});
+  };
+
+  const [search, setSearch] = useState("");
+  const [onlyDebt, setOnlyDebt] = useState(false);
+  const [periodMonth, setPeriodMonth] = useState("");
+  const [showCancelled, setShowCancelled] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<{
+    endpoint: string;
+    label: string;
+  } | null>(null);
+
+  const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
+
+  const { data: housesData, isLoading: loadingHouses } = useQuery<Paginated<HousePurchase>>({
+    queryKey: ["house-purchases", selectedProjectId, showCancelled],
+    queryFn: async () => {
+      const params: Record<string, string | number | boolean> = {};
+      if (selectedProjectId) params.project = selectedProjectId;
+      if (!showCancelled) params.is_cancelled = false;
+      return (await apiClient.get("/finance/house-purchases/", { params })).data;
+    },
+  });
+
+  const { data: paymentsData } = useQuery<Paginated<HousePurchasePayment>>({
+    queryKey: ["house-purchase-payments", selectedProjectId, showCancelled],
+    queryFn: async () => {
+      const params: Record<string, string | number | boolean> = {};
+      if (selectedProjectId) params.project = selectedProjectId;
+      if (!showCancelled) params.is_cancelled = false;
+      return (await apiClient.get("/finance/house-purchase-payments/", { params })).data;
+    },
+    enabled: tab === "purchases",
+  });
+
+  const { data: allowancesData, isLoading: loadingAllowances } = useQuery<Paginated<ApartmentAllowance>>({
+    queryKey: ["apartment-allowances", selectedProjectId, periodMonth, showCancelled],
+    queryFn: async () => {
+      const params: Record<string, string | number | boolean> = {};
+      if (selectedProjectId) params.project = selectedProjectId;
+      if (periodMonth) params.period_month = periodMonth;
+      if (!showCancelled) params.is_cancelled = false;
+      return (await apiClient.get("/finance/apartment-allowances/", { params })).data;
+    },
+  });
+
+  const houses = housesData?.results ?? [];
+  const payments = paymentsData?.results ?? [];
+  const allowances = allowancesData?.results ?? [];
+
+  const filteredHouses = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return houses.filter((h) => {
+      if (onlyDebt && (h.is_cancelled || Number(h.debt_uzs) <= 0)) return false;
+      if (!q) return true;
+      return (
+        h.owner_name.toLowerCase().includes(q) ||
+        h.owner_phone.toLowerCase().includes(q) ||
+        h.house_address.toLowerCase().includes(q) ||
+        h.cadastral_number.toLowerCase().includes(q)
+      );
+    });
+  }, [houses, search, onlyDebt]);
+
+  const filteredAllowances = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allowances.filter((a) => {
+      if (!q) return true;
+      return (
+        a.recipient_name.toLowerCase().includes(q) ||
+        a.recipient_phone.toLowerCase().includes(q) ||
+        a.house_label.toLowerCase().includes(q) ||
+        a.notes.toLowerCase().includes(q)
+      );
+    });
+  }, [allowances, search]);
+
+  const houseTotals = useMemo(() => {
+    const active = filteredHouses.filter((h) => !h.is_cancelled);
+    const agreed = active.reduce((s, h) => s + Number(h.agreed_price_uzs), 0);
+    const paid = active.reduce((s, h) => s + Number(h.paid_uzs), 0);
+    return {
+      count: active.length,
+      agreed,
+      paid,
+      debt: agreed - paid,
+    };
+  }, [filteredHouses]);
+
+  const allowanceTotals = useMemo(() => {
+    const active = filteredAllowances.filter((a) => !a.is_cancelled);
+    const total = active.reduce((s, a) => s + Number(a.amount_uzs), 0);
+    const cash = active
+      .filter((a) => a.payment_method === "CASH")
+      .reduce((s, a) => s + Number(a.amount_uzs), 0);
+    const bank = active
+      .filter((a) => a.payment_method === "BANK_TRANSFER")
+      .reduce((s, a) => s + Number(a.amount_uzs), 0);
+    return { count: active.length, total, cash, bank };
+  }, [filteredAllowances]);
+
+  const handleCancel = async (reason: string) => {
+    if (!cancelTarget) return;
+    try {
+      await apiClient.post(cancelTarget.endpoint, { cancel_reason: reason });
+      addToast("warning", "Yozuv bekor qilindi va kassa balansi yangilandi.");
+      queryClient.invalidateQueries({ queryKey: ["house-purchases"] });
+      queryClient.invalidateQueries({ queryKey: ["house-purchase-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["apartment-allowances"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["daily-expenses"] });
+      queryClient.invalidateQueries({ queryKey: ["monthly-charts"] });
+      setCancelTarget(null);
+    } catch (err) {
+      addToast("error", extractErrorMessage(err));
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header + Tabs */}
+      <div className="surface-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-[17px] font-bold text-slate-900">
+            Uylar va kvartira puli
+          </h1>
+          <p className="text-[12px] text-slate-600">
+            Sotib olingan uylar (kelishuv va qarzlar) hamda odamlarga berilgan ijara / kvartira pullari
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-0.5" role="tablist" aria-label="Uylar va ijara bo'limlari">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "purchases"}
+              onClick={() => setTab("purchases")}
+              className={`px-3 py-1 rounded text-[12px] font-semibold transition-colors ${
+                tab === "purchases"
+                  ? "bg-[#107C41] text-white"
+                  : "text-slate-700 hover:text-slate-900"
+              }`}
+            >
+              Sotib olingan uylar
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "allowance"}
+              onClick={() => setTab("allowance")}
+              className={`px-3 py-1 rounded text-[12px] font-semibold transition-colors ${
+                tab === "allowance"
+                  ? "bg-[#107C41] text-white"
+                  : "text-slate-700 hover:text-slate-900"
+              }`}
+            >
+              Kvartira puli
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              downloadReport(
+                "excel",
+                {
+                  report: tab === "purchases" ? "houses" : "allowances",
+                  project: selectedProjectId,
+                },
+                tab === "purchases" ? "sotib_olingan_uylar.xlsx" : "kvartira_puli.xlsx"
+              )
+            }
+            className="excel-btn-secondary"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Excel</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              downloadReport(
+                "pdf",
+                {
+                  report: tab === "purchases" ? "houses" : "allowances",
+                  project: selectedProjectId,
+                },
+                tab === "purchases" ? "sotib_olingan_uylar.pdf" : "kvartira_puli.pdf"
+              )
+            }
+            className="excel-btn-secondary"
+          >
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>PDF</span>
+          </button>
+
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() =>
+                navigate(
+                  tab === "purchases"
+                    ? "/operator-desk?tab=housing&sub=house_purchase"
+                    : "/operator-desk?tab=housing&sub=allowance"
+                )
+              }
+              className="excel-btn-primary"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{tab === "purchases" ? "Yangi uy" : "Kvartira puli"}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* KPI Cards */}
+      {tab === "purchases" ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="surface-card p-3">
+            <div className="text-[12px] font-semibold text-slate-600">Sotib olingan uylar</div>
+            <div className="text-[20px] font-bold text-slate-900 tabular-nums mt-1">
+              {houseTotals.count} ta
+            </div>
+          </div>
+          <div className="surface-card p-3">
+            <div className="text-[12px] font-semibold text-slate-600">Kelishilgan summa (UZS)</div>
+            <div className="text-[20px] font-bold text-slate-900 tabular-nums mt-1">
+              {formatMoney(houseTotals.agreed)}
+            </div>
+          </div>
+          <div className="surface-card p-3">
+            <div className="text-[12px] font-semibold text-slate-600">To&apos;langan summa (UZS)</div>
+            <div className="text-[20px] font-bold text-[#15803D] tabular-nums mt-1">
+              {formatMoney(houseTotals.paid)}
+            </div>
+          </div>
+          <div className="surface-card p-3">
+            <div className="text-[12px] font-semibold text-slate-600">Qoldiq qarz (UZS)</div>
+            <div
+              className={`text-[20px] font-bold tabular-nums mt-1 ${
+                houseTotals.debt > 0 ? "text-[#B91C1C]" : "text-slate-900"
+              }`}
+            >
+              {formatMoney(houseTotals.debt)}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="surface-card p-3">
+            <div className="text-[12px] font-semibold text-slate-600">
+              Jami berilgan kvartira puli ({allowanceTotals.count} ta)
+            </div>
+            <div className="text-[20px] font-bold text-[#B91C1C] tabular-nums mt-1">
+              {formatMoney(allowanceTotals.total)}
+            </div>
+          </div>
+          <div className="surface-card p-3">
+            <div className="text-[12px] font-semibold text-slate-600">Naqd puldan (UZS)</div>
+            <div className="text-[20px] font-bold text-slate-900 tabular-nums mt-1">
+              {formatMoney(allowanceTotals.cash)}
+            </div>
+          </div>
+          <div className="surface-card p-3">
+            <div className="text-[12px] font-semibold text-slate-600">Shotdan / Bank (UZS)</div>
+            <div className="text-[20px] font-bold text-slate-900 tabular-nums mt-1">
+              {formatMoney(allowanceTotals.bank)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filter bar */}
+      <div className="surface-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+          <div className="relative flex-1 max-w-xs">
+            <Search
+              className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id="housing-search"
+              name="housing_search"
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Qidirish"
+              placeholder={
+                tab === "purchases"
+                  ? "Uy egasi, manzil, kadastr..."
+                  : "Oluvchi F.I.Sh, telefon, izoh..."
+              }
+              className="excel-input pl-8 w-full text-[12.5px]"
+            />
+          </div>
+
+          {tab === "purchases" ? (
+            <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-0.5">
+              <button
+                type="button"
+                onClick={() => setOnlyDebt(false)}
+                className={`px-2.5 py-1 rounded text-[12px] font-medium ${
+                  !onlyDebt ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
+                }`}
+              >
+                Hammasi
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlyDebt(true)}
+                className={`px-2.5 py-1 rounded text-[12px] font-medium ${
+                  onlyDebt ? "bg-white text-[#B91C1C] shadow-sm" : "text-slate-600"
+                }`}
+              >
+                Qarzi borlar
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="allowance-month-filter" className="text-[12px] font-medium text-slate-600">
+                Oy:
+              </label>
+              <input
+                id="allowance-month-filter"
+                name="period_month"
+                type="month"
+                value={periodMonth}
+                onChange={(e) => setPeriodMonth(e.target.value)}
+                className="excel-input text-[12px]"
+              />
+              {periodMonth && (
+                <button
+                  type="button"
+                  onClick={() => setPeriodMonth("")}
+                  className="text-[12px] text-slate-600 hover:text-slate-900 underline"
+                >
+                  Tozalash
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <label className="inline-flex items-center gap-1.5 text-[12px] text-slate-700 cursor-pointer">
+          <input
+            id="housing-show-cancelled"
+            name="show_cancelled"
+            type="checkbox"
+            checked={showCancelled}
+            onChange={(e) => setShowCancelled(e.target.checked)}
+          />
+          <span>Bekor qilinganlarni ko&apos;rsatish</span>
+        </label>
+      </div>
+
+      {/* Main Content Tables */}
+      {tab === "purchases" ? (
+        <div className="space-y-4">
+          <section className="surface-card overflow-x-auto">
+            <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] font-bold text-[13px] text-slate-900">
+              Sotib olingan uylar ro&apos;yxati
+            </div>
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th>Sana / Kadastr</th>
+                  <th>Loyiha</th>
+                  <th>Uy egasi / Telefon</th>
+                  <th>Manzil</th>
+                  <th className="text-right">Kelishilgan</th>
+                  <th className="text-right">To&apos;langan</th>
+                  <th className="text-right">Qarz</th>
+                  {canWrite && <th className="text-right">Amal</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {loadingHouses ? (
+                  <tr>
+                    <td colSpan={canWrite ? 8 : 7} className="text-center py-6 text-slate-500">
+                      Yuklanmoqda...
+                    </td>
+                  </tr>
+                ) : filteredHouses.length === 0 ? (
+                  <tr>
+                    <td colSpan={canWrite ? 8 : 7} className="text-center py-6 text-slate-500">
+                      Sotib olingan uylar topilmadi.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredHouses.map((h) => {
+                    const debt = Number(h.debt_uzs);
+                    return (
+                      <tr key={h.id} className={h.is_cancelled ? "row-cancelled" : ""}>
+                        <td className="whitespace-nowrap">
+                          <div className="font-medium text-slate-900">{h.date}</div>
+                          {h.cadastral_number && (
+                            <div className="text-[11px] text-slate-500">{h.cadastral_number}</div>
+                          )}
+                        </td>
+                        <td className="text-[12px] text-slate-700">{h.project_name}</td>
+                        <td>
+                          <div className="font-semibold text-slate-900">{h.owner_name}</div>
+                          {h.owner_phone && (
+                            <div className="text-[11px] text-slate-500 tabular-nums">{h.owner_phone}</div>
+                          )}
+                        </td>
+                        <td>
+                          <div className="text-slate-800">{h.house_address}</div>
+                          {h.notes && <div className="text-[11px] text-slate-500">{h.notes}</div>}
+                        </td>
+                        <td className="num-cell font-medium">
+                          <div>{formatMoney(h.agreed_price_uzs)}</div>
+                          {h.currency === "USD" && (
+                            <div className="text-[11px] text-slate-500">
+                              ${formatMoney(h.agreed_price)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="num-cell font-semibold text-[#15803D]">
+                          {formatMoney(h.paid_uzs)}
+                        </td>
+                        <td
+                          className={`num-cell font-semibold ${
+                            debt > 0 ? "text-[#B91C1C]" : "text-slate-500"
+                          }`}
+                        >
+                          {h.is_cancelled ? "Bekor" : debt > 0 ? formatMoney(h.debt_uzs) : "To'langan"}
+                        </td>
+                        {canWrite && (
+                          <td className="text-right whitespace-nowrap">
+                            {!h.is_cancelled ? (
+                              <div className="inline-flex items-center gap-1">
+                                {debt > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      navigate(
+                                        `/operator-desk?tab=housing&sub=house_payment&house=${h.id}`
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11.5px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
+                                  >
+                                    <Wallet className="w-3 h-3" aria-hidden="true" />
+                                    <span>To&apos;lov</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCancelTarget({
+                                      endpoint: `/finance/house-purchases/${h.id}/cancel/`,
+                                      label: `Sotib olingan uy #${h.id} — ${h.owner_name} (${h.house_address})`,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11.5px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
+                                >
+                                  <Ban className="w-3 h-3" aria-hidden="true" />
+                                  <span>Bekor</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">{h.cancel_reason}</span>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              {filteredHouses.length > 0 && (
+                <tfoot>
+                  <tr className="total-row">
+                    <td colSpan={4}>JAMI ({houseTotals.count} ta faol uy):</td>
+                    <td className="num-cell">{formatMoney(houseTotals.agreed)}</td>
+                    <td className="num-cell text-[#15803D]">{formatMoney(houseTotals.paid)}</td>
+                    <td className="num-cell text-[#B91C1C]">{formatMoney(houseTotals.debt)}</td>
+                    {canWrite && <td />}
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </section>
+
+          {/* Installment Payments History */}
+          <section className="surface-card overflow-x-auto">
+            <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] font-bold text-[13px] text-slate-900">
+              Uy bo&apos;yicha berilgan to&apos;lovlar tarixi
+            </div>
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th>Sana</th>
+                  <th>Loyiha</th>
+                  <th>Uy egasi / Manzil</th>
+                  <th>Usul</th>
+                  <th className="text-right">Summa (UZS)</th>
+                  <th>Izoh</th>
+                  {canWrite && <th className="text-right">Amal</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {payments.length === 0 ? (
+                  <tr>
+                    <td colSpan={canWrite ? 7 : 6} className="text-center py-5 text-slate-500">
+                      Hozircha to&apos;lovlar mavjud emas.
+                    </td>
+                  </tr>
+                ) : (
+                  payments.map((p) => (
+                    <tr key={p.id} className={p.is_cancelled ? "row-cancelled" : ""}>
+                      <td className="whitespace-nowrap">{p.date}</td>
+                      <td className="text-[12px] text-slate-700">{p.project_name}</td>
+                      <td>
+                        <div className="font-medium text-slate-900">{p.owner_name}</div>
+                        <div className="text-[11px] text-slate-500">{p.house_address}</div>
+                      </td>
+                      <td>
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${
+                            p.payment_method === "CASH"
+                              ? "bg-amber-50 text-amber-800"
+                              : "bg-sky-50 text-sky-800"
+                          }`}
+                        >
+                          {paymentMethodLabel(p.payment_method)}
+                        </span>
+                      </td>
+                      <td className="num-cell font-semibold text-[#15803D]">
+                        {formatMoney(p.amount_uzs)}
+                      </td>
+                      <td className="text-[12px] text-slate-600">{p.notes || "-"}</td>
+                      {canWrite && (
+                        <td className="text-right whitespace-nowrap">
+                          {!p.is_cancelled ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCancelTarget({
+                                  endpoint: `/finance/house-purchase-payments/${p.id}/cancel/`,
+                                  label: `Uy to'lovi #${p.id} — ${p.owner_name} (${formatMoney(p.amount_uzs)} UZS)`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11.5px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
+                            >
+                              <Ban className="w-3 h-3" aria-hidden="true" />
+                              <span>Bekor</span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-500">{p.cancel_reason}</span>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </section>
+        </div>
+      ) : (
+        <section className="surface-card overflow-x-auto">
+          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] font-bold text-[13px] text-slate-900">
+            Odamlarga berilgan kvartira puli (ijara)
+          </div>
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th>Sana</th>
+                <th>Loyiha</th>
+                <th>Oluvchi / Telefon</th>
+                <th>Qaysi oy</th>
+                <th>Bog&apos;langan uy</th>
+                <th>Usul</th>
+                <th className="text-right">Summa (UZS)</th>
+                {canWrite && <th className="text-right">Amal</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {loadingAllowances ? (
+                <tr>
+                  <td colSpan={canWrite ? 8 : 7} className="text-center py-6 text-slate-500">
+                    Yuklanmoqda...
+                  </td>
+                </tr>
+              ) : filteredAllowances.length === 0 ? (
+                <tr>
+                  <td colSpan={canWrite ? 8 : 7} className="text-center py-6 text-slate-500">
+                    Kvartira puli yozuvlari topilmadi.
+                  </td>
+                </tr>
+              ) : (
+                filteredAllowances.map((a) => (
+                  <tr key={a.id} className={a.is_cancelled ? "row-cancelled" : ""}>
+                    <td className="whitespace-nowrap">{a.date}</td>
+                    <td className="text-[12px] text-slate-700">{a.project_name}</td>
+                    <td>
+                      <div className="font-semibold text-slate-900">{a.recipient_name}</div>
+                      {a.recipient_phone && (
+                        <div className="text-[11px] text-slate-500 tabular-nums">{a.recipient_phone}</div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap font-medium text-slate-800">
+                      {a.period_month || "-"}
+                    </td>
+                    <td className="text-[12px] text-slate-600">
+                      <div>{a.house_label || "-"}</div>
+                      {a.notes && <div className="text-[11px] text-slate-500">{a.notes}</div>}
+                    </td>
+                    <td>
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${
+                          a.payment_method === "CASH"
+                            ? "bg-amber-50 text-amber-800"
+                            : "bg-sky-50 text-sky-800"
+                        }`}
+                      >
+                        {paymentMethodLabel(a.payment_method)}
+                      </span>
+                    </td>
+                    <td className="num-cell font-semibold text-[#B91C1C]">
+                      <div>{formatMoney(a.amount_uzs)}</div>
+                      {a.currency === "USD" && (
+                        <div className="text-[11px] text-slate-500">${formatMoney(a.amount)}</div>
+                      )}
+                    </td>
+                    {canWrite && (
+                      <td className="text-right whitespace-nowrap">
+                        {!a.is_cancelled ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCancelTarget({
+                                endpoint: `/finance/apartment-allowances/${a.id}/cancel/`,
+                                label: `Kvartira puli #${a.id} — ${a.recipient_name} (${formatMoney(a.amount_uzs)} UZS)`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11.5px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
+                          >
+                            <Ban className="w-3 h-3" aria-hidden="true" />
+                            <span>Bekor</span>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-500">{a.cancel_reason}</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {filteredAllowances.length > 0 && (
+              <tfoot>
+                <tr className="total-row">
+                  <td colSpan={6}>JAMI ({allowanceTotals.count} ta faol to&apos;lov):</td>
+                  <td className="num-cell text-[#B91C1C]">{formatMoney(allowanceTotals.total)}</td>
+                  {canWrite && <td />}
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </section>
+      )}
+
+      <CancelModal
+        open={Boolean(cancelTarget)}
+        title={cancelTarget?.label ?? ""}
+        onConfirm={handleCancel}
+        onClose={() => setCancelTarget(null)}
+      />
+    </div>
+  );
+}

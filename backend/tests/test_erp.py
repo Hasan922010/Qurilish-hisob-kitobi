@@ -698,7 +698,13 @@ class QurilishERPTests(TestCase):
             format="json",
         )
         self.assertEqual(ok_pwd.status_code, status.HTTP_200_OK)
-        # Old refresh token must be blacklisted after password change
+        # New cookie issued by change-password refreshes cleanly, while old refresh token is blacklisted
+        new_cookie = ok_pwd.cookies.get("qurilish_refresh")
+        self.assertIsNotNone(new_cookie)
+        self.assertEqual(
+            APIClient().post("/api/auth/refresh/", {"refresh": new_cookie.value}, format="json").status_code,
+            status.HTTP_200_OK,
+        )
         revoked_check = APIClient().post("/api/auth/refresh/", {"refresh": old_refresh}, format="json")
         self.assertEqual(revoked_check.status_code, status.HTTP_401_UNAUTHORIZED)
 

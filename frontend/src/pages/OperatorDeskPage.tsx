@@ -769,11 +769,11 @@ export function OperatorDeskPage() {
                   <label htmlFor="inc-paid" className="text-[12px] font-semibold text-slate-700">
                     Hozir to&apos;landi (UZS)
                   </label>
-                  <div className="flex gap-1">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => updateIncome({ paid_amount_uzs: String(selectedIncomeTotalUzs) })}
-                      className="text-[11px] font-semibold text-[#107C41] hover:underline"
+                      className="inline-flex items-center min-h-[24px] px-1.5 rounded text-[11px] font-semibold text-[#107C41] hover:bg-emerald-50 hover:underline"
                     >
                       To&apos;liq
                     </button>
@@ -781,7 +781,7 @@ export function OperatorDeskPage() {
                     <button
                       type="button"
                       onClick={() => updateIncome({ paid_amount_uzs: "0" })}
-                      className="text-[11px] text-slate-600 hover:underline"
+                      className="inline-flex items-center min-h-[24px] px-1.5 rounded text-[11px] text-slate-600 hover:bg-slate-100 hover:underline"
                     >
                       Qarzga
                     </button>
@@ -1707,11 +1707,11 @@ export function OperatorDeskPage() {
                       <label htmlFor="hp-paid" className="text-[12px] font-semibold text-slate-700">
                         Hozir to&apos;landi (UZS)
                       </label>
-                      <div className="flex gap-1">
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => updateHousing({ paid_amount_uzs: String(selectedHouseTotalUzs) })}
-                          className="text-[11px] font-semibold text-[#107C41] hover:underline"
+                          className="inline-flex items-center min-h-[24px] px-1.5 rounded text-[11px] font-semibold text-[#107C41] hover:bg-emerald-50 hover:underline"
                         >
                           To&apos;liq
                         </button>
@@ -1719,7 +1719,7 @@ export function OperatorDeskPage() {
                         <button
                           type="button"
                           onClick={() => updateHousing({ paid_amount_uzs: "0" })}
-                          className="text-[11px] text-slate-600 hover:underline"
+                          className="inline-flex items-center min-h-[24px] px-1.5 rounded text-[11px] text-slate-600 hover:bg-slate-100 hover:underline"
                         >
                           Qarzga
                         </button>
@@ -1815,7 +1815,7 @@ export function OperatorDeskPage() {
                             amount: String(Number(selectedHouseForPayment.debt_uzs)),
                           })
                         }
-                        className="text-[11px] font-semibold text-[#107C41] hover:underline"
+                        className="inline-flex items-center min-h-[24px] px-1.5 rounded text-[11px] font-semibold text-[#107C41] hover:bg-emerald-50 hover:underline"
                       >
                         Qoldiqni to&apos;lash
                       </button>

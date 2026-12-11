@@ -389,7 +389,7 @@ export function DashboardPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedProjectId(selectedProjectId === p.id ? null : p.id)}
-                        className="font-semibold text-slate-900 hover:text-[#107C41] hover:underline text-left"
+                        className="inline-flex items-center min-h-[28px] py-0.5 font-semibold text-slate-900 hover:text-[#107C41] hover:underline text-left"
                       >
                         {p.name}
                       </button>

@@ -1,6 +1,17 @@
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Download, FileText, RefreshCw } from "lucide-react";
+import {
+  ArrowRight,
+  Download,
+  FileText,
+  Home,
+  KeyRound,
+  Package,
+  Receipt,
+  RefreshCw,
+  Sigma,
+  Users,
+} from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney } from "../utils/format";
@@ -38,6 +49,59 @@ export function DashboardPage() {
     Number(totals?.houses_paid_uzs ?? 0) +
     Number(totals?.apartment_allowance_uzs ?? 0);
   const totalDebtRow = Number(totals?.total_debt_uzs ?? 0);
+
+  const sectionCards = [
+    {
+      key: "materials",
+      title: "Qurilish mahsulotlari",
+      meta: `${totals?.materials_count ?? 0} ta tur`,
+      cost: totals?.materials_total_cost_uzs ?? 0,
+      paid: totals?.materials_paid_uzs ?? 0,
+      debt: Number(totals?.materials_debt_uzs ?? 0),
+      route: "/materials",
+      icon: Package,
+    },
+    {
+      key: "payroll",
+      title: "Ishchilar haqi",
+      meta: "Brigada va ustalar",
+      cost: totals?.payroll_accrued_uzs ?? 0,
+      paid: totals?.payroll_paid_uzs ?? 0,
+      debt: Number(totals?.payroll_debt_uzs ?? 0),
+      route: "/payroll",
+      icon: Users,
+    },
+    {
+      key: "houses",
+      title: "Sotib olingan uylar",
+      meta: `${totals?.houses_count ?? 0} ta uy`,
+      cost: totals?.houses_agreed_uzs ?? 0,
+      paid: totals?.houses_paid_uzs ?? 0,
+      debt: Number(totals?.houses_debt_uzs ?? 0),
+      route: "/housing",
+      icon: Home,
+    },
+    {
+      key: "allowance",
+      title: "Kvartira puli (ijara)",
+      meta: "Oylik kompensatsiya",
+      cost: totals?.apartment_allowance_uzs ?? 0,
+      paid: totals?.apartment_allowance_uzs ?? 0,
+      debt: 0,
+      route: "/housing?tab=allowance",
+      icon: KeyRound,
+    },
+    {
+      key: "extra",
+      title: "Qo'shimcha xarajatlar",
+      meta: "Texnika, transport, boshqa",
+      cost: totals?.extra_expense_uzs ?? 0,
+      paid: totals?.extra_expense_uzs ?? 0,
+      debt: 0,
+      route: "/daily-expenses",
+      icon: Receipt,
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -189,176 +253,102 @@ export function DashboardPage() {
         </section>
       )}
 
-      {/* Middle Row: Section Summary (7 cols) + Live Feed (5 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-        <section className="xl:col-span-7 surface-card flex flex-col">
-          <h2 className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] font-bold text-[13px] text-slate-900">
+      {/* Section Summary Cards (Full Width 3x2 grid) */}
+      <section className="surface-card">
+        <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+          <h2 className="font-bold text-[13px] text-slate-900">
             Bo&apos;limlar bo&apos;yicha jamlanma (UZS)
           </h2>
-          <div className="overflow-x-auto flex-1">
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>Bo&apos;lim</th>
-                  <th className="text-right">Xarid / Hisob</th>
-                  <th className="text-right">Berilgan</th>
-                  <th className="text-right">Qarz</th>
-                  <th className="text-right">O&apos;tish</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td className="font-semibold">
-                    Qurilish mahsulotlari ({totals?.materials_count ?? 0} ta tur)
-                  </td>
-                  <td className="num-cell">{formatMoney(totals?.materials_total_cost_uzs)}</td>
-                  <td className="num-cell text-[#15803D] font-semibold">
-                    {formatMoney(totals?.materials_paid_uzs)}
-                  </td>
-                  <td className="num-cell text-[#B91C1C] font-semibold">
-                    {formatMoney(totals?.materials_debt_uzs)}
-                  </td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => navigate("/materials")}
-                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
-                    >
-                      <span>Barchasi</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="font-semibold">Ishchilar haqi</td>
-                  <td className="num-cell">{formatMoney(totals?.payroll_accrued_uzs)}</td>
-                  <td className="num-cell text-[#15803D] font-semibold">
-                    {formatMoney(totals?.payroll_paid_uzs)}
-                  </td>
-                  <td className="num-cell text-[#B91C1C] font-semibold">
-                    {formatMoney(totals?.payroll_debt_uzs)}
-                  </td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => navigate("/payroll")}
-                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
-                    >
-                      <span>Ochish</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="font-semibold">
-                    Sotib olingan uylar ({totals?.houses_count ?? 0} ta)
-                  </td>
-                  <td className="num-cell">{formatMoney(totals?.houses_agreed_uzs)}</td>
-                  <td className="num-cell text-[#15803D] font-semibold">
-                    {formatMoney(totals?.houses_paid_uzs)}
-                  </td>
-                  <td className="num-cell text-[#B91C1C] font-semibold">
-                    {formatMoney(totals?.houses_debt_uzs)}
-                  </td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => navigate("/housing")}
-                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
-                    >
-                      <span>Ochish</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="font-semibold">Kvartira puli (ijara)</td>
-                  <td className="num-cell">{formatMoney(totals?.apartment_allowance_uzs)}</td>
-                  <td className="num-cell text-[#15803D] font-semibold">
-                    {formatMoney(totals?.apartment_allowance_uzs)}
-                  </td>
-                  <td className="num-cell text-slate-600">0</td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => navigate("/housing?tab=allowance")}
-                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
-                    >
-                      <span>Ochish</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="font-semibold">Qo&apos;shimcha xarajatlar</td>
-                  <td className="num-cell">{formatMoney(totals?.extra_expense_uzs)}</td>
-                  <td className="num-cell text-[#15803D] font-semibold">
-                    {formatMoney(totals?.extra_expense_uzs)}
-                  </td>
-                  <td className="num-cell text-slate-600">0</td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => navigate("/daily-expenses")}
-                      className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[12px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
-                    >
-                      <span>Ochish</span>
-                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td>JAMI:</td>
-                  <td className="num-cell">{formatMoney(totalCostRow)}</td>
-                  <td className="num-cell text-[#15803D]">{formatMoney(totalPaidRow)}</td>
-                  <td className="num-cell text-[#B91C1C]">{formatMoney(totalDebtRow)}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </section>
-
-        <section className="xl:col-span-5 surface-card flex flex-col">
-          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between">
-            <h2 className="font-bold text-[13px] text-slate-900">Real-Time Jonli Lenta</h2>
-            <span className="text-[11px] text-[#15803D] font-semibold">Oxirgi 15 amal</span>
-          </div>
-          <div className="divide-y divide-[#E2E8F0] max-h-[248px] overflow-y-auto">
-            {(data?.recent_feed ?? []).map((item) => {
-              const badge =
-                item.action === "CANCEL"
-                  ? "bg-red-50 text-[#B91C1C] border-[#B91C1C]/40"
-                  : item.action === "TRANSFER"
-                  ? "bg-blue-50 text-blue-800 border-blue-400"
-                  : "bg-emerald-50 text-[#15803D] border-[#15803D]/40";
-              return (
-                <div key={item.id} className="px-3.5 py-2 text-[12px]">
-                  <div className="flex items-center justify-between gap-2 mb-0.5">
-                    <span className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold ${badge}`}>
-                      {item.action === "CANCEL"
-                        ? "BEKOR"
-                        : item.action === "TRANSFER"
-                        ? "KO'CHIRISH"
-                        : "KIRITILDI"}
+          <span className="text-[11px] text-slate-600">Batafsil ko&apos;rish uchun bosing</span>
+        </div>
+        <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {sectionCards.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => navigate(item.route)}
+                className="text-left rounded-[6px] border border-[#E2E8F0] bg-white p-3 hover:border-[#107C41] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] transition-colors flex flex-col justify-between gap-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-[5px] bg-[#ECFDF5] text-[#107C41] flex items-center justify-center shrink-0">
+                      <Icon className="w-4 h-4" aria-hidden="true" />
                     </span>
-                    <span className="text-[11px] text-slate-600 tabular-nums">
-                      {new Date(item.timestamp).toLocaleString("uz-UZ")}
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[13px] text-slate-900 truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[11px] text-slate-600 truncate">{item.meta}</div>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-1" aria-hidden="true" />
+                </div>
+
+                <div className="pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px]">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-600">Xarid / Hisob:</span>
+                    <span className="font-semibold text-slate-900 tabular-nums">
+                      {formatMoney(item.cost)}
                     </span>
                   </div>
-                  <div className="text-slate-800 leading-snug">{item.summary}</div>
-                  <div className="text-[11px] text-slate-600 mt-0.5">{item.user_name}</div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-600">Berilgan:</span>
+                    <span className="font-semibold text-[#15803D] tabular-nums">
+                      {formatMoney(item.paid)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-600">Qarz:</span>
+                    <span
+                      className={`font-semibold tabular-nums ${
+                        item.debt > 0 ? "text-[#B91C1C]" : "text-slate-600"
+                      }`}
+                    >
+                      {formatMoney(item.debt)}
+                    </span>
+                  </div>
                 </div>
-              );
-            })}
-            {(data?.recent_feed?.length ?? 0) === 0 && (
-              <div className="p-4 text-center text-slate-600 text-[12px]">Hozircha harakatlar yo&apos;q</div>
-            )}
+              </button>
+            );
+          })}
+
+          {/* 6th Summary Card: JAMI */}
+          <div className="rounded-[6px] border border-[#CBD5E1] bg-[#F8FAFC] p-3 flex flex-col justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-7 h-7 rounded-[5px] bg-[#107C41] text-white flex items-center justify-center shrink-0">
+                <Sigma className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <div>
+                <div className="font-bold text-[13px] text-slate-900">JAMI (Barcha bo&apos;limlar)</div>
+                <div className="text-[11px] text-slate-600">Umumiy yig&apos;indi</div>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-[#CBD5E1] space-y-1 text-[12px]">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-700 font-medium">Jami hisob:</span>
+                <span className="font-bold text-slate-900 tabular-nums">{formatMoney(totalCostRow)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-700 font-medium">Jami berilgan:</span>
+                <span className="font-bold text-[#15803D] tabular-nums">{formatMoney(totalPaidRow)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-700 font-medium">Jami qarz:</span>
+                <span
+                  className={`font-bold tabular-nums ${
+                    totalDebtRow > 0 ? "text-[#B91C1C]" : "text-slate-700"
+                  }`}
+                >
+                  {formatMoney(totalDebtRow)}
+                </span>
+              </div>
+            </div>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
       {/* Full-Width Project Comparison Table (0 horizontal clipping on desktop) */}
       <section className="surface-card">

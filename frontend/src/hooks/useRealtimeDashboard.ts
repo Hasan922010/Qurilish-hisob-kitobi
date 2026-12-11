@@ -98,7 +98,6 @@ export function useRealtimeDashboard() {
           queryClient.invalidateQueries({ queryKey: ["house-purchases"] });
           queryClient.invalidateQueries({ queryKey: ["house-purchase-payments"] });
           queryClient.invalidateQueries({ queryKey: ["apartment-allowances"] });
-          queryClient.invalidateQueries({ queryKey: ["audit-feed"] });
         } catch {
           // ignore malformed frames
         }

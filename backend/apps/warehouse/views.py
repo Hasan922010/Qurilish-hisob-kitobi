@@ -1,11 +1,14 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import django_filters
 from django.db.models import Q, Sum
 from django.db.models.functions import Coalesce
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
+from apps.base import Currency, execute_batch_create
 
 from apps.users.permissions import (
     CatalogPermission,
@@ -38,6 +41,7 @@ from apps.warehouse.services import (
     cancel_material_transfer,
     create_material_expense,
     create_material_income,
+    create_material_income_batch,
     create_material_transfer,
 )
 
@@ -86,7 +90,17 @@ class MaterialIncomeViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = MaterialIncomeFilter
     search_fields = ["invoice_number", "notes", "supplier__name", "material__name", "size_spec"]
-    ordering_fields = ["date", "total_price_uzs", "quantity", "id"]
+    ordering_fields = [
+        "id",
+        "date",
+        "material__name",
+        "supplier__name",
+        "project__name",
+        "quantity",
+        "unit_price",
+        "total_price_uzs",
+        "paid_amount_uzs",
+    ]
 
     def get_queryset(self):
         qs = (
@@ -106,6 +120,45 @@ class MaterialIncomeViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         income = create_material_income(serializer.validated_data, request.user)
         return Response(self.get_serializer(income).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        data = request.data
+        raw_items = data.get("items")
+        if not isinstance(raw_items, list) or len(raw_items) == 0:
+            raise ValidationError({"items": "Kamida bitta kirim qatori kiritilishi kerak."})
+
+        try:
+            paid_uzs = Decimal(str(data.get("paid_amount_uzs") or "0.00"))
+        except (InvalidOperation, ValueError):
+            raise ValidationError({"paid_amount_uzs": "To'langan summa noto'g'ri formatda."})
+
+        header_defaults = {
+            "project": data.get("project"),
+            "date": data.get("date"),
+            "currency": data.get("currency", Currency.UZS),
+            "exchange_rate": data.get("exchange_rate", "1.00"),
+            "payment_method": data.get("payment_method", "BANK_TRANSFER"),
+            "notes": data.get("notes") or "",
+            "paid_amount_uzs": "0.00",
+        }
+
+        validated_items = []
+        for idx, row in enumerate(raw_items, start=1):
+            if not isinstance(row, dict):
+                raise ValidationError({"detail": f"{idx}-qator ma'lumoti noto'g'ri."})
+            serializer = self.get_serializer(data={**row, **header_defaults})
+            if not serializer.is_valid():
+                first_err = next(iter(serializer.errors.values()))
+                msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)
+                raise ValidationError({"detail": f"{idx}-qator: {msg}"})
+            validated_items.append(serializer.validated_data)
+
+        created = create_material_income_batch(validated_items, paid_uzs, request.user)
+        return Response(
+            {"count": len(created), "results": self.get_serializer(created, many=True).data},
+            status=status.HTTP_201_CREATED,
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -131,6 +184,7 @@ class MaterialExpenseViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = MaterialExpenseFilter
     search_fields = ["block_or_floor", "notes", "material__name"]
+    ordering_fields = ["id", "date", "material__name", "project__name", "quantity", "total_cost_uzs"]
 
     def get_queryset(self):
         qs = MaterialExpense.objects.select_related("project", "material__category", "created_by").all()
@@ -141,6 +195,20 @@ class MaterialExpenseViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         expense = create_material_expense(serializer.validated_data, request.user)
         return Response(self.get_serializer(expense).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        data = request.data
+        return execute_batch_create(
+            self,
+            request,
+            {
+                "project": data.get("project"),
+                "date": data.get("date"),
+                "notes": data.get("notes") or "",
+            },
+            create_material_expense,
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -166,6 +234,7 @@ class MaterialTransferViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = MaterialTransferFilter
     search_fields = ["notes", "material__name"]
+    ordering_fields = ["id", "date", "material__name", "from_project__name", "to_project__name", "quantity"]
 
     def get_queryset(self):
         qs = MaterialTransfer.objects.select_related(
@@ -178,6 +247,21 @@ class MaterialTransferViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         transfer = create_material_transfer(serializer.validated_data, request.user)
         return Response(self.get_serializer(transfer).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        data = request.data
+        return execute_batch_create(
+            self,
+            request,
+            {
+                "from_project": data.get("from_project"),
+                "to_project": data.get("to_project"),
+                "date": data.get("date"),
+                "notes": data.get("notes") or "",
+            },
+            create_material_transfer,
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):

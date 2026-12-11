@@ -22,6 +22,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { useRealtimeDashboard } from "../hooks/useRealtimeDashboard";
 import { roleLabel } from "../utils/format";
+import { SearchableSelect } from "./SearchableSelect";
 import { ToastStack } from "./ToastStack";
 import type { ConstructionProject, Paginated, SystemSettings } from "../types";
 
@@ -206,21 +207,22 @@ export function Layout() {
               <Menu className="w-4 h-4" />
             </button>
 
-            <select
-              id="topbar-project-filter"
-              name="project_filter"
-              aria-label="Loyiha (obyekt) filtri"
-              value={selectedProjectId ?? ""}
-              onChange={(e) => setSelectedProjectId(e.target.value ? Number(e.target.value) : null)}
-              className="excel-input text-[12.5px] font-medium py-1.5 max-w-[260px] w-full"
-            >
-              <option value="">Barcha loyihalar (Jamlanma)</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <div className="max-w-[270px] w-full">
+              <SearchableSelect
+                id="topbar-project-filter"
+                ariaLabel="Loyiha (obyekt) filtri"
+                variant="form"
+                value={selectedProjectId ? String(selectedProjectId) : ""}
+                onChange={(v) => setSelectedProjectId(v ? Number(v) : null)}
+                emptyLabel="Barcha loyihalar (Jamlanma)"
+                searchPlaceholder="Obyektni izlash..."
+                options={projects.map((p) => ({
+                  value: String(p.id),
+                  label: p.name,
+                  keywords: `${p.code} ${p.address}`,
+                }))}
+              />
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">

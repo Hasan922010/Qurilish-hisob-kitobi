@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, FileText, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileText, Plus, Search } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
+import { SortableTh, sortRowsClient } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, paymentMethodLabel, shiftDateISO, todayISO } from "../utils/format";
@@ -13,6 +14,8 @@ export function DailyExpensesPage() {
   const user = useAuthStore((s) => s.user);
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const [selectedDate, setSelectedDate] = useState(todayISO());
+  const [search, setSearch] = useState("");
+  const [ordering, setOrdering] = useState("");
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const today = todayISO();
@@ -27,7 +30,26 @@ export function DailyExpensesPage() {
       ).data,
   });
 
-  const items = data?.items ?? [];
+  const items = useMemo(() => {
+    const raw = data?.items ?? [];
+    const q = search.trim().toLowerCase();
+    const filtered = q
+      ? raw.filter(
+          (i) =>
+            i.project_name.toLowerCase().includes(q) ||
+            i.source_label.toLowerCase().includes(q) ||
+            i.title.toLowerCase().includes(q) ||
+            i.notes.toLowerCase().includes(q) ||
+            i.created_by_name.toLowerCase().includes(q)
+        )
+      : raw;
+    return sortRowsClient(filtered, ordering, {
+      project_name: (r) => r.project_name,
+      source_label: (r) => r.source_label,
+      title: (r) => r.title,
+      amount_uzs: (r) => Number(r.amount_uzs),
+    });
+  }, [data?.items, search, ordering]);
 
   return (
     <div className="space-y-3">
@@ -135,15 +157,32 @@ export function DailyExpensesPage() {
 
       {/* Excel Table */}
       <div className="surface-card overflow-x-auto">
+        <div className="px-3.5 py-2 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[12.5px] font-semibold text-slate-800">
+            Kunlik operatsiyalar ({items.length})
+          </span>
+          <div className="relative min-w-[220px]">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" aria-hidden="true" />
+            <input
+              id="daily-search"
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Kunlik xarajatlardan qidirish"
+              placeholder="Loyiha, bo'lim, tavsif, xodim..."
+              className="excel-input text-[12px] pl-8 py-1 bg-white w-full"
+            />
+          </div>
+        </div>
         <table className="excel-table">
           <thead>
             <tr>
               <th>№</th>
-              <th>Loyiha</th>
-              <th>Bo&apos;lim</th>
-              <th>Tavsif / Kimga</th>
+              <SortableTh label="Loyiha" field="project_name" ordering={ordering} onSort={setOrdering} />
+              <SortableTh label="Bo'lim" field="source_label" ordering={ordering} onSort={setOrdering} />
+              <SortableTh label="Tavsif / Kimga" field="title" ordering={ordering} onSort={setOrdering} />
               <th>To&apos;lov turi</th>
-              <th className="text-right">Summa (UZS)</th>
+              <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={ordering} onSort={setOrdering} align="right" />
               <th>Izoh</th>
               <th>Xodim</th>
             </tr>
@@ -163,7 +202,7 @@ export function DailyExpensesPage() {
                   {canWrite && (
                     <button
                       type="button"
-                      onClick={() => navigate("/operator-desk?tab=payroll")}
+                      onClick={() => navigate("/operator-desk?tab=payroll&mode=form")}
                       className="excel-btn-primary mt-2"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />

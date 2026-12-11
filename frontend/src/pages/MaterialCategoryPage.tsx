@@ -5,6 +5,8 @@ import { ArrowLeft, Ban, Download, FileText, Plus, Search } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { PaginationBar } from "../components/PaginationBar";
+import { SearchableSelect } from "../components/SearchableSelect";
+import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, formatQty, paymentMethodLabel } from "../utils/format";
@@ -35,7 +37,13 @@ export function MaterialCategoryPage() {
   const [supplierId, setSupplierId] = useState("");
   const [search, setSearch] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
+  const [ordering, setOrdering] = useState("");
   const [page, setPage] = useState(1);
+
+  const handleSort = (next: string) => {
+    setPage(1);
+    setOrdering(next);
+  };
 
   const [cancelTarget, setCancelTarget] = useState<{
     endpoint: string;
@@ -72,11 +80,12 @@ export function MaterialCategoryPage() {
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
     search: search || undefined,
+    ordering: ordering || undefined,
     is_cancelled: showCancelled ? undefined : "false",
   };
 
   const { data: incomesData, isLoading: loadingIncomes } = useQuery<Paginated<MaterialIncome>>({
-    queryKey: ["material-incomes", code, selectedProjectId, dateFrom, dateTo, supplierId, search, showCancelled, page],
+    queryKey: ["material-incomes", code, selectedProjectId, dateFrom, dateTo, supplierId, search, ordering, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/warehouse/incomes/", {
@@ -87,13 +96,13 @@ export function MaterialCategoryPage() {
   });
 
   const { data: expensesData } = useQuery<Paginated<MaterialExpense>>({
-    queryKey: ["material-expenses", code, selectedProjectId, dateFrom, dateTo, search, showCancelled, page],
+    queryKey: ["material-expenses", code, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
     queryFn: async () => (await apiClient.get("/warehouse/expenses/", { params: baseParams })).data,
     enabled: tab === "expenses",
   });
 
   const { data: transfersData } = useQuery<Paginated<MaterialTransfer>>({
-    queryKey: ["material-transfers", code, selectedProjectId, dateFrom, dateTo, search, showCancelled, page],
+    queryKey: ["material-transfers", code, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/warehouse/transfers/", {
@@ -103,6 +112,7 @@ export function MaterialCategoryPage() {
             date_from: dateFrom || undefined,
             date_to: dateTo || undefined,
             search: search || undefined,
+            ordering: ordering || undefined,
             is_cancelled: showCancelled ? undefined : "false",
           },
         })
@@ -111,7 +121,7 @@ export function MaterialCategoryPage() {
   });
 
   const { data: paymentsData } = useQuery<Paginated<SupplierPayment>>({
-    queryKey: ["supplier-payments", code, selectedProjectId, dateFrom, dateTo, supplierId, showCancelled, page],
+    queryKey: ["supplier-payments", code, selectedProjectId, dateFrom, dateTo, supplierId, search, ordering, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/finance/supplier-payments/", {
@@ -188,7 +198,7 @@ export function MaterialCategoryPage() {
             {canWrite && (
               <button
                 type="button"
-                onClick={() => navigate(`/operator-desk?tab=income&category=${code}`)}
+                onClick={() => navigate(`/operator-desk?tab=income&category=${code}&mode=form`)}
                 className="excel-btn-primary"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -259,21 +269,25 @@ export function MaterialCategoryPage() {
             aria-label="Tugash sanasi"
             className="excel-input text-[12px]"
           />
-          <select
-            id="mat-supplier-filter"
-            name="supplier_filter"
-            value={supplierId}
-            onChange={(e) => setSupplierId(e.target.value)}
-            aria-label="Yetkazib beruvchi filtri"
-            className="excel-input text-[12px]"
-          >
-            <option value="">Barcha yetkazib beruvchilar</option>
-            {(suppliersData?.results ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+          <div className="w-[210px]">
+            <SearchableSelect
+              id="mat-supplier-filter"
+              ariaLabel="Yetkazib beruvchi filtri"
+              variant="form"
+              value={supplierId}
+              onChange={(v) => {
+                setPage(1);
+                setSupplierId(v);
+              }}
+              emptyLabel="Barcha yetkazib beruvchilar"
+              options={(suppliersData?.results ?? []).map((s) => ({
+                value: String(s.id),
+                label: s.name,
+                keywords: s.phone,
+              }))}
+              searchPlaceholder="Yetkazib beruvchi..."
+            />
+          </div>
           <div className="relative flex-1 min-w-[180px]">
             <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2" aria-hidden="true" />
             <input
@@ -348,7 +362,11 @@ export function MaterialCategoryPage() {
             type="button"
             role="tab"
             aria-selected={tab === key}
-            onClick={() => setTab(key)}
+            onClick={() => {
+              setTab(key);
+              setPage(1);
+              setOrdering("");
+            }}
             className={`px-3 py-1.5 text-[12px] font-semibold border border-b-0 ${
               tab === key
                 ? "bg-[#107C41] text-white border-[#107C41]"
@@ -366,11 +384,11 @@ export function MaterialCategoryPage() {
           <table className="excel-table">
             <thead>
               <tr>
-                <th>Sana / Hujjat</th>
-                <th>Yetkazib beruvchi</th>
-                <th>Material / Miqdor</th>
-                <th className="text-right">Narx</th>
-                <th className="text-right">Jami (UZS)</th>
+                <SortableTh label="Sana / Hujjat" field="date" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Yetkazib beruvchi" field="supplier__name" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Material / Miqdor" field="material__name" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Narx" field="unit_price" ordering={ordering} onSort={handleSort} align="right" />
+                <SortableTh label="Jami (UZS)" field="total_price_uzs" ordering={ordering} onSort={handleSort} align="right" />
                 <th className="text-right">To&apos;langan</th>
                 <th className="text-right">Qarz</th>
                 <th>Holati</th>
@@ -392,7 +410,11 @@ export function MaterialCategoryPage() {
                 </tr>
               )}
               {incomes.map((row) => (
-                <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                <tr
+                  key={row.id}
+                  onDoubleClick={() => navigate(`/operator-desk?tab=income&doc=${row.id}`)}
+                  className={`cursor-pointer ${row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
+                >
                   <td className="whitespace-nowrap">
                     <div className="tabular-nums font-medium">{row.date}</div>
                     {row.invoice_number && (
@@ -477,11 +499,11 @@ export function MaterialCategoryPage() {
             <thead>
               <tr>
                 <th>№</th>
-                <th>Sana</th>
-                <th>Loyiha</th>
-                <th>Material</th>
-                <th className="text-right">Sarflangan miqdor</th>
-                <th className="text-right">Tannarx (UZS)</th>
+                <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Material" field="material__name" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Sarflangan miqdor" field="quantity" ordering={ordering} onSort={handleSort} align="right" />
+                <SortableTh label="Tannarx (UZS)" field="total_cost_uzs" ordering={ordering} onSort={handleSort} align="right" />
                 <th>Blok / Qavat</th>
                 <th>Izoh</th>
                 <th>Holati</th>
@@ -490,13 +512,20 @@ export function MaterialCategoryPage() {
             </thead>
             <tbody>
               {expenses.map((row, idx) => (
-                <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                <tr
+                  key={row.id}
+                  onDoubleClick={() => navigate(`/operator-desk?tab=expense&doc=${row.id}`)}
+                  className={`cursor-pointer ${row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
+                >
                   <td>{idx + 1}</td>
                   <td className="tabular-nums">{row.date}</td>
                   <td>{row.project_name}</td>
                   <td className="font-medium">{row.material_name}</td>
                   <td className="num-cell">
                     {formatQty(row.quantity)} {row.material_unit}
+                    {row.secondary_quantity && Number(row.secondary_quantity) > 0 && row.material_secondary_unit
+                      ? ` (${formatQty(row.secondary_quantity)} ${row.material_secondary_unit})`
+                      : ""}
                   </td>
                   <td className="num-cell">{formatMoney(row.total_cost_uzs)}</td>
                   <td>{row.block_or_floor || "-"}</td>
@@ -551,11 +580,11 @@ export function MaterialCategoryPage() {
             <thead>
               <tr>
                 <th>№</th>
-                <th>Sana</th>
-                <th>Qayerdan</th>
-                <th>Qayerga</th>
-                <th>Material</th>
-                <th className="text-right">Miqdor</th>
+                <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Qayerdan" field="from_project__name" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Qayerga" field="to_project__name" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Material" field="material__name" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Miqdor" field="quantity" ordering={ordering} onSort={handleSort} align="right" />
                 <th>Izoh</th>
                 <th>Holati</th>
                 {canWrite && <th>Amal</th>}
@@ -563,7 +592,11 @@ export function MaterialCategoryPage() {
             </thead>
             <tbody>
               {transfers.map((row, idx) => (
-                <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                <tr
+                  key={row.id}
+                  onDoubleClick={() => navigate(`/operator-desk?tab=transfer&doc=${row.id}`)}
+                  className={`cursor-pointer ${row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
+                >
                   <td>{idx + 1}</td>
                   <td className="tabular-nums">{row.date}</td>
                   <td>{row.from_project_name}</td>
@@ -571,6 +604,9 @@ export function MaterialCategoryPage() {
                   <td>{row.material_name}</td>
                   <td className="num-cell">
                     {formatQty(row.quantity)} {row.material_unit}
+                    {row.secondary_quantity && Number(row.secondary_quantity) > 0 && row.material_secondary_unit
+                      ? ` (${formatQty(row.secondary_quantity)} ${row.material_secondary_unit})`
+                      : ""}
                   </td>
                   <td>{row.notes}</td>
                   <td>{row.is_cancelled ? "Bekor" : "Faol"}</td>
@@ -620,11 +656,11 @@ export function MaterialCategoryPage() {
             <thead>
               <tr>
                 <th>№</th>
-                <th>Sana</th>
-                <th>Loyiha</th>
-                <th>Yetkazib beruvchi</th>
+                <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
+                <SortableTh label="Yetkazib beruvchi" field="supplier__name" ordering={ordering} onSort={handleSort} />
                 <th>Usul</th>
-                <th className="text-right">Summa (UZS)</th>
+                <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
                 <th>Izoh</th>
                 <th>Holati</th>
                 {canWrite && <th>Amal</th>}
@@ -632,7 +668,11 @@ export function MaterialCategoryPage() {
             </thead>
             <tbody>
               {payments.map((row, idx) => (
-                <tr key={row.id} className={row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}>
+                <tr
+                  key={row.id}
+                  onDoubleClick={() => navigate(`/operator-desk?tab=payment&doc=${row.id}`)}
+                  className={`cursor-pointer ${row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
+                >
                   <td>{idx + 1}</td>
                   <td className="tabular-nums">{row.date}</td>
                   <td>{row.project_name}</td>

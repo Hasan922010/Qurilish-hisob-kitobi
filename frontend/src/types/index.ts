@@ -82,6 +82,9 @@ export interface Material {
   name: string;
   unit: string;
   secondary_unit: string;
+  secondary_per_unit: string;
+  specs: string;
+  standard_length_m: string;
   min_stock_alert: string;
 }
 
@@ -115,6 +118,9 @@ export interface MaterialIncome {
   supplier_name: string;
   quantity: string;
   secondary_quantity: string | null;
+  input_unit: string;
+  input_quantity: string | null;
+  input_unit_price: string | null;
   size_spec: string;
   unit_price: string;
   currency: Currency;
@@ -139,9 +145,12 @@ export interface MaterialExpense {
   material: number;
   material_name: string;
   material_unit: string;
+  material_secondary_unit: string;
   category_code: string;
   quantity: string;
   secondary_quantity: string | null;
+  input_unit: string;
+  input_quantity: string | null;
   unit_cost_snapshot: string;
   total_cost_uzs: string;
   block_or_floor: string;
@@ -161,9 +170,12 @@ export interface MaterialTransfer {
   material: number;
   material_name: string;
   material_unit: string;
+  material_secondary_unit: string;
   category_code: string;
   quantity: string;
   secondary_quantity: string | null;
+  input_unit: string;
+  input_quantity: string | null;
   unit_cost_snapshot: string;
   date: string;
   notes: string;
@@ -313,19 +325,6 @@ export interface ApartmentAllowance {
   created_by_name: string;
 }
 
-export interface AuditFeedItem {
-  id: number;
-  user_name: string;
-  user_role: string;
-  project_id: number | null;
-  project_name: string;
-  action: "CREATE" | "CANCEL" | "TRANSFER";
-  model_name: string;
-  object_id: number;
-  summary: string;
-  timestamp: string;
-}
-
 export interface MaterialCard {
   code: string;
   kind: "material";
@@ -446,7 +445,6 @@ export interface DashboardResponse {
   today_date: string;
   today_expense_uzs: string;
   project_comparison: ProjectComparisonRow[];
-  recent_feed: AuditFeedItem[];
 }
 
 export interface CategorySummaryResponse {

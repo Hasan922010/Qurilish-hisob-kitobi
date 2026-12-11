@@ -10,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.base import Currency, execute_batch_create
 from apps.finance.models import (
     ApartmentAllowance,
     HousePurchase,
@@ -62,6 +63,7 @@ class SupplierPaymentViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = SupplierPaymentFilter
     search_fields = ["supplier__name", "notes"]
+    ordering_fields = ["id", "date", "supplier__name", "project__name", "category__name", "amount_uzs"]
 
     def get_queryset(self):
         qs = SupplierPayment.objects.select_related("project", "supplier", "category", "created_by").all()
@@ -72,6 +74,23 @@ class SupplierPaymentViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         payment = create_supplier_payment(serializer.validated_data, request.user)
         return Response(self.get_serializer(payment).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        data = request.data
+        return execute_batch_create(
+            self,
+            request,
+            {
+                "project": data.get("project"),
+                "date": data.get("date"),
+                "currency": data.get("currency", Currency.UZS),
+                "exchange_rate": data.get("exchange_rate", "1.00"),
+                "payment_method": data.get("payment_method", "BANK_TRANSFER"),
+                "notes": data.get("notes") or "",
+            },
+            create_supplier_payment,
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -96,6 +115,7 @@ class WorkerPayrollViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = WorkerPayrollFilter
     search_fields = ["worker_or_brigade_name", "work_description", "notes"]
+    ordering_fields = ["id", "date", "worker_or_brigade_name", "project__name", "accrued_amount_uzs", "paid_amount_uzs"]
 
     def get_queryset(self):
         qs = WorkerPayroll.objects.select_related("project", "created_by").all()
@@ -106,6 +126,21 @@ class WorkerPayrollViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         obj = create_worker_payroll(serializer.validated_data, request.user)
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        data = request.data
+        return execute_batch_create(
+            self,
+            request,
+            {
+                "project": data.get("project"),
+                "date": data.get("date"),
+                "payment_method": data.get("payment_method", "CASH"),
+                "notes": data.get("notes") or "",
+            },
+            create_worker_payroll,
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -130,6 +165,7 @@ class ProjectExpenseViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = ProjectExpenseFilter
     search_fields = ["title", "notes"]
+    ordering_fields = ["id", "date", "title", "category", "project__name", "amount_uzs"]
 
     def get_queryset(self):
         qs = ProjectExpense.objects.select_related("project", "created_by").all()
@@ -140,6 +176,23 @@ class ProjectExpenseViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         obj = create_project_expense(serializer.validated_data, request.user)
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        data = request.data
+        return execute_batch_create(
+            self,
+            request,
+            {
+                "project": data.get("project"),
+                "date": data.get("date"),
+                "currency": data.get("currency", Currency.UZS),
+                "exchange_rate": data.get("exchange_rate", "1.00"),
+                "payment_method": data.get("payment_method", "CASH"),
+                "notes": data.get("notes") or "",
+            },
+            create_project_expense,
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -164,6 +217,7 @@ class ProjectRevenueViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = ProjectRevenueFilter
     search_fields = ["payer_name", "apartment_info", "notes"]
+    ordering_fields = ["id", "date", "payer_name", "source_type", "project__name", "amount_uzs"]
 
     def get_queryset(self):
         qs = ProjectRevenue.objects.select_related("project", "created_by").all()
@@ -174,6 +228,23 @@ class ProjectRevenueViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         obj = create_project_revenue(serializer.validated_data, request.user)
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        data = request.data
+        return execute_batch_create(
+            self,
+            request,
+            {
+                "project": data.get("project"),
+                "date": data.get("date"),
+                "currency": data.get("currency", Currency.UZS),
+                "exchange_rate": data.get("exchange_rate", "1.00"),
+                "payment_method": data.get("payment_method", "CASH"),
+                "notes": data.get("notes") or "",
+            },
+            create_project_revenue,
+        )
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -198,6 +269,7 @@ class HousePurchaseViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = HousePurchaseFilter
     search_fields = ["owner_name", "owner_phone", "house_address", "cadastral_number", "notes"]
+    ordering_fields = ["id", "date", "owner_name", "project__name", "agreed_price_uzs", "paid_uzs_agg"]
 
     def get_queryset(self):
         qs = (
@@ -241,6 +313,7 @@ class HousePurchasePaymentViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = HousePurchasePaymentFilter
     search_fields = ["house_purchase__owner_name", "house_purchase__house_address", "notes"]
+    ordering_fields = ["id", "date", "house_purchase__owner_name", "project__name", "amount_uzs"]
 
     def get_queryset(self):
         qs = HousePurchasePayment.objects.select_related("project", "house_purchase", "created_by").all()
@@ -275,6 +348,7 @@ class ApartmentAllowanceViewSet(viewsets.ModelViewSet):
     permission_classes = [TransactionalRecordPermission]
     filterset_class = ApartmentAllowanceFilter
     search_fields = ["recipient_name", "recipient_phone", "period_month", "notes"]
+    ordering_fields = ["id", "date", "recipient_name", "period_month", "project__name", "amount_uzs"]
 
     def get_queryset(self):
         qs = ApartmentAllowance.objects.select_related("project", "house_purchase", "created_by").all()

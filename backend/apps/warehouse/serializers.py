@@ -40,8 +40,26 @@ class MaterialSerializer(serializers.ModelSerializer):
             "name",
             "unit",
             "secondary_unit",
+            "secondary_per_unit",
+            "specs",
+            "standard_length_m",
             "min_stock_alert",
         ]
+
+
+def _validate_movement_input(attrs: dict, with_price: bool = False) -> dict:
+    input_unit = (attrs.get("input_unit") or "").strip()
+    if input_unit:
+        if attrs.get("input_quantity") is None and attrs.get("quantity") is None:
+            raise serializers.ValidationError({"input_quantity": "Miqdor kiritilishi shart."})
+        if with_price and attrs.get("input_unit_price") is None and attrs.get("unit_price") is None:
+            raise serializers.ValidationError({"input_unit_price": "Birlik narxi kiritilishi shart."})
+    else:
+        if attrs.get("quantity") is None:
+            raise serializers.ValidationError({"quantity": "Miqdor kiritilishi shart."})
+        if with_price and attrs.get("unit_price") is None:
+            raise serializers.ValidationError({"unit_price": "Birlik narxi kiritilishi shart."})
+    return attrs
 
 
 class MaterialIncomeSerializer(serializers.ModelSerializer):
@@ -70,6 +88,9 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
             "supplier_name",
             "quantity",
             "secondary_quantity",
+            "input_unit",
+            "input_quantity",
+            "input_unit_price",
             "size_spec",
             "unit_price",
             "currency",
@@ -95,6 +116,13 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
             "cancelled_at",
             "created_at",
         ]
+        extra_kwargs = {
+            "quantity": {"required": False},
+            "unit_price": {"required": False},
+        }
+
+    def validate(self, attrs):
+        return _validate_movement_input(attrs, with_price=True)
 
     def get_created_by_name(self, obj):
         if not obj.created_by:
@@ -122,6 +150,7 @@ class MaterialExpenseSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True)
     material_name = serializers.CharField(source="material.name", read_only=True)
     material_unit = serializers.CharField(source="material.unit", read_only=True)
+    material_secondary_unit = serializers.CharField(source="material.secondary_unit", read_only=True)
     category_code = serializers.CharField(source="material.category.code", read_only=True)
     created_by_name = serializers.SerializerMethodField()
 
@@ -134,9 +163,12 @@ class MaterialExpenseSerializer(serializers.ModelSerializer):
             "material",
             "material_name",
             "material_unit",
+            "material_secondary_unit",
             "category_code",
             "quantity",
             "secondary_quantity",
+            "input_unit",
+            "input_quantity",
             "unit_cost_snapshot",
             "total_cost_uzs",
             "block_or_floor",
@@ -156,6 +188,10 @@ class MaterialExpenseSerializer(serializers.ModelSerializer):
             "cancelled_at",
             "created_at",
         ]
+        extra_kwargs = {"quantity": {"required": False}}
+
+    def validate(self, attrs):
+        return _validate_movement_input(attrs, with_price=False)
 
     def get_created_by_name(self, obj):
         if not obj.created_by:
@@ -168,6 +204,7 @@ class MaterialTransferSerializer(serializers.ModelSerializer):
     to_project_name = serializers.CharField(source="to_project.name", read_only=True)
     material_name = serializers.CharField(source="material.name", read_only=True)
     material_unit = serializers.CharField(source="material.unit", read_only=True)
+    material_secondary_unit = serializers.CharField(source="material.secondary_unit", read_only=True)
     category_code = serializers.CharField(source="material.category.code", read_only=True)
     created_by_name = serializers.SerializerMethodField()
 
@@ -182,9 +219,12 @@ class MaterialTransferSerializer(serializers.ModelSerializer):
             "material",
             "material_name",
             "material_unit",
+            "material_secondary_unit",
             "category_code",
             "quantity",
             "secondary_quantity",
+            "input_unit",
+            "input_quantity",
             "unit_cost_snapshot",
             "date",
             "notes",
@@ -201,6 +241,10 @@ class MaterialTransferSerializer(serializers.ModelSerializer):
             "cancelled_at",
             "created_at",
         ]
+        extra_kwargs = {"quantity": {"required": False}}
+
+    def validate(self, attrs):
+        return _validate_movement_input(attrs, with_price=False)
 
     def get_created_by_name(self, obj):
         if not obj.created_by:

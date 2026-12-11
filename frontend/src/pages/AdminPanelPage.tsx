@@ -1,9 +1,18 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Calculator, Plus } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
 import { NumericInput } from "../components/NumericInput";
 import { useUIStore } from "../store/useUIStore";
+import {
+  calcCubicFromDimsMm,
+  calcRebarMetersPerTon,
+  calcRebarTon,
+  calcTonFromKg,
+  inferSmartCalcMode,
+  parseSpecsHintFromName,
+  type SmartCalcMode,
+} from "../utils/materialCalc";
 import { formatMoney, roleLabel, todayISO } from "../utils/format";
 import type {
   ConstructionProject,
@@ -73,7 +82,20 @@ export function AdminPanelPage() {
     name: "",
     unit: "dona",
     secondary_unit: "",
+    secondary_per_unit: "",
+    specs: "",
+    standard_length_m: "",
     min_stock_alert: "0",
+  });
+  const [editingMatId, setEditingMatId] = useState<number | null>(null);
+  const [calcMode, setCalcMode] = useState<SmartCalcMode>("weight");
+  const [calcDims, setCalcDims] = useState({
+    lenMm: "",
+    widMm: "",
+    hgtMm: "",
+    kg: "",
+    diameterMm: "",
+    lengthM: "1",
   });
 
   const [supForm, setSupForm] = useState({
@@ -147,16 +169,94 @@ export function AdminPanelPage() {
     }
   };
 
+  const resetMatForm = () => {
+    setEditingMatId(null);
+    setMatForm({
+      category: "",
+      name: "",
+      unit: "dona",
+      secondary_unit: "",
+      secondary_per_unit: "",
+      specs: "",
+      standard_length_m: "",
+      min_stock_alert: "0",
+    });
+    setCalcDims({ lenMm: "", widMm: "", hgtMm: "", kg: "", diameterMm: "", lengthM: "1" });
+  };
+
+  const applySmartCalc = (mode: SmartCalcMode, nextDims: typeof calcDims, unitOverride?: string) => {
+    setCalcDims(nextDims);
+    if (mode === "cubic") {
+      const m3 = calcCubicFromDimsMm(Number(nextDims.lenMm), Number(nextDims.widMm), Number(nextDims.hgtMm));
+      if (m3 > 0) {
+        const lenMeters = Number(nextDims.lenMm) >= 1000 ? String(Number(nextDims.lenMm) / 1000) : "";
+        setMatForm((prev) => ({
+          ...prev,
+          secondary_unit: "kub",
+          secondary_per_unit: String(m3),
+          specs: `${nextDims.lenMm}x${nextDims.widMm}x${nextDims.hgtMm} mm`,
+          ...(lenMeters ? { standard_length_m: lenMeters } : {}),
+        }));
+      }
+    } else if (mode === "weight") {
+      const tons = calcTonFromKg(Number(nextDims.kg));
+      if (tons > 0) {
+        setMatForm((prev) => ({
+          ...prev,
+          secondary_unit: "tonna",
+          secondary_per_unit: String(tons),
+          specs: `${nextDims.kg} kg / ${prev.unit || "birlik"}`,
+        }));
+      }
+    } else if (mode === "rebar") {
+      const dia = Number(nextDims.diameterMm);
+      const len = Number(nextDims.lengthM || 1);
+      const curUnit = (unitOverride ?? matForm.unit).trim().toLowerCase();
+      if (curUnit === "tonna") {
+        const mPerTon = calcRebarMetersPerTon(dia);
+        if (mPerTon > 0) {
+          setMatForm((prev) => ({
+            ...prev,
+            secondary_unit: "metr",
+            secondary_per_unit: String(mPerTon),
+            standard_length_m: String(len > 1 ? len : Number(prev.standard_length_m) || 12),
+            specs: `d${nextDims.diameterMm} mm (${len > 1 ? len : Number(prev.standard_length_m) || 12}m xlyst)`,
+          }));
+        }
+      } else {
+        const tons = calcRebarTon(dia, len);
+        if (tons > 0) {
+          setMatForm((prev) => ({
+            ...prev,
+            secondary_unit: "tonna",
+            secondary_per_unit: String(tons),
+            ...(len > 1 ? { standard_length_m: String(len) } : {}),
+            specs: `d${nextDims.diameterMm} mm (${len}m)`,
+          }));
+        }
+      }
+    }
+  };
+
   const createMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
+    const payload = {
+      ...matForm,
+      category: Number(matForm.category),
+      secondary_per_unit:
+        matForm.secondary_unit && matForm.secondary_per_unit ? matForm.secondary_per_unit : "0.000000",
+      standard_length_m: matForm.standard_length_m ? matForm.standard_length_m : "0.000",
+    };
     try {
-      await apiClient.post("/warehouse/materials/", {
-        ...matForm,
-        category: Number(matForm.category),
-      });
-      addToast("success", "Yangi qurilish mahsuloti qo'shildi!");
-      setMatForm({ category: "", name: "", unit: "dona", secondary_unit: "", min_stock_alert: "0" });
+      if (editingMatId) {
+        await apiClient.patch(`/warehouse/materials/${editingMatId}/`, payload);
+        addToast("success", "Mahsulot xususiyatlari yangilandi!");
+      } else {
+        await apiClient.post("/warehouse/materials/", payload);
+        addToast("success", "Yangi qurilish mahsuloti qo'shildi!");
+      }
+      resetMatForm();
       queryClient.invalidateQueries({ queryKey: ["materials"] });
     } catch (error) {
       setErr(extractErrorMessage(error));
@@ -504,56 +604,307 @@ export function AdminPanelPage() {
             </button>
           </form>
 
-          <form onSubmit={createMaterial} className="border border-[#D1D5DB] bg-white p-3 grid grid-cols-1 md:grid-cols-5 gap-2.5">
-            <select
-              id="admin-mat-category"
-              name="mat_category"
-              aria-label="Material kategoriyasi"
-              required
-              value={matForm.category}
-              onChange={(e) => setMatForm({ ...matForm, category: e.target.value })}
-              className="excel-input"
-            >
-              <option value="">Kategoriya tanlang *</option>
-              {catList.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <input
-              id="admin-mat-name"
-              name="mat_name"
-              aria-label="Material nomi"
-              required
-              placeholder="Mahsulot nomi *"
-              value={matForm.name}
-              onChange={(e) => setMatForm({ ...matForm, name: e.target.value })}
-              className="excel-input"
-            />
-            <input
-              id="admin-mat-unit"
-              name="mat_unit"
-              aria-label="Birlik"
-              required
-              placeholder="Birlik (dona/kub/tonna) *"
-              value={matForm.unit}
-              onChange={(e) => setMatForm({ ...matForm, unit: e.target.value })}
-              className="excel-input"
-            />
-            <NumericInput
-              id="admin-mat-min-alert"
-              name="mat_min_alert"
-              aria-label="Minimal qoldiq chegarasi"
-              mode="quantity"
-              min={0}
-              placeholder="Min qoldiq ogohlantirish"
-              value={matForm.min_stock_alert}
-              onValueChange={(v) => setMatForm({ ...matForm, min_stock_alert: v })}
-              className="excel-input text-right tabular-nums"
-            />
-            <button type="submit" className="excel-btn-primary justify-center">
-              <Plus className="w-4 h-4" />
-              <span>Mahsulot qo&apos;shish</span>
-            </button>
+          <form onSubmit={createMaterial} className="surface-card p-3 grid grid-cols-1 md:grid-cols-4 gap-2.5 items-end">
+            <div>
+              <label htmlFor="admin-mat-category" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Kategoriya *
+              </label>
+              <select
+                id="admin-mat-category"
+                name="mat_category"
+                required
+                value={matForm.category}
+                onChange={(e) => {
+                  const cid = e.target.value;
+                  const cat = catList.find((c) => String(c.id) === cid);
+                  setMatForm((prev) => ({
+                    ...prev,
+                    category: cid,
+                    ...(!editingMatId && cat
+                      ? {
+                          unit: cat.unit_label || prev.unit,
+                          secondary_unit: cat.secondary_unit_label || "",
+                        }
+                      : {}),
+                  }));
+                  if (cat) setCalcMode(inferSmartCalcMode(cat.code, matForm.name));
+                }}
+                className="excel-input w-full"
+              >
+                <option value="">Kategoriya tanlang *</option>
+                {catList.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="admin-mat-name" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Mahsulot nomi *
+              </label>
+              <input
+                id="admin-mat-name"
+                name="mat_name"
+                required
+                placeholder="Masalan: Sement M400 (50kg), Taxta 50x150x6000, Armatura d14"
+                value={matForm.name}
+                onChange={(e) => {
+                  const nameVal = e.target.value;
+                  setMatForm((prev) => ({ ...prev, name: nameVal }));
+                  const catCode = catList.find((c) => String(c.id) === matForm.category)?.code ?? "";
+                  const nextMode = inferSmartCalcMode(catCode, nameVal);
+                  setCalcMode(nextMode);
+                  const hint = parseSpecsHintFromName(nameVal);
+                  if (hint.dimsMm) {
+                    setCalcMode("cubic");
+                    applySmartCalc("cubic", {
+                      ...calcDims,
+                      lenMm: String(hint.dimsMm[0]),
+                      widMm: String(hint.dimsMm[1]),
+                      hgtMm: String(hint.dimsMm[2]),
+                    });
+                  } else if (hint.kg) {
+                    setCalcMode("weight");
+                    applySmartCalc("weight", { ...calcDims, kg: String(hint.kg) });
+                  } else if (hint.diameterMm) {
+                    setCalcMode("rebar");
+                    applySmartCalc("rebar", {
+                      ...calcDims,
+                      diameterMm: String(hint.diameterMm),
+                      lengthM: String(hint.lengthM ?? calcDims.lengthM ?? 1),
+                    });
+                  } else if (hint.lengthM) {
+                    setMatForm((prev) => ({ ...prev, standard_length_m: String(hint.lengthM) }));
+                  }
+                }}
+                className="excel-input w-full"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-mat-unit" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Asosiy birlik (kirim/sarf) *
+              </label>
+              <input
+                id="admin-mat-unit"
+                name="mat_unit"
+                required
+                placeholder="dona / qop / metr"
+                value={matForm.unit}
+                onChange={(e) => setMatForm({ ...matForm, unit: e.target.value })}
+                className="excel-input w-full"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-mat-sec-unit" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Avto-hisob birligi (tonna / kub)
+              </label>
+              <select
+                id="admin-mat-sec-unit"
+                name="mat_sec_unit"
+                value={matForm.secondary_unit}
+                onChange={(e) => setMatForm({ ...matForm, secondary_unit: e.target.value })}
+                className="excel-input w-full"
+              >
+                <option value="">Qo&apos;shimcha hisob yo&apos;q</option>
+                <option value="tonna">tonna</option>
+                <option value="kub">kub (m3)</option>
+                <option value="kg">kg</option>
+                <option value="m2">m2</option>
+                <option value="metr">metr</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="admin-mat-factor" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                1 {matForm.unit || "birlik"} = ? {matForm.secondary_unit || "tonna/kub"}
+              </label>
+              <NumericInput
+                id="admin-mat-factor"
+                name="mat_factor"
+                mode="factor"
+                min={0}
+                disabled={!matForm.secondary_unit}
+                placeholder={matForm.secondary_unit ? "Masalan: 0.05" : "Avval birlik tanlang"}
+                value={matForm.secondary_per_unit}
+                onValueChange={(v) => setMatForm({ ...matForm, secondary_per_unit: v })}
+                className="excel-input text-right tabular-nums w-full disabled:bg-slate-50"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-mat-specs" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Mahsulot xususiyatlari
+              </label>
+              <input
+                id="admin-mat-specs"
+                name="mat_specs"
+                placeholder="Marka, vazn, razmer (M400 50kg, 12m)..."
+                value={matForm.specs}
+                onChange={(e) => setMatForm({ ...matForm, specs: e.target.value })}
+                className="excel-input w-full"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-mat-std-len" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Standart uzunlik (m, xlyst/dona)
+              </label>
+              <NumericInput
+                id="admin-mat-std-len"
+                name="mat_std_len"
+                mode="quantity"
+                min={0}
+                placeholder="Masalan: 12 (ixtiyoriy)"
+                value={matForm.standard_length_m}
+                onValueChange={(v) => setMatForm({ ...matForm, standard_length_m: v })}
+                className="excel-input text-right tabular-nums w-full"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-mat-min-alert" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Min. qoldiq chegarasi
+              </label>
+              <NumericInput
+                id="admin-mat-min-alert"
+                name="mat_min_alert"
+                mode="quantity"
+                min={0}
+                placeholder="0"
+                value={matForm.min_stock_alert}
+                onValueChange={(v) => setMatForm({ ...matForm, min_stock_alert: v })}
+                className="excel-input text-right tabular-nums w-full"
+              />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button type="submit" className="excel-btn-primary justify-center flex-1">
+                <Plus className="w-4 h-4" />
+                <span>{editingMatId ? "Saqlash" : "Mahsulot qo'shish"}</span>
+              </button>
+              {editingMatId && (
+                <button type="button" onClick={resetMatForm} className="excel-btn-secondary">
+                  Bekor
+                </button>
+              )}
+            </div>
+
+            {/* Aqlli kub/tonna hisoblagich */}
+            <div className="md:col-span-4 mt-1 rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[#107C41]">
+                  <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Aqlli hisoblagich:</span>
+                </span>
+                <div className="inline-flex rounded border border-[#CBD5E1] bg-white p-0.5 text-[11px]" role="radiogroup" aria-label="Hisoblash turi">
+                  {(
+                    [
+                      ["cubic", "O'lcham → Kub (m³)"],
+                      ["weight", "Vazn (kg) → Tonna"],
+                      ["rebar", "Armatura (d mm) → Tonna"],
+                    ] as [SmartCalcMode, string][]
+                  ).map(([mKey, mLabel]) => (
+                    <button
+                      key={mKey}
+                      type="button"
+                      role="radio"
+                      aria-checked={calcMode === mKey}
+                      onClick={() => setCalcMode(mKey)}
+                      className={`min-h-[26px] px-2.5 py-1 rounded font-semibold ${
+                        calcMode === mKey ? "bg-[#107C41] text-white" : "text-slate-700"
+                      }`}
+                    >
+                      {mLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {calcMode === "cubic" && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                  <input
+                    aria-label="Uzunligi mm"
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="Uzunlik (mm)"
+                    value={calcDims.lenMm}
+                    onChange={(e) => applySmartCalc("cubic", { ...calcDims, lenMm: e.target.value })}
+                    className="excel-input py-1 w-[105px] text-right"
+                  />
+                  <span>×</span>
+                  <input
+                    aria-label="Eni mm"
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="Eni (mm)"
+                    value={calcDims.widMm}
+                    onChange={(e) => applySmartCalc("cubic", { ...calcDims, widMm: e.target.value })}
+                    className="excel-input py-1 w-[95px] text-right"
+                  />
+                  <span>×</span>
+                  <input
+                    aria-label="Balandligi mm"
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="Balandlik (mm)"
+                    value={calcDims.hgtMm}
+                    onChange={(e) => applySmartCalc("cubic", { ...calcDims, hgtMm: e.target.value })}
+                    className="excel-input py-1 w-[105px] text-right"
+                  />
+                  <span className="font-semibold text-[#107C41] tabular-nums ml-1">
+                    = {calcCubicFromDimsMm(Number(calcDims.lenMm), Number(calcDims.widMm), Number(calcDims.hgtMm))} kub
+                  </span>
+                </div>
+              )}
+
+              {calcMode === "weight" && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                  <span className="text-slate-600">1 {matForm.unit || "birlik"} vazni:</span>
+                  <input
+                    aria-label="1 birlik vazni kg"
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="Masalan: 50"
+                    value={calcDims.kg}
+                    onChange={(e) => applySmartCalc("weight", { ...calcDims, kg: e.target.value })}
+                    className="excel-input py-1 w-[110px] text-right"
+                  />
+                  <span>kg</span>
+                  <span className="font-semibold text-[#107C41] tabular-nums ml-1">
+                    = {calcTonFromKg(Number(calcDims.kg))} tonna
+                  </span>
+                </div>
+              )}
+
+              {calcMode === "rebar" && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                  <span className="text-slate-600">Diametr d:</span>
+                  <input
+                    aria-label="Armatura diametri mm"
+                    type="number"
+                    min="0"
+                    step="any"
+                    placeholder="14"
+                    value={calcDims.diameterMm}
+                    onChange={(e) => applySmartCalc("rebar", { ...calcDims, diameterMm: e.target.value })}
+                    className="excel-input py-1 w-[75px] text-right"
+                  />
+                  <span>mm ×</span>
+                  <input
+                    aria-label="Uzunligi metr"
+                    type="number"
+                    min="0.1"
+                    step="any"
+                    placeholder="1"
+                    value={calcDims.lengthM}
+                    onChange={(e) => applySmartCalc("rebar", { ...calcDims, lengthM: e.target.value })}
+                    className="excel-input py-1 w-[75px] text-right"
+                  />
+                  <span>m</span>
+                  <span className="font-semibold text-[#107C41] tabular-nums ml-1">
+                    = {calcRebarTon(Number(calcDims.diameterMm), Number(calcDims.lengthM || 1))} tonna
+                  </span>
+                </div>
+              )}
+            </div>
           </form>
 
           <table className="excel-table">
@@ -561,8 +912,10 @@ export function AdminPanelPage() {
               <tr>
                 <th>Kategoriya</th>
                 <th>Mahsulot nomi</th>
-                <th>Birlik</th>
-                <th className="text-right">Min. qoldiq chegarasi</th>
+                <th>Xususiyatlari</th>
+                <th>Birlik va Avto-hisob</th>
+                <th className="text-right">Min. qoldiq</th>
+                <th className="text-right">Amal</th>
               </tr>
             </thead>
             <tbody>
@@ -570,8 +923,44 @@ export function AdminPanelPage() {
                 <tr key={m.id}>
                   <td className="font-medium">{m.category_name}</td>
                   <td className="font-semibold">{m.name}</td>
-                  <td>{m.unit}{m.secondary_unit ? ` / ${m.secondary_unit}` : ""}</td>
+                  <td className="text-[12px] text-slate-700">{m.specs || "—"}</td>
+                  <td className="text-[12px]">
+                    <span className="font-medium">{m.unit}</span>
+                    {m.secondary_unit && Number(m.secondary_per_unit) > 0 ? (
+                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-[#107C41] text-[11px] font-semibold tabular-nums">
+                        1 {m.unit} = {Number(m.secondary_per_unit)} {m.secondary_unit}
+                      </span>
+                    ) : m.secondary_unit ? (
+                      <span className="text-slate-500"> / {m.secondary_unit}</span>
+                    ) : null}
+                    {Number(m.standard_length_m) > 0 && (
+                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium tabular-nums">
+                        {Number(m.standard_length_m)}m dona
+                      </span>
+                    )}
+                  </td>
                   <td className="num-cell">{m.min_stock_alert}</td>
+                  <td className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMatId(m.id);
+                        setMatForm({
+                          category: String(m.category),
+                          name: m.name,
+                          unit: m.unit,
+                          secondary_unit: m.secondary_unit,
+                          secondary_per_unit: Number(m.secondary_per_unit) > 0 ? String(Number(m.secondary_per_unit)) : "",
+                          specs: m.specs || "",
+                          standard_length_m: Number(m.standard_length_m) > 0 ? String(Number(m.standard_length_m)) : "",
+                          min_stock_alert: m.min_stock_alert,
+                        });
+                      }}
+                      className="inline-flex items-center min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                    >
+                      Tahrirlash
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

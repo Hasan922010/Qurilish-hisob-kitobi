@@ -5,6 +5,7 @@ import { Ban, Download, FileText, Plus, Search, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { PaginationBar } from "../components/PaginationBar";
+import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, paymentMethodLabel } from "../utils/format";
@@ -34,6 +35,9 @@ export function HousingPage() {
   const [onlyDebt, setOnlyDebt] = useState(false);
   const [periodMonth, setPeriodMonth] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
+  const [housesOrder, setHousesOrder] = useState("");
+  const [paymentsOrder, setPaymentsOrder] = useState("");
+  const [allowancesOrder, setAllowancesOrder] = useState("");
   const [housesPage, setHousesPage] = useState(1);
   const [paymentsPage, setPaymentsPage] = useState(1);
   const [allowancesPage, setAllowancesPage] = useState(1);
@@ -45,33 +49,39 @@ export function HousingPage() {
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
 
   const { data: housesData, isLoading: loadingHouses } = useQuery<Paginated<HousePurchase>>({
-    queryKey: ["house-purchases", selectedProjectId, showCancelled, housesPage],
+    queryKey: ["house-purchases", selectedProjectId, showCancelled, search, housesOrder, housesPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: housesPage };
       if (selectedProjectId) params.project = selectedProjectId;
       if (!showCancelled) params.is_cancelled = false;
+      if (search.trim()) params.search = search.trim();
+      if (housesOrder) params.ordering = housesOrder;
       return (await apiClient.get("/finance/house-purchases/", { params })).data;
     },
   });
 
   const { data: paymentsData } = useQuery<Paginated<HousePurchasePayment>>({
-    queryKey: ["house-purchase-payments", selectedProjectId, showCancelled, paymentsPage],
+    queryKey: ["house-purchase-payments", selectedProjectId, showCancelled, search, paymentsOrder, paymentsPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: paymentsPage };
       if (selectedProjectId) params.project = selectedProjectId;
       if (!showCancelled) params.is_cancelled = false;
+      if (search.trim()) params.search = search.trim();
+      if (paymentsOrder) params.ordering = paymentsOrder;
       return (await apiClient.get("/finance/house-purchase-payments/", { params })).data;
     },
     enabled: tab === "purchases",
   });
 
   const { data: allowancesData, isLoading: loadingAllowances } = useQuery<Paginated<ApartmentAllowance>>({
-    queryKey: ["apartment-allowances", selectedProjectId, periodMonth, showCancelled, allowancesPage],
+    queryKey: ["apartment-allowances", selectedProjectId, periodMonth, showCancelled, search, allowancesOrder, allowancesPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: allowancesPage };
       if (selectedProjectId) params.project = selectedProjectId;
       if (periodMonth) params.period_month = periodMonth;
       if (!showCancelled) params.is_cancelled = false;
+      if (search.trim()) params.search = search.trim();
+      if (allowancesOrder) params.ordering = allowancesOrder;
       return (await apiClient.get("/finance/apartment-allowances/", { params })).data;
     },
   });
@@ -232,8 +242,8 @@ export function HousingPage() {
               onClick={() =>
                 navigate(
                   tab === "purchases"
-                    ? "/operator-desk?tab=housing&sub=house_purchase"
-                    : "/operator-desk?tab=housing&sub=allowance"
+                    ? "/operator-desk?tab=housing&sub=house_purchase&mode=form"
+                    : "/operator-desk?tab=housing&sub=allowance&mode=form"
                 )
               }
               className="excel-btn-primary"
@@ -395,12 +405,12 @@ export function HousingPage() {
             <table className="excel-table">
               <thead>
                 <tr>
-                  <th>Sana / Kadastr</th>
-                  <th>Loyiha</th>
-                  <th>Uy egasi / Telefon</th>
+                  <SortableTh label="Sana / Kadastr" field="date" ordering={housesOrder} onSort={(o) => { setHousesPage(1); setHousesOrder(o); }} />
+                  <SortableTh label="Loyiha" field="project__name" ordering={housesOrder} onSort={(o) => { setHousesPage(1); setHousesOrder(o); }} />
+                  <SortableTh label="Uy egasi / Telefon" field="owner_name" ordering={housesOrder} onSort={(o) => { setHousesPage(1); setHousesOrder(o); }} />
                   <th>Manzil</th>
-                  <th className="text-right">Kelishilgan</th>
-                  <th className="text-right">To&apos;langan</th>
+                  <SortableTh label="Kelishilgan" field="agreed_price_uzs" ordering={housesOrder} onSort={(o) => { setHousesPage(1); setHousesOrder(o); }} align="right" />
+                  <SortableTh label="To'langan" field="paid_uzs_agg" ordering={housesOrder} onSort={(o) => { setHousesPage(1); setHousesOrder(o); }} align="right" />
                   <th className="text-right">Qarz</th>
                   {canWrite && <th className="text-right">Amal</th>}
                 </tr>
@@ -422,7 +432,11 @@ export function HousingPage() {
                   filteredHouses.map((h) => {
                     const debt = Number(h.debt_uzs);
                     return (
-                      <tr key={h.id} className={h.is_cancelled ? "row-cancelled" : ""}>
+                      <tr
+                        key={h.id}
+                        onDoubleClick={() => navigate(`/operator-desk?tab=housing&sub=house_purchase&doc=${h.id}`)}
+                        className={`cursor-pointer ${h.is_cancelled ? "row-cancelled" : ""}`}
+                      >
                         <td className="whitespace-nowrap">
                           <div className="font-medium text-slate-900">{h.date}</div>
                           {h.cadastral_number && (
@@ -527,11 +541,11 @@ export function HousingPage() {
             <table className="excel-table">
               <thead>
                 <tr>
-                  <th>Sana</th>
-                  <th>Loyiha</th>
-                  <th>Uy egasi / Manzil</th>
+                  <SortableTh label="Sana" field="date" ordering={paymentsOrder} onSort={(o) => { setPaymentsPage(1); setPaymentsOrder(o); }} />
+                  <SortableTh label="Loyiha" field="project__name" ordering={paymentsOrder} onSort={(o) => { setPaymentsPage(1); setPaymentsOrder(o); }} />
+                  <SortableTh label="Uy egasi / Manzil" field="house_purchase__owner_name" ordering={paymentsOrder} onSort={(o) => { setPaymentsPage(1); setPaymentsOrder(o); }} />
                   <th>Usul</th>
-                  <th className="text-right">Summa (UZS)</th>
+                  <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={paymentsOrder} onSort={(o) => { setPaymentsPage(1); setPaymentsOrder(o); }} align="right" />
                   <th>Izoh</th>
                   {canWrite && <th className="text-right">Amal</th>}
                 </tr>
@@ -545,7 +559,11 @@ export function HousingPage() {
                   </tr>
                 ) : (
                   payments.map((p) => (
-                    <tr key={p.id} className={p.is_cancelled ? "row-cancelled" : ""}>
+                    <tr
+                      key={p.id}
+                      onDoubleClick={() => navigate(`/operator-desk?tab=housing&sub=house_payment&doc=${p.id}`)}
+                      className={`cursor-pointer ${p.is_cancelled ? "row-cancelled" : ""}`}
+                    >
                       <td className="whitespace-nowrap">{p.date}</td>
                       <td className="text-[12px] text-slate-700">{p.project_name}</td>
                       <td>
@@ -608,13 +626,13 @@ export function HousingPage() {
           <table className="excel-table">
             <thead>
               <tr>
-                <th>Sana</th>
-                <th>Loyiha</th>
-                <th>Oluvchi / Telefon</th>
-                <th>Qaysi oy</th>
+                <SortableTh label="Sana" field="date" ordering={allowancesOrder} onSort={(o) => { setAllowancesPage(1); setAllowancesOrder(o); }} />
+                <SortableTh label="Loyiha" field="project__name" ordering={allowancesOrder} onSort={(o) => { setAllowancesPage(1); setAllowancesOrder(o); }} />
+                <SortableTh label="Oluvchi / Telefon" field="recipient_name" ordering={allowancesOrder} onSort={(o) => { setAllowancesPage(1); setAllowancesOrder(o); }} />
+                <SortableTh label="Qaysi oy" field="period_month" ordering={allowancesOrder} onSort={(o) => { setAllowancesPage(1); setAllowancesOrder(o); }} />
                 <th>Bog&apos;langan uy</th>
                 <th>Usul</th>
-                <th className="text-right">Summa (UZS)</th>
+                <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={allowancesOrder} onSort={(o) => { setAllowancesPage(1); setAllowancesOrder(o); }} align="right" />
                 {canWrite && <th className="text-right">Amal</th>}
               </tr>
             </thead>
@@ -633,7 +651,11 @@ export function HousingPage() {
                 </tr>
               ) : (
                 filteredAllowances.map((a) => (
-                  <tr key={a.id} className={a.is_cancelled ? "row-cancelled" : ""}>
+                  <tr
+                    key={a.id}
+                    onDoubleClick={() => navigate(`/operator-desk?tab=housing&sub=allowance&doc=${a.id}`)}
+                    className={`cursor-pointer ${a.is_cancelled ? "row-cancelled" : ""}`}
+                  >
                     <td className="whitespace-nowrap">{a.date}</td>
                     <td className="text-[12px] text-slate-700">{a.project_name}</td>
                     <td>

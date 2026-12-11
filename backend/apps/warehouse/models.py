@@ -42,6 +42,19 @@ class Material(TrackedModel):
     name = models.CharField(max_length=150)
     unit = models.CharField(max_length=40)
     secondary_unit = models.CharField(max_length=40, blank=True, default="")
+    secondary_per_unit = models.DecimalField(
+        max_digits=14,
+        decimal_places=6,
+        default=Decimal("0.000000"),
+        validators=[MinValueValidator(Decimal("0.000000"))],
+    )
+    specs = models.CharField(max_length=255, blank=True, default="")
+    standard_length_m = models.DecimalField(
+        max_digits=10,
+        decimal_places=3,
+        default=Decimal("0.000"),
+        validators=[MinValueValidator(Decimal("0.000"))],
+    )
     min_stock_alert = models.DecimalField(
         max_digits=18,
         decimal_places=2,
@@ -79,6 +92,21 @@ class MaterialIncome(TrackedModel):
         validators=[MinValueValidator(Decimal("0.01"))],
     )
     secondary_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    input_unit = models.CharField(max_length=40, blank=True, default="")
+    input_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    input_unit_price = models.DecimalField(
         max_digits=18,
         decimal_places=2,
         null=True,
@@ -125,7 +153,10 @@ class MaterialIncome(TrackedModel):
     def save(self, *args, **kwargs):
         rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
         self.exchange_rate = quantize_money(rate)
-        self.total_price_uzs = quantize_money(self.quantity * self.unit_price * self.exchange_rate)
+        if self.input_unit and self.input_quantity is not None and self.input_unit_price is not None:
+            self.total_price_uzs = quantize_money(self.input_quantity * self.input_unit_price * self.exchange_rate)
+        else:
+            self.total_price_uzs = quantize_money(self.quantity * self.unit_price * self.exchange_rate)
         super().save(*args, **kwargs)
 
 
@@ -151,6 +182,14 @@ class MaterialExpense(TrackedModel):
         null=True,
         blank=True,
         validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    input_unit = models.CharField(max_length=40, blank=True, default="")
+    input_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
     )
     unit_cost_snapshot = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
     total_cost_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
@@ -193,6 +232,14 @@ class MaterialTransfer(TrackedModel):
         null=True,
         blank=True,
         validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    input_unit = models.CharField(max_length=40, blank=True, default="")
+    input_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
     )
     unit_cost_snapshot = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
     date = models.DateField(db_index=True)

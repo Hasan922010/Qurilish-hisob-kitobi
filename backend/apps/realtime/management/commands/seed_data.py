@@ -41,20 +41,21 @@ CATEGORIES = [
 ]
 
 MATERIALS = [
-    ("BETON", "Beton M350", "kub", "", Decimal("30.00")),
-    ("BETON", "Beton M400", "kub", "", Decimal("20.00")),
-    ("TEMIR", "Armatura A500C d16", "tonna", "", Decimal("5.00")),
-    ("TEMIR", "Armatura A500C d12", "tonna", "", Decimal("5.00")),
-    ("PLITA", "Perekritiye plita PK 60-12", "dona", "", Decimal("10.00")),
-    ("PLITA", "Perekritiye plita PK 48-15", "dona", "", Decimal("10.00")),
-    ("GISHT", "Pishgan g'isht M150", "dona", "moshin", Decimal("5000.00")),
-    ("SEMENT", "Portlandsment M500 (50kg)", "tonna", "xalta", Decimal("10.00")),
-    ("QUM", "Daryo qumi (yuvilgan)", "moshin", "kub", Decimal("5.00")),
-    ("TAXTA", "Qarag'ay taxta 50x150x6000", "dona", "m³", Decimal("40.00")),
-    ("APALAFKA", "Apalafka (Opalubka) to'plam", "soni", "komplekt", Decimal("10.00")),
-    ("QOSHIMCHA_MAT", "Gidroizolyatsiya rulon", "dona", "", Decimal("15.00")),
-    ("QOSHIMCHA_MAT_2", "Bazalt issiqlik izolyatsiyasi", "dona", "", Decimal("20.00")),
-    ("QURILISH_MAX", "Bog'lovchi sim, mix va elektrod", "dona", "", Decimal("25.00")),
+    ("BETON", "Beton M350", "kub", "", Decimal("30.00"), Decimal("0.000000"), "B25 / M350, tayyor beton", Decimal("0.000")),
+    ("BETON", "Beton M400", "kub", "", Decimal("20.00"), Decimal("0.000000"), "B30 / M400, mustahkam beton", Decimal("0.000")),
+    ("TEMIR", "Armatura A500C d16", "tonna", "metr", Decimal("5.00"), Decimal("633.000000"), "D16 mm, A500C, 12m xlyst", Decimal("12.000")),
+    ("TEMIR", "Armatura A500C d12", "tonna", "metr", Decimal("5.00"), Decimal("1126.000000"), "D12 mm, A500C, 12m xlyst", Decimal("12.000")),
+    ("PLITA", "Perekritiye plita PK 60-12", "dona", "m²", Decimal("10.00"), Decimal("7.200000"), "6000x1200x220 mm", Decimal("6.000")),
+    ("PLITA", "Perekritiye plita PK 48-15", "dona", "m²", Decimal("10.00"), Decimal("7.200000"), "4800x1500x220 mm", Decimal("4.800")),
+    ("GISHT", "Pishgan g'isht M150", "dona", "kub", Decimal("5000.00"), Decimal("0.001950"), "250x120x65 mm, M150", Decimal("0.000")),
+    ("SEMENT", "Portlandsment M500 (50kg)", "tonna", "xalta", Decimal("10.00"), Decimal("20.000000"), "M500, 50 kg qop", Decimal("0.000")),
+    ("SEMENT", "Sement M400 (qop)", "qop", "tonna", Decimal("100.00"), Decimal("0.050000"), "M400, 1 qop = 50 kg (0.05 t)", Decimal("0.000")),
+    ("QUM", "Daryo qumi (yuvilgan)", "moshin", "kub", Decimal("5.00"), Decimal("12.000000"), "1 samosval = 12 kub", Decimal("0.000")),
+    ("TAXTA", "Qarag'ay taxta 50x150x6000", "dona", "kub", Decimal("40.00"), Decimal("0.045000"), "50x150x6000 mm, 1-nav", Decimal("6.000")),
+    ("APALAFKA", "Apalafka (Opalubka) to'plam", "soni", "komplekt", Decimal("10.00"), Decimal("1.000000"), "Qolip to'plami", Decimal("0.000")),
+    ("QOSHIMCHA_MAT", "Gidroizolyatsiya rulon", "dona", "m²", Decimal("15.00"), Decimal("10.000000"), "1 rulon = 10 m²", Decimal("0.000")),
+    ("QOSHIMCHA_MAT_2", "Bazalt issiqlik izolyatsiyasi", "dona", "kub", Decimal("20.00"), Decimal("0.288000"), "100x600x1200 mm (4 dona/pak)", Decimal("0.000")),
+    ("QURILISH_MAX", "Bog'lovchi sim, mix va elektrod", "dona", "kg", Decimal("25.00"), Decimal("5.000000"), "5 kg o'ram", Decimal("0.000")),
 ]
 
 
@@ -133,16 +134,30 @@ class Command(BaseCommand):
             cat_map[code] = cat
 
         mat_map = {}
-        for cat_code, name, unit, sec_unit, min_alert in MATERIALS:
+        for cat_code, name, unit, sec_unit, min_alert, per_unit, specs, std_len in MATERIALS:
             mat, _ = Material.objects.get_or_create(
                 category=cat_map[cat_code],
                 name=name,
                 defaults={
                     "unit": unit,
                     "secondary_unit": sec_unit,
+                    "secondary_per_unit": per_unit,
+                    "specs": specs,
+                    "standard_length_m": std_len,
                     "min_stock_alert": min_alert,
                 },
             )
+            update_fields = []
+            if not mat.specs and per_unit > 0:
+                mat.secondary_unit = sec_unit
+                mat.secondary_per_unit = per_unit
+                mat.specs = specs
+                update_fields.extend(["secondary_unit", "secondary_per_unit", "specs"])
+            if mat.standard_length_m == 0 and std_len > 0:
+                mat.standard_length_m = std_len
+                update_fields.append("standard_length_m")
+            if update_fields:
+                mat.save(update_fields=update_fields)
             mat_map[(cat_code, name)] = mat
 
         # 4. Suppliers

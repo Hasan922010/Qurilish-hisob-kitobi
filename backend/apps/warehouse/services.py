@@ -26,14 +26,88 @@ def _get_or_create_locked_stock(project_id: int, material_id: int) -> ProjectSto
     return stock
 
 
+def _resolve_secondary_qty(validated_data: dict) -> Decimal | None:
+    mat = validated_data["material"]
+    sec_qty = validated_data.get("secondary_quantity")
+    if sec_qty is None and mat.secondary_unit and mat.secondary_per_unit > 0:
+        return quantize_money(validated_data["quantity"] * mat.secondary_per_unit)
+    return sec_qty
+
+
+def _resolve_movement_data(validated_data: dict, with_price: bool = False) -> dict:
+    """Convert non-base input_unit (tonna, kub, metr, dona xlyst) authoritatively to base unit & price."""
+    mat = validated_data["material"]
+    input_unit = (validated_data.get("input_unit") or "").strip()
+    data = {**validated_data}
+
+    if not input_unit or input_unit == mat.unit:
+        if data.get("quantity") is None and data.get("input_quantity") is not None:
+            data["quantity"] = quantize_money(data["input_quantity"])
+        if with_price and data.get("unit_price") is None and data.get("input_unit_price") is not None:
+            data["unit_price"] = quantize_money(data["input_unit_price"])
+        data["secondary_quantity"] = _resolve_secondary_qty(data)
+        return data
+
+    in_qty = data.get("input_quantity") if data.get("input_quantity") is not None else data.get("quantity")
+    if in_qty is None or in_qty <= 0:
+        raise ValidationError({"input_quantity": "Kiritilayotgan miqdor 0 dan katta bo'lishi kerak."})
+
+    ratio: Decimal | None = None
+    sec_qty: Decimal | None = None
+    lower_in = input_unit.lower()
+    is_piece = lower_in == "dona" or lower_in.startswith("dona (")
+
+    if mat.secondary_unit and input_unit == mat.secondary_unit and mat.secondary_per_unit > 0:
+        ratio = Decimal("1") / mat.secondary_per_unit
+        sec_qty = quantize_money(in_qty)
+    elif mat.standard_length_m > 0 and is_piece and mat.unit.lower() != lower_in:
+        if mat.unit.lower() == "metr":
+            ratio = mat.standard_length_m
+            base_preview = quantize_money(in_qty * ratio)
+            sec_qty = (
+                quantize_money(base_preview * mat.secondary_per_unit)
+                if mat.secondary_unit and mat.secondary_per_unit > 0
+                else data.get("secondary_quantity")
+            )
+        elif mat.secondary_unit.lower() == "metr" and mat.secondary_per_unit > 0:
+            ratio = mat.standard_length_m / mat.secondary_per_unit
+            sec_qty = quantize_money(in_qty * mat.standard_length_m)
+
+    if ratio is None or ratio <= 0:
+        raise ValidationError({"input_unit": f"'{input_unit}' birligi '{mat.name}' uchun sozlanmagan."})
+
+    base_qty = quantize_money(in_qty * ratio)
+    if base_qty < Decimal("0.01"):
+        raise ValidationError({"input_quantity": f"Hisoblangan bazaviy miqdor ({base_qty} {mat.unit}) juda kichik."})
+
+    data["input_unit"] = input_unit
+    data["input_quantity"] = quantize_money(in_qty)
+    data["quantity"] = base_qty
+    data["secondary_quantity"] = sec_qty
+
+    if with_price:
+        in_price = data.get("input_unit_price") if data.get("input_unit_price") is not None else data.get("unit_price")
+        if in_price is None or in_price < 0:
+            raise ValidationError({"input_unit_price": "Birlik narxi manfiy bo'lishi mumkin emas."})
+        data["input_unit_price"] = quantize_money(in_price)
+        data["unit_price"] = quantize_money(in_price / ratio)
+
+    return data
+
+
+def _calc_income_total_uzs(item: dict, rate: Decimal) -> Decimal:
+    if item.get("input_unit") and item.get("input_quantity") is not None and item.get("input_unit_price") is not None:
+        return quantize_money(item["input_quantity"] * item["input_unit_price"] * rate)
+    return quantize_money(item["quantity"] * item["unit_price"] * rate)
+
+
 @transaction.atomic
 def create_material_income(validated_data: dict, user) -> MaterialIncome:
-    currency = validated_data.get("currency", Currency.UZS)
-    rate = Decimal("1.00") if currency == Currency.UZS else validated_data.get("exchange_rate", Decimal("1.00"))
-    quantity = validated_data["quantity"]
-    unit_price = validated_data["unit_price"]
-    total_price_uzs = quantize_money(quantity * unit_price * rate)
-    paid_amount_uzs = quantize_money(validated_data.get("paid_amount_uzs", Decimal("0.00")))
+    payload = _resolve_movement_data(validated_data, with_price=True)
+    currency = payload.get("currency", Currency.UZS)
+    rate = Decimal("1.00") if currency == Currency.UZS else payload.get("exchange_rate", Decimal("1.00"))
+    total_price_uzs = _calc_income_total_uzs(payload, rate)
+    paid_amount_uzs = quantize_money(payload.get("paid_amount_uzs", Decimal("0.00")))
 
     if paid_amount_uzs > total_price_uzs:
         raise ValidationError(
@@ -41,7 +115,7 @@ def create_material_income(validated_data: dict, user) -> MaterialIncome:
         )
 
     income = MaterialIncome.objects.create(
-        **validated_data,
+        **payload,
         total_price_uzs=total_price_uzs,
         created_by=user,
     )
@@ -85,6 +159,36 @@ def create_material_income(validated_data: dict, user) -> MaterialIncome:
         event_type="NEW_TRANSACTION",
     )
     return income
+
+
+@transaction.atomic
+def create_material_income_batch(validated_items: list[dict], total_paid_uzs: Decimal, user) -> list[MaterialIncome]:
+    """Save a 1C-style multi-row income document atomically, allocating header payment across rows."""
+    paid_remaining = quantize_money(total_paid_uzs)
+    if paid_remaining < 0:
+        raise ValidationError({"paid_amount_uzs": "To'langan summa manfiy bo'lishi mumkin emas."})
+
+    resolved_items: list[dict] = []
+    row_totals: list[Decimal] = []
+    for raw_item in validated_items:
+        item = _resolve_movement_data(raw_item, with_price=True)
+        resolved_items.append(item)
+        currency = item.get("currency", Currency.UZS)
+        rate = Decimal("1.00") if currency == Currency.UZS else item.get("exchange_rate", Decimal("1.00"))
+        row_totals.append(_calc_income_total_uzs(item, rate))
+
+    doc_total_uzs = sum(row_totals, Decimal("0.00"))
+    if paid_remaining > doc_total_uzs:
+        raise ValidationError(
+            {"paid_amount_uzs": "To'langan summa hujjat jami summasidan katta bo'lishi mumkin emas."}
+        )
+
+    created: list[MaterialIncome] = []
+    for item, row_total in zip(resolved_items, row_totals):
+        row_paid = min(row_total, paid_remaining)
+        paid_remaining = quantize_money(paid_remaining - row_paid)
+        created.append(create_material_income({**item, "paid_amount_uzs": row_paid}, user))
+    return created
 
 
 @transaction.atomic
@@ -147,10 +251,11 @@ def cancel_material_income(income: MaterialIncome, user, reason: str) -> Materia
 
 @transaction.atomic
 def create_material_expense(validated_data: dict, user) -> MaterialExpense:
-    project = validated_data["project"]
-    material = validated_data["material"]
-    quantity = validated_data["quantity"]
-    secondary_qty = validated_data.get("secondary_quantity")
+    payload = _resolve_movement_data(validated_data, with_price=False)
+    project = payload["project"]
+    material = payload["material"]
+    quantity = payload["quantity"]
+    secondary_qty = payload["secondary_quantity"]
 
     stock = _get_or_create_locked_stock(project.id, material.id)
     if stock.quantity_remaining < quantity:
@@ -167,7 +272,7 @@ def create_material_expense(validated_data: dict, user) -> MaterialExpense:
     total_cost_uzs = quantize_money(quantity * unit_cost)
 
     expense = MaterialExpense.objects.create(
-        **validated_data,
+        **payload,
         unit_cost_snapshot=unit_cost,
         total_cost_uzs=total_cost_uzs,
         created_by=user,
@@ -248,11 +353,12 @@ def cancel_material_expense(expense: MaterialExpense, user, reason: str) -> Mate
 
 @transaction.atomic
 def create_material_transfer(validated_data: dict, user) -> MaterialTransfer:
-    from_project = validated_data["from_project"]
-    to_project = validated_data["to_project"]
-    material = validated_data["material"]
-    quantity = validated_data["quantity"]
-    secondary_qty = validated_data.get("secondary_quantity")
+    payload = _resolve_movement_data(validated_data, with_price=False)
+    from_project = payload["from_project"]
+    to_project = payload["to_project"]
+    material = payload["material"]
+    quantity = payload["quantity"]
+    secondary_qty = payload["secondary_quantity"]
 
     if from_project.id == to_project.id:
         raise ValidationError({"to_project": "Manba va qabul qiluvchi loyiha bir xil bo'lishi mumkin emas."})
@@ -278,7 +384,7 @@ def create_material_transfer(validated_data: dict, user) -> MaterialTransfer:
     transfer_val = quantize_money(quantity * unit_cost)
 
     transfer = MaterialTransfer.objects.create(
-        **validated_data,
+        **payload,
         unit_cost_snapshot=unit_cost,
         created_by=user,
     )

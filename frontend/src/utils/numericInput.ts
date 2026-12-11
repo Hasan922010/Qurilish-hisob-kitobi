@@ -1,4 +1,4 @@
-export type NumericInputMode = "currency" | "rate" | "quantity" | "integer" | "year" | "phone";
+export type NumericInputMode = "currency" | "rate" | "quantity" | "factor" | "integer" | "year" | "phone";
 
 interface ModeSpec {
   allowDecimal: boolean;
@@ -28,6 +28,13 @@ export const NUMERIC_MODE_SPECS: Record<NumericInputMode, ModeSpec> = {
     maxDecimals: 2,
     maxIntDigits: 16,
     groupThousands: true,
+    inputMode: "decimal",
+  },
+  factor: {
+    allowDecimal: true,
+    maxDecimals: 6,
+    maxIntDigits: 10,
+    groupThousands: false,
     inputMode: "decimal",
   },
   integer: {

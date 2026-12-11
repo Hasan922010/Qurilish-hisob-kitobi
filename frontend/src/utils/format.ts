@@ -25,6 +25,25 @@ export function formatQty(value: string | number | null | undefined): string {
   return parts.length > 1 ? `${parts[0]}.${parts[1]}` : parts[0];
 }
 
+export function formatMovementQty(r: {
+  quantity: string | number;
+  material_unit: string;
+  secondary_quantity?: string | null;
+  material_secondary_unit?: string;
+  input_unit?: string;
+  input_quantity?: string | null;
+}): string {
+  const base = `${formatQty(r.quantity)} ${r.material_unit}`;
+  const sec =
+    r.secondary_quantity && Number(r.secondary_quantity) > 0 && r.material_secondary_unit
+      ? ` (${formatQty(r.secondary_quantity)} ${r.material_secondary_unit})`
+      : "";
+  if (r.input_unit && r.input_unit !== r.material_unit && r.input_quantity) {
+    return `${formatQty(r.input_quantity)} ${r.input_unit} → ${base}${sec}`;
+  }
+  return `${base}${sec}`;
+}
+
 export function roleLabel(role: UserRole): string {
   const map: Record<UserRole, string> = {
     SUPERADMIN: "Superadmin",

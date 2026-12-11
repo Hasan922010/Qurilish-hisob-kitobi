@@ -1024,6 +1024,321 @@ class QurilishERPTests(TestCase):
         self.assertEqual(len(paged.data["results"]), 1)
         self.assertEqual(paged.data["count"], 2)
 
+    def test_income_batch_1c_document_header_and_atomic_rollback(self):
+        mat_b = Material.objects.create(category=self.cat_beton, name="Beton M250", unit="kub")
+
+        # 1. Read-only DIRECTOR cannot post batch document
+        self._auth(self.director)
+        forb = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "items": [{"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "10", "unit_price": "500000"}],
+            },
+            format="json",
+        )
+        self.assertEqual(forb.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 2. Validation error (paid > document total) rolls back atomically with 0 incomes created
+        self._auth(self.operator)
+        overpay = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.BANK_TRANSFER,
+                "paid_amount_uzs": "10000000.00",
+                "notes": "Ortiqcha to'lov testi",
+                "items": [
+                    {"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "5.00", "unit_price": "1000000.00"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(overpay.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(MaterialIncome.objects.count(), 0)
+
+        # 3. 1C batch document with 2 rows (10M + 20M = 30M) and header paid=15M -> waterfall split (10M + 5M)
+        ok = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.CASH,
+                "paid_amount_uzs": "15000000.00",
+                "notes": "1C Kirim #001",
+                "items": [
+                    {
+                        "material": self.mat_beton.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "10.00",
+                        "unit_price": "1000000.00",
+                        "invoice_number": "NK-101",
+                    },
+                    {
+                        "material": mat_b.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "20.00",
+                        "unit_price": "1000000.00",
+                        "invoice_number": "NK-102",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(ok.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(ok.data["count"], 2)
+        incomes = list(MaterialIncome.objects.order_by("id"))
+        self.assertEqual(len(incomes), 2)
+        self.assertEqual(incomes[0].paid_amount_uzs, Decimal("10000000.00"))
+        self.assertEqual(incomes[1].paid_amount_uzs, Decimal("5000000.00"))
+        self.assertEqual(incomes[0].payment_method, PaymentMethod.CASH)
+        self.assertEqual(incomes[1].notes, "1C Kirim #001")
+        self.assertEqual(SupplierPayment.objects.count(), 2)
+        self.assertEqual(ProjectStock.objects.get(project=self.proj_a, material=mat_b).quantity_remaining, Decimal("20.00"))
+
+        # 4. Ordering whitelist checks (?ordering=total_price_uzs / -total_price_uzs)
+        asc = self.client.get("/api/warehouse/incomes/?ordering=total_price_uzs")
+        self.assertEqual(asc.status_code, status.HTTP_200_OK)
+        self.assertEqual(Decimal(asc.data["results"][0]["total_price_uzs"]), Decimal("10000000.00"))
+
+        # 5. Atomic expense batch rolls back all rows when row 2 exceeds remaining stock
+        bad_exp = self.client.post(
+            "/api/warehouse/expenses/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "notes": "Atomic sarf roll back",
+                "items": [
+                    {"material": self.mat_beton.id, "quantity": "4.00", "block_or_floor": "1-qavat"},
+                    {"material": mat_b.id, "quantity": "999.00", "block_or_floor": "2-qavat"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(bad_exp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(ProjectStock.objects.get(project=self.proj_a, material=self.mat_beton).quantity_remaining, Decimal("10.00"))
+
+        # 6. Valid expense, payroll, and revenue batches + ordering
+        ok_exp = self.client.post(
+            "/api/warehouse/expenses/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "items": [{"material": self.mat_beton.id, "quantity": "3.00", "block_or_floor": "1-blok"}],
+            },
+            format="json",
+        )
+        self.assertEqual(ok_exp.status_code, status.HTTP_201_CREATED)
+
+        ok_pay = self.client.post(
+            "/api/finance/payroll/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "payment_method": PaymentMethod.CASH,
+                "items": [
+                    {"worker_or_brigade_name": "Zafar", "accrued_amount_uzs": "5000000.00", "paid_amount_uzs": "3000000.00"},
+                    {"worker_or_brigade_name": "Alisher", "accrued_amount_uzs": "8000000.00", "paid_amount_uzs": "8000000.00"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(ok_pay.status_code, status.HTTP_201_CREATED)
+        ordered_pay = self.client.get("/api/finance/payroll/?ordering=worker_or_brigade_name")
+        self.assertEqual(ordered_pay.status_code, status.HTTP_200_OK)
+        self.assertEqual(ordered_pay.data["results"][0]["worker_or_brigade_name"], "Alisher")
+
+        ok_rev = self.client.post(
+            "/api/finance/revenues/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.BANK_TRANSFER,
+                "items": [{"source_type": "APARTMENT_SALE", "payer_name": "Azizbek", "amount": "50000000.00"}],
+            },
+            format="json",
+        )
+        self.assertEqual(ok_rev.status_code, status.HTTP_201_CREATED)
+
+    def test_material_specs_and_auto_tonna_kub_conversion(self):
+        self._auth(self.superadmin)
+        mat_res = self.client.post(
+            "/api/warehouse/materials/",
+            {
+                "category": self.cat_beton.id,
+                "name": "Sement M400 qop",
+                "unit": "qop",
+                "secondary_unit": "tonna",
+                "secondary_per_unit": "0.050000",
+                "specs": "M400, 50 kg qop",
+                "min_stock_alert": "20.00",
+            },
+            format="json",
+        )
+        self.assertEqual(mat_res.status_code, status.HTTP_201_CREATED)
+        mat_id = mat_res.data["id"]
+
+        self._auth(self.operator)
+        inc = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "items": [{"material": mat_id, "supplier": self.supplier.id, "quantity": "200.00", "unit_price": "45000.00"}],
+            },
+            format="json",
+        )
+        self.assertEqual(inc.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Decimal(inc.data["results"][0]["secondary_quantity"]), Decimal("10.00"))
+        stk = ProjectStock.objects.get(project=self.proj_a, material_id=mat_id)
+        self.assertEqual(stk.secondary_remaining, Decimal("10.00"))
+
+        exp = self.client.post(
+            "/api/warehouse/expenses/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "items": [{"material": mat_id, "quantity": "60.00", "block_or_floor": "2-qavat"}],
+            },
+            format="json",
+        )
+        self.assertEqual(exp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Decimal(exp.data["results"][0]["secondary_quantity"]), Decimal("3.00"))
+        stk.refresh_from_db()
+        self.assertEqual(stk.secondary_remaining, Decimal("7.00"))
+
+    def test_bidirectional_input_unit_and_price_conversion_zero_drift(self):
+        self._auth(self.superadmin)
+        rebar = self.client.post(
+            "/api/warehouse/materials/",
+            {
+                "category": self.cat_beton.id,
+                "name": "Armatura d16 12m test",
+                "unit": "tonna",
+                "secondary_unit": "metr",
+                "secondary_per_unit": "633.000000",
+                "standard_length_m": "12.000",
+                "specs": "D16 mm, 12m xlyst",
+            },
+            format="json",
+        )
+        self.assertEqual(rebar.status_code, status.HTTP_201_CREATED)
+        rebar_id = rebar.data["id"]
+
+        cement = self.client.post(
+            "/api/warehouse/materials/",
+            {
+                "category": self.cat_beton.id,
+                "name": "Sement qop test",
+                "unit": "qop",
+                "secondary_unit": "tonna",
+                "secondary_per_unit": "0.050000",
+            },
+            format="json",
+        )
+        self.assertEqual(cement.status_code, status.HTTP_201_CREATED)
+        cement_id = cement.data["id"]
+
+        self._auth(self.operator)
+        # 1. Buy Armatura by piece: 100 dona (12m) at 180,000 UZS/dona -> total MUST be 18,000,000 exact
+        inc_rebar = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-12",
+                "items": [
+                    {
+                        "material": rebar_id,
+                        "supplier": self.supplier.id,
+                        "input_unit": "dona (12m)",
+                        "input_quantity": "100.00",
+                        "input_unit_price": "180000.00",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(inc_rebar.status_code, status.HTTP_201_CREATED)
+        row = inc_rebar.data["results"][0]
+        self.assertEqual(row["input_unit"], "dona (12m)")
+        self.assertEqual(Decimal(row["input_quantity"]), Decimal("100.00"))
+        self.assertEqual(Decimal(row["secondary_quantity"]), Decimal("1200.00"))
+        self.assertEqual(Decimal(row["quantity"]), Decimal("1.90"))
+        self.assertEqual(Decimal(row["total_price_uzs"]), Decimal("18000000.00"))
+
+        # 2. Buy Sement by tonna: 10 tonna at 900,000 UZS/tonna -> 200 qop at 45,000/qop
+        inc_cem = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-12",
+                "items": [
+                    {
+                        "material": cement_id,
+                        "supplier": self.supplier.id,
+                        "input_unit": "tonna",
+                        "input_quantity": "10.00",
+                        "input_unit_price": "900000.00",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(inc_cem.status_code, status.HTTP_201_CREATED)
+        cem_row = inc_cem.data["results"][0]
+        self.assertEqual(Decimal(cem_row["quantity"]), Decimal("200.00"))
+        self.assertEqual(Decimal(cem_row["secondary_quantity"]), Decimal("10.00"))
+        self.assertEqual(Decimal(cem_row["unit_price"]), Decimal("45000.00"))
+        self.assertEqual(Decimal(cem_row["total_price_uzs"]), Decimal("9000000.00"))
+
+        # 3. Spend Armatura by meters (633 m -> 1.00 tonna) & transfer by piece (10 dona (12m) -> 120 m, 0.19 t)
+        exp = self.client.post(
+            "/api/warehouse/expenses/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-12",
+                "items": [{"material": rebar_id, "input_unit": "metr", "input_quantity": "633.00"}],
+            },
+            format="json",
+        )
+        self.assertEqual(exp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Decimal(exp.data["results"][0]["quantity"]), Decimal("1.00"))
+        self.assertEqual(Decimal(exp.data["results"][0]["secondary_quantity"]), Decimal("633.00"))
+
+        tr = self.client.post(
+            "/api/warehouse/transfers/batch/",
+            {
+                "from_project": self.proj_a.id,
+                "to_project": self.proj_b.id,
+                "date": "2026-12-12",
+                "items": [{"material": rebar_id, "input_unit": "dona (12m)", "input_quantity": "10.00"}],
+            },
+            format="json",
+        )
+        self.assertEqual(tr.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Decimal(tr.data["results"][0]["secondary_quantity"]), Decimal("120.00"))
+        self.assertEqual(Decimal(tr.data["results"][0]["quantity"]), Decimal("0.19"))
+
+        # 4. Unknown unit rejected at API boundary
+        bad = self.client.post(
+            "/api/warehouse/expenses/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-12",
+                "items": [{"material": cement_id, "input_unit": "kub", "input_quantity": "5.00"}],
+            },
+            format="json",
+        )
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+
 
 class WebSocketAuthTests(TransactionTestCase):
     def setUp(self):

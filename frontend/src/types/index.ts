@@ -238,11 +238,20 @@ export interface WorkerPayroll {
   created_by_name: string;
 }
 
+export interface ExpenseType {
+  id: number;
+  code: string;
+  name: string;
+  display_order: number;
+  is_system: boolean;
+  created_at: string;
+}
+
 export interface ProjectExpense {
   id: number;
   project: number;
   project_name: string;
-  category: "EXTRA" | "MACHINERY" | "LOGISTICS" | "UTILITIES" | "OTHER";
+  category: string;
   category_display: string;
   title: string;
   amount: string;

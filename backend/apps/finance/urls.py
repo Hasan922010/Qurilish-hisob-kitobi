@@ -8,6 +8,7 @@ from apps.finance.views import (
     DebtorPaymentViewSet,
     DebtorViewSet,
     DirectorCashFlowViewSet,
+    ExpenseTypeViewSet,
     HousePurchasePaymentViewSet,
     HousePurchaseViewSet,
     MonthlyChartsView,
@@ -21,6 +22,7 @@ from apps.finance.views import (
 router = DefaultRouter()
 router.register("supplier-payments", SupplierPaymentViewSet, basename="supplier-payment")
 router.register("payroll", WorkerPayrollViewSet, basename="worker-payroll")
+router.register("expense-types", ExpenseTypeViewSet, basename="expense-type")
 router.register("expenses", ProjectExpenseViewSet, basename="project-expense")
 router.register("revenues", ProjectRevenueViewSet, basename="project-revenue")
 router.register("house-purchases", HousePurchaseViewSet, basename="house-purchase")

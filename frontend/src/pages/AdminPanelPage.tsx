@@ -16,6 +16,7 @@ import {
 import { formatMoney, roleLabel, todayISO } from "../utils/format";
 import type {
   ConstructionProject,
+  ExpenseType,
   Material,
   MaterialCategory,
   Paginated,
@@ -27,7 +28,7 @@ import type {
 export function AdminPanelPage() {
   const queryClient = useQueryClient();
   const addToast = useUIStore((s) => s.addToast);
-  const [section, setSection] = useState<"projects" | "users" | "suppliers" | "materials">("projects");
+  const [section, setSection] = useState<"projects" | "users" | "suppliers" | "materials" | "expense-types">("projects");
   const [err, setErr] = useState("");
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
@@ -50,8 +51,21 @@ export function AdminPanelPage() {
     queryKey: ["suppliers"],
     queryFn: async () => (await apiClient.get("/warehouse/suppliers/", { params: { page_size: 500 } })).data,
   });
+  const { data: expenseTypes } = useQuery<ExpenseType[]>({
+    queryKey: ["expense-types"],
+    queryFn: async () => (await apiClient.get("/finance/expense-types/")).data,
+  });
 
-  const [projForm, setProjForm] = useState({
+  const [projForm, setProjForm] = useState<{
+    name: string;
+    code: string;
+    address: string;
+    floors_count: string;
+    blocks_count: string;
+    start_date: string;
+    budget_limit: string;
+    status: ConstructionProject["status"];
+  }>({
     name: "",
     code: "",
     address: "",
@@ -59,7 +73,9 @@ export function AdminPanelPage() {
     blocks_count: "2",
     start_date: todayISO(),
     budget_limit: "0",
+    status: "ACTIVE",
   });
+  const [editingProjId, setEditingProjId] = useState<number | null>(null);
 
   const [userForm, setUserForm] = useState({
     username: "",
@@ -106,26 +122,47 @@ export function AdminPanelPage() {
     notes: "",
   });
 
+  const [expTypeForm, setExpTypeForm] = useState({
+    code: "",
+    name: "",
+    display_order: "10",
+  });
+  const [editingExpTypeId, setEditingExpTypeId] = useState<number | null>(null);
+
+  const resetProjForm = () => {
+    setEditingProjId(null);
+    setProjForm({
+      name: "",
+      code: "",
+      address: "",
+      floors_count: "12",
+      blocks_count: "2",
+      start_date: todayISO(),
+      budget_limit: "0",
+      status: "ACTIVE",
+    });
+  };
+
   const createProject = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
+    const payload = {
+      ...projForm,
+      floors_count: Number(projForm.floors_count),
+      blocks_count: Number(projForm.blocks_count),
+    };
     try {
-      await apiClient.post("/projects/", {
-        ...projForm,
-        floors_count: Number(projForm.floors_count),
-        blocks_count: Number(projForm.blocks_count),
-      });
-      addToast("success", "Yangi qurilish loyihasi qo'shildi!");
-      setProjForm({
-        name: "",
-        code: "",
-        address: "",
-        floors_count: "12",
-        blocks_count: "2",
-        start_date: todayISO(),
-        budget_limit: "0",
-      });
+      if (editingProjId) {
+        await apiClient.patch(`/projects/${editingProjId}/`, payload);
+        addToast("success", "Loyiha ma'lumotlari yangilandi!");
+      } else {
+        await apiClient.post("/projects/", payload);
+        addToast("success", "Yangi qurilish loyihasi qo'shildi!");
+      }
+      resetProjForm();
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["daily-expenses"] });
     } catch (error) {
       setErr(extractErrorMessage(error));
     }
@@ -276,11 +313,45 @@ export function AdminPanelPage() {
     }
   };
 
+  const resetExpTypeForm = () => {
+    setEditingExpTypeId(null);
+    setExpTypeForm({ code: "", name: "", display_order: "10" });
+  };
+
+  const saveExpenseType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    const payload = {
+      code: expTypeForm.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
+      name: expTypeForm.name.trim(),
+      display_order: Number(expTypeForm.display_order) || 10,
+    };
+    try {
+      if (editingExpTypeId) {
+        await apiClient.patch(`/finance/expense-types/${editingExpTypeId}/`, {
+          name: payload.name,
+          display_order: payload.display_order,
+        });
+        addToast("success", "Xarajat turi yangilandi!");
+      } else {
+        await apiClient.post("/finance/expense-types/", payload);
+        addToast("success", "Yangi xarajat turi qo'shildi!");
+      }
+      resetExpTypeForm();
+      queryClient.invalidateQueries({ queryKey: ["expense-types"] });
+      queryClient.invalidateQueries({ queryKey: ["project-expenses"] });
+      queryClient.invalidateQueries({ queryKey: ["daily-expenses"] });
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
+
   const projects = projectsData?.results ?? [];
   const users = usersData?.results ?? [];
   const suppliers = suppliersData?.results ?? [];
   const catList = categories ?? [];
   const matList = materials ?? [];
+  const expTypeList = expenseTypes ?? [];
 
   return (
     <div className="space-y-4">
@@ -324,6 +395,15 @@ export function AdminPanelPage() {
             className={section === "materials" ? "excel-btn-primary" : "excel-btn-secondary"}
           >
             Materiallar ({matList.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === "expense-types"}
+            onClick={() => setSection("expense-types")}
+            className={section === "expense-types" ? "excel-btn-primary" : "excel-btn-secondary"}
+          >
+            Xarajat turlari ({expTypeList.length})
           </button>
         </div>
       </div>
@@ -409,10 +489,32 @@ export function AdminPanelPage() {
               onChange={(e) => setProjForm({ ...projForm, start_date: e.target.value })}
               className="excel-input"
             />
-            <button type="submit" className="excel-btn-primary justify-center">
-              <Plus className="w-4 h-4" />
-              <span>Loyiha qo&apos;shish</span>
-            </button>
+            {editingProjId && (
+              <select
+                id="admin-proj-status"
+                name="proj_status"
+                aria-label="Loyiha holati"
+                value={projForm.status}
+                onChange={(e) => setProjForm({ ...projForm, status: e.target.value as ConstructionProject["status"] })}
+                className="excel-input bg-white"
+              >
+                <option value="PLANNING">Rejalashtirish</option>
+                <option value="ACTIVE">Jarayonda</option>
+                <option value="PAUSED">To&apos;xtatilgan</option>
+                <option value="COMPLETED">Tugallangan</option>
+              </select>
+            )}
+            <div className={`flex items-center gap-1.5 ${editingProjId ? "md:col-span-4" : ""}`}>
+              <button type="submit" className="excel-btn-primary justify-center flex-1">
+                <Plus className="w-4 h-4" />
+                <span>{editingProjId ? "Saqlash" : "Loyiha qo'shish"}</span>
+              </button>
+              {editingProjId && (
+                <button type="button" onClick={resetProjForm} className="excel-btn-secondary">
+                  Bekor
+                </button>
+              )}
+            </div>
           </form>
 
           <div className="surface-card overflow-x-auto">
@@ -425,6 +527,7 @@ export function AdminPanelPage() {
                   <th className="text-right">Qavat / Blok</th>
                   <th className="text-right">Byudjet (UZS)</th>
                   <th>Holati</th>
+                  <th className="text-right">Amal</th>
                 </tr>
               </thead>
               <tbody>
@@ -438,6 +541,27 @@ export function AdminPanelPage() {
                     </td>
                     <td className="num-cell">{formatMoney(p.budget_limit)}</td>
                     <td>{p.status_display}</td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProjId(p.id);
+                          setProjForm({
+                            name: p.name,
+                            code: p.code,
+                            address: p.address || "",
+                            floors_count: String(p.floors_count),
+                            blocks_count: String(p.blocks_count),
+                            start_date: p.start_date,
+                            budget_limit: String(Number(p.budget_limit || 0)),
+                            status: p.status,
+                          });
+                        }}
+                        className="inline-flex items-center min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                      >
+                        Tahrirlash
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1062,6 +1186,96 @@ export function AdminPanelPage() {
                     </tr>
                   ))
                 )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {section === "expense-types" && (
+        <div className="space-y-3">
+          <form onSubmit={saveExpenseType} className="surface-card p-3 grid grid-cols-1 md:grid-cols-4 gap-2.5">
+            <input
+              id="admin-exptype-code"
+              name="exptype_code"
+              aria-label="Xarajat turi kodi"
+              required
+              disabled={Boolean(editingExpTypeId)}
+              placeholder="Kod (masalan: YOQILGI) *"
+              value={expTypeForm.code}
+              onChange={(e) => setExpTypeForm({ ...expTypeForm, code: e.target.value })}
+              className="excel-input disabled:bg-slate-100 disabled:text-slate-500"
+            />
+            <input
+              id="admin-exptype-name"
+              name="exptype_name"
+              aria-label="Xarajat turi nomi"
+              required
+              placeholder="Nomi (masalan: Yoqilg'i / Benzin) *"
+              value={expTypeForm.name}
+              onChange={(e) => setExpTypeForm({ ...expTypeForm, name: e.target.value })}
+              className="excel-input"
+            />
+            <NumericInput
+              id="admin-exptype-order"
+              name="exptype_order"
+              aria-label="Tartib raqami"
+              mode="integer"
+              min={1}
+              placeholder="Tartib (1, 2...)"
+              value={expTypeForm.display_order}
+              onValueChange={(v) => setExpTypeForm({ ...expTypeForm, display_order: v })}
+              className="excel-input text-right tabular-nums"
+            />
+            <div className="flex items-center gap-1.5">
+              <button type="submit" className="excel-btn-primary justify-center flex-1">
+                <Plus className="w-4 h-4" />
+                <span>{editingExpTypeId ? "Saqlash" : "Xarajat turi qo'shish"}</span>
+              </button>
+              {editingExpTypeId && (
+                <button type="button" onClick={resetExpTypeForm} className="excel-btn-secondary">
+                  Bekor
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="surface-card overflow-x-auto">
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th>Kod</th>
+                  <th>Xarajat turi nomi</th>
+                  <th className="text-right">Tartib</th>
+                  <th>Holat</th>
+                  <th className="text-right">Amal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {expTypeList.map((et) => (
+                  <tr key={et.id}>
+                    <td className="font-mono">{et.code}</td>
+                    <td className="font-semibold">{et.name}</td>
+                    <td className="num-cell">{et.display_order}</td>
+                    <td>{et.is_system ? "Asosiy" : "Qo'shimcha"}</td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingExpTypeId(et.id);
+                          setExpTypeForm({
+                            code: et.code,
+                            name: et.name,
+                            display_order: String(et.display_order),
+                          });
+                        }}
+                        className="inline-flex items-center min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                      >
+                        Tahrirlash
+                      </button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

@@ -14,6 +14,7 @@ from apps.finance.models import (
     DebtorPayment,
     DirectorCashDirection,
     DirectorCashFlow,
+    ExpenseType,
     HousePurchase,
     HousePurchasePayment,
     OpeningSupplierDebt,
@@ -1109,6 +1110,7 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
             }
         )
 
+    exp_type_map = dict(ExpenseType.objects.values_list("code", "name"))
     for e in expenses_qs:
         if e.payment_method == PaymentMethod.CASH:
             cash_total += e.amount_uzs
@@ -1119,7 +1121,7 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
                 "id": f"pe-{e.id}",
                 "raw_id": e.id,
                 "source_type": "PROJECT_EXPENSE",
-                "source_label": e.get_category_display(),
+                "source_label": exp_type_map.get(e.category, e.get_category_display()),
                 "project_id": e.project_id,
                 "project_name": e.project.name,
                 "title": e.title,

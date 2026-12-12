@@ -19,6 +19,19 @@ class ExpenseCategory(models.TextChoices):
     OTHER = "OTHER", "Boshqa"
 
 
+class ExpenseType(TrackedModel):
+    code = models.CharField(max_length=40, unique=True, db_index=True)
+    name = models.CharField(max_length=120)
+    display_order = models.PositiveIntegerField(default=100)
+    is_system = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["display_order", "id"]
+
+    def __str__(self) -> str:
+        return f"{self.code} — {self.name}"
+
+
 class RevenueSourceType(models.TextChoices):
     APARTMENT_SALE = "APARTMENT_SALE", "Kvartira sotish"
     INVESTOR = "INVESTOR", "Investor ulushi"
@@ -143,8 +156,7 @@ class ProjectExpense(TrackedModel):
         related_name="expenses",
     )
     category = models.CharField(
-        max_length=20,
-        choices=ExpenseCategory.choices,
+        max_length=40,
         default=ExpenseCategory.EXTRA,
         db_index=True,
     )

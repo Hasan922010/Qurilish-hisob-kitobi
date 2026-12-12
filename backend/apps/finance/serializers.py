@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 from django.db.models import Sum
 from django.db.models.functions import Coalesce
@@ -8,6 +9,8 @@ from apps.finance.models import (
     Debtor,
     DebtorPayment,
     DirectorCashFlow,
+    ExpenseCategory,
+    ExpenseType,
     HousePurchase,
     HousePurchasePayment,
     OpeningSupplierDebt,
@@ -94,9 +97,31 @@ class WorkerPayrollSerializer(serializers.ModelSerializer):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
 
 
+class ExpenseTypeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ExpenseType
+        fields = ["id", "code", "name", "display_order", "is_system", "created_at"]
+        read_only_fields = ["created_at"]
+
+    def validate_code(self, value: str) -> str:
+        code = re.sub(r"[^A-Z0-9_]", "_", value.strip().upper())
+        if not code:
+            raise serializers.ValidationError("Xarajat turi kodi bo'sh bo'lmasligi kerak.")
+        if self.instance and self.instance.code != code and ProjectExpense.objects.filter(category=self.instance.code).exists():
+            raise serializers.ValidationError("Ishlatilgan xarajat turining kodini o'zgartirib bo'lmaydi; nomini tahrirlang.")
+        return code
+
+    def validate_name(self, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError("Xarajat turi nomi bo'sh bo'lmasligi kerak.")
+        return name
+
+
 class ProjectExpenseSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True)
-    category_display = serializers.CharField(source="get_category_display", read_only=True)
+    category = serializers.CharField(max_length=40, default=ExpenseCategory.EXTRA)
+    category_display = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -122,6 +147,21 @@ class ProjectExpenseSerializer(serializers.ModelSerializer):
             "created_by_name",
         ]
         read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+
+    def get_category_display(self, obj) -> str:
+        et_map = self.context.get("expense_type_map")
+        if et_map is not None and obj.category in et_map:
+            return et_map[obj.category]
+        name = ExpenseType.objects.filter(code=obj.category).values_list("name", flat=True).first()
+        if name:
+            return name
+        return dict(ExpenseCategory.choices).get(obj.category, obj.category)
+
+    def validate_category(self, value: str) -> str:
+        code = (value or "").strip().upper()
+        if not ExpenseType.objects.filter(code=code, is_cancelled=False).exists():
+            raise serializers.ValidationError("Tanlangan xarajat turi topilmadi yoki faol emas.")
+        return code
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""

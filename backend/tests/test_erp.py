@@ -1711,4 +1711,68 @@ class FilterAndTotalsTests(TestCase):
         rep_pay_pdf = self.client.get("/api/reports/export/pdf/", {"report": "payroll"})
         self.assertEqual(rep_pay_pdf.status_code, status.HTTP_200_OK)
 
+    def test_project_update_and_custom_expense_types(self):
+        op = User.objects.create_user("flt_op", password="password123", role=UserRole.OPERATOR)
+        self.client.force_authenticate(user=op)
+        denied_proj = self.client.patch(f"/api/projects/{self.proj_a.id}/", {"name": "Hack"}, format="json")
+        self.assertEqual(denied_proj.status_code, status.HTTP_403_FORBIDDEN)
+        denied_et = self.client.post("/api/finance/expense-types/", {"code": "FUEL", "name": "Yoqilgi"}, format="json")
+        self.assertEqual(denied_et.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        upd = self.client.patch(
+            f"/api/projects/{self.proj_a.id}/",
+            {"name": "Chilonzor Yangi Nom", "floors_count": 16, "status": "PAUSED"},
+            format="json",
+        )
+        self.assertEqual(upd.status_code, status.HTTP_200_OK)
+        self.assertEqual(upd.data["name"], "Chilonzor Yangi Nom")
+        self.assertEqual(upd.data["floors_count"], 16)
+
+        et_res = self.client.post(
+            "/api/finance/expense-types/",
+            {"code": "yoqilgi", "name": "Yoqilg'i / Benzin", "display_order": 6},
+            format="json",
+        )
+        self.assertEqual(et_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(et_res.data["code"], "YOQILGI")
+
+        et_upd = self.client.patch(
+            f"/api/finance/expense-types/{et_res.data['id']}/",
+            {"name": "Dizel va Benzin"},
+            format="json",
+        )
+        self.assertEqual(et_upd.status_code, status.HTTP_200_OK)
+
+        exp_ok = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "project": self.proj_a.id,
+                "category": "YOQILGI",
+                "title": "Ekskavator solyarka",
+                "amount": "1500000.00",
+                "currency": "UZS",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(exp_ok.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(exp_ok.data["category_display"], "Dizel va Benzin")
+
+        exp_bad = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "project": self.proj_a.id,
+                "category": "NOT_EXISTS",
+                "title": "Xato",
+                "amount": "10000.00",
+                "currency": "UZS",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(exp_bad.status_code, status.HTTP_400_BAD_REQUEST)
+
 

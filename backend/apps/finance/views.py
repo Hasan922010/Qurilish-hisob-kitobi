@@ -17,6 +17,7 @@ from apps.finance.models import (
     DebtorPayment,
     DirectorCashDirection,
     DirectorCashFlow,
+    ExpenseType,
     HousePurchase,
     HousePurchasePayment,
     OpeningSupplierDebt,
@@ -30,6 +31,7 @@ from apps.finance.serializers import (
     DebtorPaymentSerializer,
     DebtorSerializer,
     DirectorCashFlowSerializer,
+    ExpenseTypeSerializer,
     HousePurchasePaymentSerializer,
     HousePurchaseSerializer,
     OpeningSupplierDebtSerializer,
@@ -58,7 +60,7 @@ from apps.finance.services import (
     get_dashboard_summary,
     get_monthly_summary,
 )
-from apps.users.permissions import TransactionalRecordPermission, scope_queryset
+from apps.users.permissions import CatalogPermission, TransactionalRecordPermission, scope_queryset
 from apps.warehouse.serializers import CancelReasonSerializer
 
 
@@ -209,12 +211,27 @@ class ProjectExpenseFilter(django_filters.FilterSet):
         fields = ["project", "category", "payment_method", "is_cancelled"]
 
 
+class ExpenseTypeViewSet(viewsets.ModelViewSet):
+    queryset = ExpenseType.objects.filter(is_cancelled=False)
+    serializer_class = ExpenseTypeSerializer
+    permission_classes = [CatalogPermission]
+    pagination_class = None
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
 class ProjectExpenseViewSet(viewsets.ModelViewSet):
     serializer_class = ProjectExpenseSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = ProjectExpenseFilter
     search_fields = ["title", "notes"]
     ordering_fields = ["id", "date", "title", "category", "project__name", "amount_uzs"]
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["expense_type_map"] = dict(ExpenseType.objects.values_list("code", "name"))
+        return ctx
 
     def get_queryset(self):
         qs = ProjectExpense.objects.select_related("project", "created_by").all()

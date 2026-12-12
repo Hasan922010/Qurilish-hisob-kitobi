@@ -1,6 +1,9 @@
+import { useQuery } from "@tanstack/react-query";
+import { apiClient } from "../../api/client";
 import { NumericInput } from "../NumericInput";
 import { SearchableSelect, type SelectOption } from "../SearchableSelect";
 import { formatMoney } from "../../utils/format";
+import type { ExpenseType } from "../../types";
 import { calcUzs, ExcelSheetFrame, RowActionButtons } from "./ExcelSheetFrame";
 import {
   OneCHeaderStrip,
@@ -81,6 +84,21 @@ export function DeskFinanceSheets({
   readyRevenue,
   revTotalSum,
 }: DeskFinanceSheetsProps) {
+  const { data: expenseTypes } = useQuery<ExpenseType[]>({
+    queryKey: ["expense-types"],
+    queryFn: async () => (await apiClient.get("/finance/expense-types/")).data,
+  });
+  const expTypeOptions =
+    expenseTypes && expenseTypes.length > 0
+      ? expenseTypes.map((et) => ({ code: et.code, name: et.name }))
+      : [
+          { code: "EXTRA", name: "Qo'shimcha xarajatlar" },
+          { code: "MACHINERY", name: "Texnika" },
+          { code: "LOGISTICS", name: "Transport" },
+          { code: "UTILITIES", name: "Kommunal" },
+          { code: "OTHER", name: "Boshqa" },
+        ];
+
   if (tab === "payment") {
     return (
       <ExcelSheetFrame
@@ -497,11 +515,11 @@ export function DeskFinanceSheets({
                     onChange={(e) => extOps.updateRow(idx, { expense_category: e.target.value })}
                     className="excel-cell-input"
                   >
-                    <option value="EXTRA">Qo&apos;shimcha xarajatlar</option>
-                    <option value="MACHINERY">Texnika</option>
-                    <option value="LOGISTICS">Transport</option>
-                    <option value="UTILITIES">Kommunal</option>
-                    <option value="OTHER">Boshqa</option>
+                    {expTypeOptions.map((et) => (
+                      <option key={et.code} value={et.code}>
+                        {et.name}
+                      </option>
+                    ))}
                   </select>
                 </td>
                 <td>

@@ -10,7 +10,11 @@ ENV VITE_WS_URL=$VITE_WS_URL
 RUN npm run build
 
 FROM nginx:1.27-alpine
+RUN apk add --no-cache openssl
+COPY nginx-locations.conf /etc/nginx/snippets/app-locations.conf
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY 40-ssl.sh /docker-entrypoint.d/40-ssl.sh
+RUN chmod +x /docker-entrypoint.d/40-ssl.sh
 COPY --from=builder /app/dist /usr/share/nginx/html
-EXPOSE 80
+EXPOSE 80 443
 CMD ["nginx", "-g", "daemon off;"]

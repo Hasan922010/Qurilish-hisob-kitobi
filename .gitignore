@@ -228,3 +228,4 @@ frontend/dist/
 backups/*.sql.gz
 backend/staticfiles/
 backend/media/
+ssl/

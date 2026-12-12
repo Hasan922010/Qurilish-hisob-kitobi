@@ -44,6 +44,7 @@ jobs:
             --exclude='backend/staticfiles' \
             --exclude='frontend/dist' \
             --exclude='backups' \
+            --exclude='ssl' \
             --exclude='.env' \
             -e "ssh ${SSH_OPTS}" \
             ./ "${DEPLOY_USER}@${DEPLOY_HOST}:/opt/qurilish-hisob-kitobi/"

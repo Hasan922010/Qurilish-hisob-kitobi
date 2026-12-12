@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { Plus, X } from "lucide-react";
+import { apiClient, extractErrorMessage } from "../../api/client";
 import { NumericInput } from "../NumericInput";
 import { SearchableSelect, type SelectOption } from "../SearchableSelect";
 import { formatMoney, formatQty } from "../../utils/format";
@@ -18,13 +21,16 @@ import {
   type TransferDocHeader,
   type TransferRow,
 } from "./DeskCommon";
-import type { Material, ProjectStock } from "../../types";
+import type { Material, MaterialCategory, ProjectStock } from "../../types";
 
 interface DeskWarehouseSheetsProps {
   tab: "income" | "expense" | "transfer";
   saving: boolean;
   error: string;
   matList: Material[];
+  categories: MaterialCategory[];
+  categoryFilter?: string;
+  onMaterialCreated: (material: Material) => void;
   projectOptions: SelectOption[];
   materialOptions: SelectOption[];
   supplierOptions: SelectOption[];
@@ -52,6 +58,9 @@ export function DeskWarehouseSheets({
   saving,
   error,
   matList,
+  categories,
+  categoryFilter = "",
+  onMaterialCreated,
   projectOptions,
   materialOptions,
   supplierOptions,
@@ -73,8 +82,91 @@ export function DeskWarehouseSheets({
   trOps,
   readyTransfer,
 }: DeskWarehouseSheetsProps) {
+  const [matModalRowIdx, setMatModalRowIdx] = useState<number | null>(null);
+  const [matSaving, setMatSaving] = useState(false);
+  const [matErr, setMatErr] = useState("");
+  const [newMat, setNewMat] = useState({
+    category: "",
+    name: "",
+    unit: "dona",
+    secondary_unit: "",
+    secondary_per_unit: "",
+    standard_length_m: "",
+  });
+
+  const openQuickMatModal = (rowIdx: number, initialName = "") => {
+    const matchedCat =
+      (categoryFilter && categories.find((c) => c.code.toUpperCase() === categoryFilter.toUpperCase())) ||
+      categories[0];
+    setMatErr("");
+    setNewMat({
+      category: matchedCat ? String(matchedCat.id) : "",
+      name: initialName,
+      unit: matchedCat?.unit_label || "dona",
+      secondary_unit: matchedCat?.secondary_unit_label || "",
+      secondary_per_unit: "",
+      standard_length_m: "",
+    });
+    setMatModalRowIdx(rowIdx);
+  };
+
+  useEffect(() => {
+    if (matModalRowIdx === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMatModalRowIdx(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [matModalRowIdx]);
+
+  const handleQuickCreateMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (matModalRowIdx === null) return;
+    setMatErr("");
+    if (!newMat.category) {
+      setMatErr("Kategoriyani tanlang.");
+      return;
+    }
+    if (!newMat.name.trim()) {
+      setMatErr("Mahsulot nomini kiriting.");
+      return;
+    }
+    if (!newMat.unit.trim()) {
+      setMatErr("Asosiy o'lchov birligini kiriting.");
+      return;
+    }
+    setMatSaving(true);
+    try {
+      const payload = {
+        category: Number(newMat.category),
+        name: newMat.name.trim(),
+        unit: newMat.unit.trim(),
+        secondary_unit: newMat.secondary_unit.trim(),
+        secondary_per_unit:
+          newMat.secondary_unit.trim() && newMat.secondary_per_unit ? newMat.secondary_per_unit : "0.000000",
+        standard_length_m: newMat.standard_length_m ? newMat.standard_length_m : "0.000",
+      };
+      const res = await apiClient.post<Material>("/warehouse/materials/", payload);
+      const created = res.data;
+      onMaterialCreated(created);
+      const currentQty = incomeRows[matModalRowIdx]?.quantity ?? "";
+      incOps.updateRow(matModalRowIdx, {
+        material: String(created.id),
+        input_unit: created.unit,
+        secondary_quantity: calcSecondary(currentQty, created),
+        size_spec: "",
+      });
+      setMatModalRowIdx(null);
+    } catch (err) {
+      setMatErr(extractErrorMessage(err));
+    } finally {
+      setMatSaving(false);
+    }
+  };
+
   if (tab === "income") {
     return (
+      <>
       <ExcelSheetFrame
         title="Mahsulot kirimi (1C Hujjat + Excel jadval)"
         rowCount={incomeRows.length}
@@ -202,7 +294,19 @@ export function DeskWarehouseSheets({
         <thead>
           <tr>
             <th className="w-9 text-center">№</th>
-            <th className="min-w-[215px]">Material *</th>
+            <th className="min-w-[215px]">
+              <div className="flex items-center justify-between gap-1.5">
+                <span>Material *</span>
+                <button
+                  type="button"
+                  onClick={() => openQuickMatModal(0, "")}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-300 text-[#107C41] text-[10.5px] font-semibold hover:bg-emerald-100"
+                >
+                  <Plus className="w-3 h-3" aria-hidden="true" />
+                  <span>Yangi</span>
+                </button>
+              </div>
+            </th>
             <th className="min-w-[185px]">Yetkazib beruvchi *</th>
             <th className="min-w-[105px] text-right">Miqdor *</th>
             <th className="min-w-[115px]">Qo&apos;sh. / Razmer</th>
@@ -235,6 +339,8 @@ export function DeskWarehouseSheets({
                     }}
                     options={materialOptions}
                     searchPlaceholder="Material izlash..."
+                    onCreateNew={(q) => openQuickMatModal(idx, q)}
+                    createNewLabel="Yangi mahsulot qo'shish"
                   />
                 </td>
                 <td>
@@ -356,6 +462,158 @@ export function DeskWarehouseSheets({
           </tr>
         </tfoot>
       </ExcelSheetFrame>
+
+      {matModalRowIdx !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setMatModalRowIdx(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="quick-mat-title"
+            className="surface-card w-full max-w-md bg-white shadow-xl overflow-hidden"
+          >
+            <div className="px-4 py-2.5 bg-[#107C41] text-white flex items-center justify-between gap-2">
+              <h2 id="quick-mat-title" className="text-[14px] font-bold">
+                Yangi mahsulot qo&apos;shish ({matModalRowIdx + 1}-qatorga)
+              </h2>
+              <button
+                type="button"
+                aria-label="Oynani yopish"
+                onClick={() => setMatModalRowIdx(null)}
+                className="p-1 rounded hover:bg-white/15"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleQuickCreateMaterial} className="p-4 space-y-3">
+              {matErr && (
+                <div role="alert" className="px-3 py-2 rounded bg-red-50 border border-red-200 text-red-700 text-[12px]">
+                  {matErr}
+                </div>
+              )}
+              <div>
+                <label htmlFor="qm-cat" className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Kategoriya *
+                </label>
+                <select
+                  id="qm-cat"
+                  value={newMat.category}
+                  onChange={(e) => {
+                    const cat = categories.find((c) => String(c.id) === e.target.value);
+                    setNewMat((p) => ({
+                      ...p,
+                      category: e.target.value,
+                      unit: cat?.unit_label || p.unit,
+                      secondary_unit: cat?.secondary_unit_label || "",
+                    }));
+                  }}
+                  className="excel-input w-full text-[13px]"
+                >
+                  <option value="">Tanlang...</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.unit_label})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label htmlFor="qm-name" className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Mahsulot nomi *
+                  </label>
+                  <input
+                    id="qm-name"
+                    type="text"
+                    autoFocus
+                    placeholder="Masalan: Sement M400"
+                    value={newMat.name}
+                    onChange={(e) => setNewMat((p) => ({ ...p, name: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="qm-unit" className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Birlik *
+                  </label>
+                  <input
+                    id="qm-unit"
+                    type="text"
+                    placeholder="dona / tonna / m3"
+                    value={newMat.unit}
+                    onChange={(e) => setNewMat((p) => ({ ...p, unit: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-[#E2E8F0] grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label htmlFor="qm-sec-unit" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Qo&apos;sh. birlik
+                  </label>
+                  <input
+                    id="qm-sec-unit"
+                    type="text"
+                    placeholder="qop / metr / m3"
+                    value={newMat.secondary_unit}
+                    onChange={(e) => setNewMat((p) => ({ ...p, secondary_unit: e.target.value }))}
+                    className="excel-input w-full text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="qm-sec-rate" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    1 {newMat.unit || "birlik"} = ? {newMat.secondary_unit || "qo'sh"}
+                  </label>
+                  <NumericInput
+                    id="qm-sec-rate"
+                    mode="factor"
+                    min={0}
+                    placeholder="0"
+                    value={newMat.secondary_per_unit}
+                    onValueChange={(v) => setNewMat((p) => ({ ...p, secondary_per_unit: v }))}
+                    className="excel-input w-full text-[12px] text-right"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="qm-std-len" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    1 dona uzunlik (m)
+                  </label>
+                  <NumericInput
+                    id="qm-std-len"
+                    mode="quantity"
+                    min={0}
+                    placeholder="12"
+                    value={newMat.standard_length_m}
+                    onValueChange={(v) => setNewMat((p) => ({ ...p, standard_length_m: v }))}
+                    className="excel-input w-full text-[12px] text-right"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+                <button
+                  type="button"
+                  onClick={() => setMatModalRowIdx(null)}
+                  className="excel-btn-secondary"
+                >
+                  Bekor qilish
+                </button>
+                <button type="submit" disabled={matSaving} className="excel-btn-primary">
+                  {matSaving ? "Saqlanmoqda..." : "Saqlash va tanlash"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      </>
     );
   }
 

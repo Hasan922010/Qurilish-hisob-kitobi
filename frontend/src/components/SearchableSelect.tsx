@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Search, X } from "lucide-react";
+import { Check, ChevronDown, Plus, Search, X } from "lucide-react";
 import { filterSelectOptions, type SelectOption } from "../utils/tableHelpers";
 
 export type { SelectOption };
@@ -17,6 +17,8 @@ interface SearchableSelectProps {
   variant?: "cell" | "form";
   className?: string;
   disabled?: boolean;
+  onCreateNew?: (query: string) => void;
+  createNewLabel?: string;
 }
 
 export function SearchableSelect({
@@ -31,6 +33,8 @@ export function SearchableSelect({
   variant = "cell",
   className = "",
   disabled = false,
+  onCreateNew,
+  createNewLabel = "Yangi qo'shish",
 }: SearchableSelectProps) {
   const uid = useId();
   const listboxId = `ss-list-${uid}`;
@@ -255,6 +259,25 @@ export function SearchableSelect({
                 })
               )}
             </div>
+            {onCreateNew && (
+              <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const q = query.trim();
+                    setOpen(false);
+                    onCreateNew(q);
+                  }}
+                  className="w-full text-left px-2 py-1.5 rounded text-[12px] font-semibold text-[#107C41] hover:bg-[#E6F4EA] flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {createNewLabel}
+                    {query.trim() ? `: "${query.trim()}"` : ""}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>,
           document.body
         )}

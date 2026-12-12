@@ -39,7 +39,7 @@ class TransactionalRecordPermission(BasePermission):
 
 
 class CatalogPermission(BasePermission):
-    """Suppliers, Materials, Categories: read for all authenticated, full CRUD for SUPERADMIN (POST Supplier for OPERATOR)."""
+    """Suppliers, Materials, Categories: read for all authenticated, full CRUD for SUPERADMIN (POST Supplier/Material for OPERATOR)."""
 
     allow_operator_create = False
 
@@ -56,4 +56,8 @@ class CatalogPermission(BasePermission):
 
 
 class SupplierPermission(CatalogPermission):
+    allow_operator_create = True
+
+
+class MaterialPermission(CatalogPermission):
     allow_operator_create = True

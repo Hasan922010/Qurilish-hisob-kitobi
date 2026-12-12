@@ -13,6 +13,7 @@ from apps.finance.models import OpeningSupplierDebt, SupplierPayment
 
 from apps.users.permissions import (
     CatalogPermission,
+    MaterialPermission,
     SupplierPermission,
     TransactionalRecordPermission,
     scope_queryset,
@@ -103,7 +104,7 @@ class MaterialCategoryViewSet(viewsets.ModelViewSet):
 class MaterialViewSet(viewsets.ModelViewSet):
     queryset = Material.objects.select_related("category").filter(is_cancelled=False)
     serializer_class = MaterialSerializer
-    permission_classes = [CatalogPermission]
+    permission_classes = [MaterialPermission]
     filterset_fields = ["category", "category__code"]
     search_fields = ["name"]
     pagination_class = None

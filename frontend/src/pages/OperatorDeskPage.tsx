@@ -832,6 +832,15 @@ export function OperatorDeskPage() {
           saving={saving}
           error={error}
           matList={matList}
+          categories={catList}
+          categoryFilter={categoryFilter}
+          onMaterialCreated={(newMat) => {
+            queryClient.setQueryData<Material[]>(["materials"], (old = []) =>
+              old.some((m) => m.id === newMat.id) ? old : [...old, newMat]
+            );
+            queryClient.invalidateQueries({ queryKey: ["materials"] });
+            addToast("success", `"${newMat.name}" qo'shildi va tanlandi!`);
+          }}
           projectOptions={projectOptions}
           materialOptions={materialOptions}
           supplierOptions={supplierOptions}

@@ -1871,4 +1871,47 @@ class FilterAndTotalsTests(TestCase):
             status.HTTP_400_BAD_REQUEST,
         )
 
+    def test_dashboard_with_today_expense_and_operator_material_create(self):
+        from django.utils import timezone
+
+        today_str = timezone.localdate().isoformat()
+        self.client.force_authenticate(user=self.admin)
+        exp_res = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "project": self.proj_a.id,
+                "category": "EXTRA",
+                "title": "Bugungi texnika xarajati",
+                "amount": "900000.00",
+                "currency": "UZS",
+                "payment_method": "CASH",
+                "date": today_str,
+            },
+            format="json",
+        )
+        self.assertEqual(exp_res.status_code, status.HTTP_201_CREATED)
+
+        dash = self.client.get("/api/finance/dashboard/")
+        self.assertEqual(dash.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash.data["summary_totals"]["extra_expense_uzs"], "900000.00")
+        self.assertEqual(dash.data["today_expense_uzs"], "900000.00")
+
+        daily = self.client.get("/api/finance/daily-expenses/", {"date": today_str})
+        self.assertEqual(daily.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(daily.data["items"]), 1)
+
+        op = User.objects.create_user("mat_op", password="password123", role=UserRole.OPERATOR)
+        self.client.force_authenticate(user=op)
+        cat_id = self.mat.category_id
+        mat_create = self.client.post(
+            "/api/warehouse/materials/",
+            {"category": cat_id, "name": "Tez qo'shilgan g'isht", "unit": "dona"},
+            format="json",
+        )
+        self.assertEqual(mat_create.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            self.client.delete(f"/api/warehouse/materials/{mat_create.data['id']}/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
 

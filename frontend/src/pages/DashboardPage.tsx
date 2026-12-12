@@ -24,7 +24,7 @@ export function DashboardPage() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const setSelectedProjectId = useUIStore((s) => s.setSelectedProjectId);
 
-  const { data, isLoading, refetch } = useQuery<DashboardResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<DashboardResponse>({
     queryKey: ["dashboard", selectedProjectId],
     queryFn: async () => {
       const params = selectedProjectId ? { project: selectedProjectId } : {};
@@ -168,6 +168,14 @@ export function DashboardPage() {
       </div>
 
       {/* 4 Clean Executive KPI Cards (Hero Number + 2 Compact Lines) */}
+      {isError && (
+        <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
+          <span>Asosiy panel ma&apos;lumotlarini yuklashda xatolik yuz berdi.</span>
+          <button type="button" onClick={() => refetch()} className="excel-btn-secondary text-[12px]">
+            Qayta yuklash
+          </button>
+        </div>
+      )}
       {isLoading ? (
         <div className="surface-card p-8 text-center text-slate-600">Ma&apos;lumotlar yuklanmoqda...</div>
       ) : (

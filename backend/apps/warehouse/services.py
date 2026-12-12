@@ -105,6 +105,14 @@ def _resolve_movement_data(validated_data: dict, with_price: bool = False) -> di
         elif mat.secondary_unit.lower() == "metr" and mat.secondary_per_unit > 0:
             ratio = mat.standard_length_m / mat.secondary_per_unit
             sec_qty = quantize_money(in_qty * mat.standard_length_m)
+    elif lower_in == "metr" and mat.standard_length_m > 0 and mat.unit.lower() == "dona":
+        ratio = Decimal("1") / mat.standard_length_m
+        base_preview = quantize_money(in_qty * ratio)
+        sec_qty = (
+            quantize_money(base_preview * mat.secondary_per_unit)
+            if mat.secondary_unit and mat.secondary_per_unit > 0
+            else data.get("secondary_quantity")
+        )
 
     if ratio is None or ratio <= 0:
         raise ValidationError({"input_unit": f"'{input_unit}' birligi '{mat.name}' uchun sozlanmagan."})

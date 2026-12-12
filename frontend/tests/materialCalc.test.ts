@@ -66,6 +66,22 @@ test("materialCalc: cubic, weight, rebar physics and name inference", () => {
   assert.equal(revFromKg.lengthM, 633);
   assert.equal(revFromKg.pieces, 52.75);
 
+  // Plita (base unit dona + standard_length_m=4.8) allows entering in metr as well
+  const plitaMat = {
+    unit: "dona",
+    secondary_unit: "tonna",
+    secondary_per_unit: "1.650000",
+    standard_length_m: "4.800",
+  };
+  assert.deepEqual(
+    getAvailableInputUnits(plitaMat).map((u) => u.unit),
+    ["dona", "tonna", "metr"]
+  );
+  assert.deepEqual(convertInputQtyToBase(plitaMat, "metr", 48), {
+    baseQty: 10,
+    secondaryQty: 16.5,
+  });
+
   // Non-standard steel sheet: 2500 x 1250 x 4 mm * 7850 kg/m3 = 0.0125 m3 = 98.125 kg per sheet
   const sheet = calcCustomMaterialFormula({
     shape: "box",

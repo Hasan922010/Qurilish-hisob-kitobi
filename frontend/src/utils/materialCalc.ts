@@ -104,6 +104,11 @@ export function getAvailableInputUnits(mat?: MaterialUnitLike): InputUnitOption[
       options.push({ unit: pieceLabel, label: pieceLabel, factorToBase: stdLen });
     } else if (secUnit.toLowerCase() === "metr" && secFactor > 0) {
       options.push({ unit: pieceLabel, label: pieceLabel, factorToBase: stdLen / secFactor });
+    } else if (
+      mat.unit.toLowerCase() === "dona" &&
+      !options.some((o) => o.unit.toLowerCase() === "metr")
+    ) {
+      options.push({ unit: "metr", label: "metr", factorToBase: 1 / stdLen });
     }
   }
   return options;

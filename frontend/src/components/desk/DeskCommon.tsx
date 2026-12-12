@@ -278,22 +278,41 @@ export function SecondaryOrPreviewCell({
   onSizeSpecChange?: (v: string) => void;
 }) {
   const uid = useId();
-  if (onSizeSpecChange && mat?.category_code === "PLITA") {
-    return (
-      <input
-        id={`spec-${uid}`}
-        name={`size_spec_${idx}`}
-        aria-label={`Plita razmeri (${idx + 1}-qator)`}
-        type="text"
-        placeholder="600x120"
-        value={sizeSpec ?? ""}
-        onChange={(e) => onSizeSpecChange(e.target.value)}
-        className="excel-cell-input"
-      />
-    );
-  }
   const opts = getAvailableInputUnits(mat);
   const activeUnit = inputUnit && opts.some((o) => o.unit === inputUnit) ? inputUnit : mat?.unit ?? "";
+  if (onSizeSpecChange && mat?.category_code === "PLITA") {
+    const qtyNum = Number(quantity || 0);
+    const stdLen = Number(mat.standard_length_m || 0);
+    const conv = activeUnit && activeUnit !== mat.unit ? convertInputQtyToBase(mat, activeUnit, qtyNum) : null;
+    const directMeters = activeUnit === mat.unit && stdLen > 0 && qtyNum > 0 ? qtyNum * stdLen : 0;
+    return (
+      <div className="space-y-0.5">
+        <input
+          id={`spec-${uid}`}
+          name={`size_spec_${idx}`}
+          aria-label={`Plita razmeri (${idx + 1}-qator)`}
+          type="text"
+          placeholder="600x120"
+          value={sizeSpec ?? ""}
+          onChange={(e) => onSizeSpecChange(e.target.value)}
+          className="excel-cell-input"
+        />
+        {conv && conv.baseQty > 0 && (
+          <div className="text-[10.5px] font-semibold text-[#107C41] tabular-nums text-right px-1">
+            = {formatQty(conv.baseQty)} {mat.unit}
+            {conv.secondaryQty && mat.secondary_unit && mat.secondary_unit !== activeUnit
+              ? ` (${formatQty(conv.secondaryQty)} ${mat.secondary_unit})`
+              : ""}
+          </div>
+        )}
+        {directMeters > 0 && (
+          <div className="text-[10.5px] font-semibold text-[#107C41] tabular-nums text-right px-1">
+            = {formatQty(directMeters)} m
+          </div>
+        )}
+      </div>
+    );
+  }
   if (mat && activeUnit && activeUnit !== mat.unit) {
     const conv = convertInputQtyToBase(mat, activeUnit, Number(quantity || 0));
     return (

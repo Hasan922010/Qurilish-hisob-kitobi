@@ -2021,6 +2021,31 @@ class FilterAndTotalsTests(TestCase):
         self.assertEqual(cat_sum["remaining_meters"], "72.00")
         self.assertEqual(p1.data["total_meters"], "60.00")
 
+        # Plita income entered directly in metr (48m of PK 48-12 -> 10 dona, 16.50 tonna, 24M UZS)
+        p_m = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": plita_48.id,
+                "supplier": self.sup.id,
+                "input_unit": "metr",
+                "input_quantity": "48.00",
+                "input_unit_price": "500000.00",
+                "size_spec": "480x120",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "10000000.00",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(p_m.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(p_m.data["quantity"], "10.00")
+        self.assertEqual(p_m.data["secondary_quantity"], "16.50")
+        self.assertEqual(p_m.data["total_price_uzs"], "24000000.00")
+        self.assertEqual(p_m.data["total_meters"], "48.00")
+
         # Custom sheet: 2500x1250x4 mm, steel 7850 kg/m3, 10 sheets -> 981.25 kg
         custom_box = self.client.post(
             "/api/warehouse/materials/calculate/",

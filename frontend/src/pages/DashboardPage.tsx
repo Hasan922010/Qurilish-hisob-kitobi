@@ -184,7 +184,7 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* 4 Clean Executive KPI Cards (Hero Number + 2 Compact Lines) */}
+      {/* Top Executive KPI Cards */}
       {isError && (
         <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
           <span>Asosiy panel ma&apos;lumotlarini yuklashda xatolik yuz berdi.</span>
@@ -196,7 +196,7 @@ export function DashboardPage() {
       {isLoading ? (
         <div className="surface-card p-8 text-center text-slate-600">Ma&apos;lumotlar yuklanmoqda...</div>
       ) : (
-        <section aria-label="Jami va kunlik xarajatlar" className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <section aria-label="Asosiy moliyaviy ko'rsatkichlar" className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* 1. Jami xarajatlar yig'indisi */}
           <button
             type="button"
@@ -246,6 +246,46 @@ export function DashboardPage() {
               <div className="flex justify-between gap-2">
                 <span className="text-slate-600">Bugun shotdan:</span>
                 <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(data?.today_bank_expense_uzs ?? 0)}</span>
+              </div>
+            </div>
+          </button>
+
+          {/* 3. Jami qarzdorlik (Bizning qarz) */}
+          <button
+            type="button"
+            onClick={() => navigate("/reports")}
+            className="surface-card text-left border-t-[3px] border-t-[#D97706] p-3.5 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+          >
+            <div>
+              <div className="text-[12px] font-semibold text-slate-600">
+                Jami qarzdorlik — Bizning qarz (so&apos;m)
+              </div>
+              <div
+                className={`text-[22px] font-bold tabular-nums mt-1 ${
+                  totalDebtRow > 0 ? "text-[#B91C1C]" : "text-[#15803D]"
+                }`}
+              >
+                {formatMoney(totalDebtRow)}
+              </div>
+            </div>
+            <div className="mt-2 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Mahsulot qarzi:</span>
+                <span className="font-semibold text-slate-900 tabular-nums">
+                  {formatMoney(totals?.materials_debt_uzs)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Ishchi haqi qarzi:</span>
+                <span className="font-semibold text-slate-900 tabular-nums">
+                  {formatMoney(totals?.payroll_debt_uzs)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-600">Uylar qarzi:</span>
+                <span className="font-semibold text-slate-900 tabular-nums">
+                  {formatMoney(totals?.houses_debt_uzs)}
+                </span>
               </div>
             </div>
           </button>

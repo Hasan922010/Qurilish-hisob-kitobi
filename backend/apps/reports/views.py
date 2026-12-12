@@ -19,7 +19,13 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from apps.finance.models import ApartmentAllowance, Debtor, DirectorCashFlow, HousePurchase
+from apps.finance.models import (
+    ApartmentAllowance,
+    Debtor,
+    DirectorCashFlow,
+    HousePurchase,
+    WorkerPayroll,
+)
 from apps.users.models import SystemSettings
 from apps.finance.services import (
     _resolve_scope,
@@ -319,6 +325,43 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             rows.append([idx, d.date.isoformat(), d.project.name, d.debtor_name, d.phone or "-", d.reason or "-", d.total_debt_uzs, paid, rem])
         total_row = ["JAMI", "", "", f"{len(rows)} ta qarzdor", "", "", t_tot, t_paid, t_tot - t_paid]
         return title, f"qarzdorlar_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6, 7, 8]
+
+    if report_type == "payroll":
+        qs = WorkerPayroll.objects.select_related("project", "created_by").filter(is_cancelled=False).order_by("-date", "-id")
+        if project_ids is not None:
+            qs = qs.filter(project_id__in=project_ids)
+        if operator_user is not None:
+            qs = qs.filter(created_by=operator_user)
+        if date_from:
+            qs = qs.filter(date__gte=date_from)
+        if date_to:
+            qs = qs.filter(date__lte=date_to)
+        pm_filter = request.query_params.get("payment_method", "").strip()
+        if pm_filter in ("CASH", "BANK_TRANSFER"):
+            qs = qs.filter(payment_method=pm_filter)
+        search_q = request.query_params.get("search", "").strip()
+        if search_q:
+            qs = qs.filter(
+                Q(worker_or_brigade_name__icontains=search_q)
+                | Q(work_description__icontains=search_q)
+                | Q(notes__icontains=search_q)
+            )
+        if for_pdf and qs.count() > 500:
+            raise ValidationError(
+                {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
+            )
+        title = "Ishchilar haqi va brigada hisob-kitobi"
+        headers = ["#", "Sana", "Loyiha", "Ishchi / Brigada", "Ish tavsifi", "To'lov turi", "Hisoblangan (UZS)", "Berilgan (UZS)", "Qarz (UZS)"]
+        rows = []
+        t_acc = Decimal("0.00")
+        t_paid = Decimal("0.00")
+        for idx, w in enumerate(qs.iterator(chunk_size=500), start=1):
+            t_acc += w.accrued_amount_uzs
+            t_paid += w.paid_amount_uzs
+            pm = "Naqd" if w.payment_method == "CASH" else "Shotdan"
+            rows.append([idx, w.date.isoformat(), w.project.name, w.worker_or_brigade_name, w.work_description or "-", pm, w.accrued_amount_uzs, w.paid_amount_uzs, w.accrued_amount_uzs - w.paid_amount_uzs])
+        total_row = ["JAMI", "", "", f"{len(rows)} ta yozuv", "", "", t_acc, t_paid, t_acc - t_paid]
+        return title, f"ishchilar_haqi_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6, 7, 8]
 
     # Default: Dashboard summary (all 16 cards)
     summary = get_dashboard_summary(request.user, project_id=pid)

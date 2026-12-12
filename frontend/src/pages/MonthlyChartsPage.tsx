@@ -31,7 +31,7 @@ export function MonthlyChartsPage() {
   });
 
   const chartData = (data?.months ?? []).map((m) => ({
-    oy: m.month_name.slice(0, 3),
+    oy: m.month_name === "Iyun" || m.month_name === "Iyul" ? m.month_name : m.month_name.slice(0, 3),
     Tushum: Number(m.total_revenue_uzs),
     "Naqd xarajat": Number(m.cash_expense_uzs),
     "Shotdan xarajat": Number(m.bank_expense_uzs),

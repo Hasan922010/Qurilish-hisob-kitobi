@@ -1706,5 +1706,9 @@ class FilterAndTotalsTests(TestCase):
         self.assertEqual(rep_dc.status_code, status.HTTP_200_OK)
         rep_deb = self.client.get("/api/reports/export/excel/", {"report": "debtors"})
         self.assertEqual(rep_deb.status_code, status.HTTP_200_OK)
+        rep_pay_xlsx = self.client.get("/api/reports/export/excel/", {"report": "payroll"})
+        self.assertEqual(rep_pay_xlsx.status_code, status.HTTP_200_OK)
+        rep_pay_pdf = self.client.get("/api/reports/export/pdf/", {"report": "payroll"})
+        self.assertEqual(rep_pay_pdf.status_code, status.HTTP_200_OK)
 
 

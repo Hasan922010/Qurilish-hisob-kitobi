@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -43,6 +43,8 @@ export function Layout() {
   useRealtimeDashboard();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
@@ -53,6 +55,19 @@ export function Layout() {
   useEffect(() => {
     document.documentElement.classList.toggle("compact-mode", compactTables);
   }, [compactTables]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    drawerRef.current?.querySelector<HTMLButtonElement>('button[aria-label="Menyuni yopish"]')?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMobileOpen(false);
+        menuBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
     queryKey: ["projects"],
@@ -82,7 +97,7 @@ export function Layout() {
   };
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2.5 px-3 py-2 rounded-[5px] text-[13px] transition-colors ${
+    `flex items-center gap-2.5 px-3 py-2 rounded-[5px] text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 ${
       isActive
         ? "bg-[#107C41] text-white font-semibold"
         : "text-slate-700 hover:bg-[#F1F5F9] hover:text-slate-900"
@@ -101,8 +116,11 @@ export function Layout() {
         </div>
         <button
           type="button"
-          onClick={() => setMobileOpen(false)}
-          className="lg:hidden p-1 text-white"
+          onClick={() => {
+            setMobileOpen(false);
+            menuBtnRef.current?.focus();
+          }}
+          className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-[5px] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           aria-label="Menyuni yopish"
         >
           <X className="w-4 h-4" />
@@ -184,6 +202,12 @@ export function Layout() {
 
   return (
     <div className="min-h-screen flex bg-[#F8FAFC] text-slate-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-[#107C41] focus:text-white focus:px-3 focus:py-2 focus:rounded-[5px] focus:text-[13px] focus:font-semibold"
+      >
+        Asosiy kontentga o&apos;tish
+      </a>
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block shrink-0 h-screen sticky top-0">
         {sidebarContent}
@@ -191,7 +215,13 @@ export function Layout() {
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
+        <div
+          ref={drawerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Asosiy menyu"
+          className="fixed inset-0 z-40 lg:hidden flex"
+        >
           <div className="fixed inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
           <div className="relative z-50 h-full">{sidebarContent}</div>
         </div>
@@ -203,15 +233,16 @@ export function Layout() {
         <header className="h-12 bg-white border-b border-[#E2E8F0] px-3 lg:px-5 flex items-center justify-between gap-2 sticky top-0 z-20">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
+              ref={menuBtnRef}
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden min-w-[34px] min-h-[34px] rounded-[5px] flex items-center justify-center border border-[#CBD5E1] bg-white text-slate-700"
+              className="lg:hidden min-w-[40px] min-h-[40px] shrink-0 rounded-[5px] flex items-center justify-center border border-[#CBD5E1] bg-white text-slate-700"
               aria-label="Menyuni ochish"
             >
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="max-w-[270px] w-full">
+            <div className="max-w-[270px] w-full min-w-0 flex-1">
               <SearchableSelect
                 id="topbar-project-filter"
                 ariaLabel="Loyiha (obyekt) filtri"
@@ -269,7 +300,7 @@ export function Layout() {
           </div>
         </header>
 
-        <main className="flex-1 p-3 lg:p-5 max-w-[1440px] w-full mx-auto">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-3 lg:p-5 max-w-[1440px] w-full mx-auto focus:outline-none">
           <Outlet />
         </main>
       </div>

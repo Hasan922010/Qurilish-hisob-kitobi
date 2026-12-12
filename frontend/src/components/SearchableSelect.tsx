@@ -125,11 +125,11 @@ export function SearchableSelect({
 
   const triggerClass =
     variant === "cell"
-      ? "excel-cell-input flex items-center justify-between gap-1 text-left w-full"
-      : "excel-input flex items-center justify-between gap-1.5 text-left py-1.5 text-[12.5px] bg-white w-full";
+      ? "excel-cell-input flex items-center justify-between gap-1 text-left w-full min-w-0"
+      : "excel-input flex items-center justify-between gap-1.5 text-left py-1.5 text-[12.5px] bg-white w-full min-w-0";
 
   return (
-    <div className={`relative flex items-center w-full ${className}`}>
+    <div className={`relative flex items-center w-full min-w-0 ${className}`}>
       <button
         ref={triggerRef}
         id={id}
@@ -212,6 +212,7 @@ export function SearchableSelect({
                   }
                 }}
                 aria-label={`${ariaLabel ?? "Ro'yxat"} ichidan qidirish`}
+                aria-activedescendant={renderedItems[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined}
                 placeholder={searchPlaceholder}
                 className="w-full text-[12px] bg-white border border-[#CBD5E1] rounded px-2 py-1 focus:outline-none focus:border-[#107C41]"
               />

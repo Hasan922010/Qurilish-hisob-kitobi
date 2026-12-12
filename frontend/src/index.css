@@ -10,6 +10,11 @@
     font-size: 13.5px;
     line-height: 1.45;
   }
+  input::placeholder,
+  textarea::placeholder {
+    color: #64748b;
+    opacity: 1;
+  }
 }
 
 @layer components {
@@ -80,6 +85,14 @@
   .compact-mode .excel-table td,
   .compact-mode .excel-table tfoot td {
     @apply px-2 py-1;
+  }
+}
+
+@media (max-width: 767px) {
+  .excel-btn-primary,
+  .excel-btn-secondary,
+  .excel-input {
+    min-height: 40px;
   }
 }
 

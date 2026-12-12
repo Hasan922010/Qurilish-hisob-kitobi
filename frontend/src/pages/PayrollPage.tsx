@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, FolderOpen, Plus, RotateCcw, Search } from "lucide-react";
-import { apiClient, extractErrorMessage } from "../api/client";
+import { Ban, Download, FileText, FolderOpen, Plus, RotateCcw, Search } from "lucide-react";
+import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
@@ -152,6 +152,48 @@ export function PayrollPage() {
                 <span>Yangi yozuv</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() =>
+                downloadReport(
+                  "excel",
+                  {
+                    report: "payroll",
+                    project: selectedProjectId,
+                    date_from: dateFrom || undefined,
+                    date_to: dateTo || undefined,
+                    payment_method: paymentMethod || undefined,
+                    search: search || undefined,
+                  },
+                  "ishchilar_haqi.xlsx"
+                )
+              }
+              className="excel-btn-secondary"
+            >
+              <Download className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
+              <span>Excel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadReport(
+                  "pdf",
+                  {
+                    report: "payroll",
+                    project: selectedProjectId,
+                    date_from: dateFrom || undefined,
+                    date_to: dateTo || undefined,
+                    payment_method: paymentMethod || undefined,
+                    search: search || undefined,
+                  },
+                  "ishchilar_haqi.pdf"
+                )
+              }
+              className="excel-btn-secondary"
+            >
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>PDF</span>
+            </button>
           </div>
         </div>
 
@@ -263,7 +305,7 @@ export function PayrollPage() {
           </div>
         </div>
         <div className="p-3">
-          <div className="text-[11.5px] font-medium text-slate-600">Ishchilardan qarz (UZS)</div>
+          <div className="text-[11.5px] font-medium text-slate-600">Ishchilarga qarz (UZS)</div>
           <div className={`text-[17px] font-bold tabular-nums mt-0.5 ${summaryDebt > 0 ? "text-[#B91C1C]" : "text-slate-800"}`}>
             {formatMoney(summaryDebt)}
           </div>

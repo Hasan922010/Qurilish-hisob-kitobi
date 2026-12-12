@@ -112,7 +112,7 @@ export function ExcelSheetFrame({
             className="excel-btn-secondary text-[12px] py-1"
           >
             <Plus className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
-            <span>+ Qator</span>
+            <span>Qator</span>
           </button>
           <button
             type="button"

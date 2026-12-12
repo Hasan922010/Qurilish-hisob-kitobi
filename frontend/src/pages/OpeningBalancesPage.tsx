@@ -903,6 +903,7 @@ export function OpeningBalancesPage() {
                     <NumericInput
                       id="deb-total"
                       name="total_debt"
+                      aria-label="Qarz summasi"
                       mode="currency"
                       min={0.01}
                       required

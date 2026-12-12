@@ -367,6 +367,7 @@ export function MaterialCategoryPage() {
             <span className="text-gray-400">|</span>
             <span className="text-[#B91C1C]">{formatMoney(summary?.debt_uzs)}</span>
           </div>
+          <div className="text-[10.5px] text-slate-500 mt-0.5">Alohida to&apos;lovlar bilan</div>
         </div>
       </div>
 

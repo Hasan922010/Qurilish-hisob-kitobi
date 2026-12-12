@@ -57,7 +57,7 @@ export function LoginPage() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Foydalanuvchi nomini kiriting"
-              className="excel-input w-full"
+              className="excel-input w-full min-h-[42px]"
             />
           </div>
 
@@ -74,7 +74,7 @@ export function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="excel-input w-full"
+              className="excel-input w-full min-h-[42px]"
             />
           </div>
 
@@ -87,7 +87,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="excel-btn-primary w-full justify-center py-2"
+            className="excel-btn-primary w-full justify-center py-2.5 min-h-[42px]"
           >
             <LogIn className="w-4 h-4" />
             <span>{loading ? "Kirilmoqda..." : "Tizimga kirish"}</span>

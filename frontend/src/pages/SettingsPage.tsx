@@ -373,6 +373,7 @@ export function SettingsPage() {
               type="text"
               name="username"
               autoComplete="username"
+              aria-label="Foydalanuvchi nomi"
               value={user?.username ?? ""}
               readOnly
               tabIndex={-1}

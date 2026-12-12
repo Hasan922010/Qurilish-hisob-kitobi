@@ -136,6 +136,7 @@ export function App() {
             <Route path="opening-balances" element={<LazyRoute><OpeningBalancesPage /></LazyRoute>} />
             <Route path="reports" element={<LazyRoute><ReportsPage /></LazyRoute>} />
             <Route path="settings" element={<LazyRoute><SettingsPage /></LazyRoute>} />
+            <Route path="operator" element={<Navigate to="/operator-desk" replace />} />
             <Route
               path="operator-desk"
               element={

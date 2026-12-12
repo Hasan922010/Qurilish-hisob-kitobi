@@ -526,18 +526,18 @@ export function DeskFinanceSheets({
               <tr key={idx}>
                 <td className="excel-row-num">{idx + 1}</td>
                 <td>
-                  <select
-                    aria-label={`Xarajat turi (${idx + 1}-qator)`}
+                  <CatalogSelect
+                    kind="expense_type"
+                    ariaLabel={`Xarajat turi (${idx + 1}-qator)`}
                     value={row.expense_category}
-                    onChange={(e) => extOps.updateRow(idx, { expense_category: e.target.value })}
-                    className="excel-cell-input"
-                  >
-                    {expTypeOptions.map((et) => (
-                      <option key={et.code} value={et.code}>
-                        {et.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => extOps.updateRow(idx, { expense_category: v })}
+                    options={expTypeOptions.map((et) => ({
+                      value: et.code,
+                      label: et.name,
+                      keywords: et.code,
+                    }))}
+                    searchPlaceholder="Xarajat turi izlash..."
+                  />
                 </td>
                 <td>
                   <input

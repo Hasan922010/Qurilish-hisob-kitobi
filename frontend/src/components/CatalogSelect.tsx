@@ -8,9 +8,9 @@ import { useUIStore } from "../store/useUIStore";
 import { todayISO } from "../utils/format";
 import { NumericInput } from "./NumericInput";
 import { SearchableSelect, type SelectOption } from "./SearchableSelect";
-import type { Brigade, ConstructionProject, Material, MaterialCategory, Supplier } from "../types";
+import type { Brigade, ConstructionProject, ExpenseType, Material, MaterialCategory, Supplier } from "../types";
 
-export type CatalogKind = "material" | "supplier" | "project" | "category" | "brigade";
+export type CatalogKind = "material" | "supplier" | "project" | "category" | "brigade" | "expense_type";
 
 const CATALOG_META: Record<
   CatalogKind,
@@ -46,6 +46,12 @@ const CATALOG_META: Record<
     queryKey: "brigades",
     endpoint: "/finance/brigades/",
   },
+  expense_type: {
+    createLabel: "Yangi xarajat turi qo'shish",
+    modalTitle: "Yangi xarajat turi qo'shish",
+    queryKey: "expense-types",
+    endpoint: "/finance/expense-types/",
+  },
 };
 
 function slugCode(name: string, prefix: string): string {
@@ -64,7 +70,7 @@ interface QuickCatalogModalProps {
   initialName?: string;
   defaultCategoryCode?: string;
   onClose: () => void;
-  onCreated: (item: { id: number; name: string }) => void;
+  onCreated: (item: { id: number; name: string; code?: string }) => void;
 }
 
 export function QuickCatalogModal({
@@ -92,7 +98,9 @@ export function QuickCatalogModal({
   const [codeEdited, setCodeEdited] = useState(false);
   const [form, setForm] = useState(() => ({
     name: initialName,
-    code: initialName ? slugCode(initialName, kind === "project" ? "PRJ" : "CAT") : "",
+    code: initialName
+      ? slugCode(initialName, kind === "project" ? "PRJ" : kind === "expense_type" ? "EXP" : "CAT")
+      : "",
     address: "",
     start_date: todayISO(),
     phone: "",
@@ -118,7 +126,9 @@ export function QuickCatalogModal({
         : undefined;
     setForm({
       name: initialName,
-      code: initialName ? slugCode(initialName, kind === "project" ? "PRJ" : "CAT") : "",
+      code: initialName
+        ? slugCode(initialName, kind === "project" ? "PRJ" : kind === "expense_type" ? "EXP" : "CAT")
+        : "",
       address: "",
       start_date: todayISO(),
       phone: "",
@@ -148,9 +158,9 @@ export function QuickCatalogModal({
     setForm((p) => ({
       ...p,
       name: nextName,
-      ...(codeEdited || (kind !== "project" && kind !== "category")
+      ...(codeEdited || (kind !== "project" && kind !== "category" && kind !== "expense_type")
         ? {}
-        : { code: slugCode(nextName, kind === "project" ? "PRJ" : "CAT") }),
+        : { code: slugCode(nextName, kind === "project" ? "PRJ" : kind === "expense_type" ? "EXP" : "CAT") }),
     }));
   };
 
@@ -205,6 +215,13 @@ export function QuickCatalogModal({
         secondary_unit_label: form.secondary_unit.trim(),
         is_system: false,
       };
+    } else if (kind === "expense_type") {
+      const code = (form.code.trim() || slugCode(form.name, "EXP")).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+      payload = {
+        name: form.name.trim(),
+        code,
+        display_order: 50,
+      };
     } else {
       payload = {
         name: form.name.trim(),
@@ -216,7 +233,7 @@ export function QuickCatalogModal({
 
     setSaving(true);
     try {
-      const res = await apiClient.post<Material | Supplier | ConstructionProject | MaterialCategory | Brigade>(
+      const res = await apiClient.post<Material | Supplier | ConstructionProject | MaterialCategory | Brigade | ExpenseType>(
         meta.endpoint,
         payload
       );
@@ -238,7 +255,7 @@ export function QuickCatalogModal({
         queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       }
       addToast("success", `"${created.name}" qo'shildi va tanlandi!`);
-      onCreated({ id: created.id, name: created.name });
+      onCreated({ id: created.id, name: created.name, code: "code" in created ? created.code : undefined });
       onClose();
     } catch (error) {
       setErr(extractErrorMessage(error));
@@ -621,6 +638,41 @@ export function QuickCatalogModal({
             </>
           )}
 
+          {kind === "expense_type" && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="sm:col-span-2">
+                <label htmlFor={`${uid}-name`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Xarajat turi nomi *
+                </label>
+                <input
+                  id={`${uid}-name`}
+                  type="text"
+                  autoFocus
+                  placeholder="Masalan: Yoqilg'i / Benzin"
+                  value={form.name}
+                  onChange={(e) => updateName(e.target.value)}
+                  className="excel-input w-full text-[13px]"
+                />
+              </div>
+              <div>
+                <label htmlFor={`${uid}-code`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Kod *
+                </label>
+                <input
+                  id={`${uid}-code`}
+                  type="text"
+                  placeholder="YOQILGI"
+                  value={form.code}
+                  onChange={(e) => {
+                    setCodeEdited(true);
+                    setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }));
+                  }}
+                  className="excel-input w-full text-[13px]"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
             <button type="button" onClick={onClose} className="excel-btn-secondary">
               Bekor qilish
@@ -700,7 +752,9 @@ export function CatalogSelect({
           initialName={initialName}
           defaultCategoryCode={defaultCategoryCode}
           onClose={() => setModalOpen(false)}
-          onCreated={(item) => setPendingSelect(String(item.id))}
+          onCreated={(item) =>
+            setPendingSelect(kind === "expense_type" && item.code ? item.code : String(item.id))
+          }
         />
       )}
     </>

@@ -1105,6 +1105,8 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
         "brigade_cards": get_brigade_summary_cards(project_ids=project_ids, operator_user=operator_user),
         "today_date": today.isoformat(),
         "today_expense_uzs": daily["totals"]["total_uzs"],
+        "today_cash_expense_uzs": daily["totals"]["cash_uzs"],
+        "today_bank_expense_uzs": daily["totals"]["bank_uzs"],
         "project_comparison": comparison,
         "recent_feed": recent_feed,
     }

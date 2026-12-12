@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
+  CalendarDays,
   Download,
   FileText,
   Home,
@@ -132,6 +133,20 @@ export function DashboardPage() {
       l2: "Qaytarilgan:",
       l3: "Qolgan qarz:",
     },
+    {
+      key: "daily",
+      title: "Kunlik xarajat (Bugun)",
+      meta: data?.today_date || "Bugungi kun",
+      cost: data?.today_expense_uzs ?? 0,
+      paid: data?.today_cash_expense_uzs ?? 0,
+      debt: Number(data?.today_bank_expense_uzs ?? 0),
+      route: "/daily-expenses",
+      icon: CalendarDays,
+      l1: "Bugungi jami:",
+      l2: "Naqd:",
+      l3: "Shotdan:",
+      neutralLast: true,
+    },
   ];
 
   return (
@@ -179,113 +194,56 @@ export function DashboardPage() {
       {isLoading ? (
         <div className="surface-card p-8 text-center text-slate-600">Ma&apos;lumotlar yuklanmoqda...</div>
       ) : (
-        <section aria-label="Asosiy moliyaviy ko'rsatkichlar" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          {/* 1. Opshiy sof qoldiq */}
+        <section aria-label="Jami va kunlik xarajatlar" className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {/* 1. Jami xarajatlar yig'indisi */}
           <button
             type="button"
             onClick={() => navigate("/monthly-charts")}
-            className="surface-card text-left border-t-[3px] border-t-[#107C41] p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+            className="surface-card text-left border-t-[3px] border-t-[#B91C1C] p-3.5 hover:border-[#107C41] transition-colors flex flex-col justify-between"
           >
             <div>
-              <div className="text-[12px] font-semibold text-slate-600">Umumiy sof qoldiq (so&apos;m)</div>
-              <div
-                className={`text-[20px] font-bold tabular-nums mt-1 ${
-                  Number(opshiyCard?.net_balance_uzs ?? 0) >= 0 ? "text-[#15803D]" : "text-[#B91C1C]"
-                }`}
-              >
-                {formatMoney(opshiyCard?.net_balance_uzs)}
+              <div className="text-[12px] font-semibold text-slate-600">Jami xarajatlar yig&apos;indisi (so&apos;m)</div>
+              <div className="text-[22px] font-bold tabular-nums mt-1 text-[#B91C1C]">
+                {formatMoney(opshiyCard?.total_expense_uzs)}
               </div>
             </div>
-            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
+            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] grid grid-cols-2 gap-2 text-[12px]">
               <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Yig&apos;ilgan:</span>
-                <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(opshiyCard?.total_revenue_uzs)}</span>
+                <span className="text-slate-600">Naqd xarajat:</span>
+                <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(cashCard?.expense_uzs)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Xarajat:</span>
-                <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(opshiyCard?.total_expense_uzs)}</span>
+                <span className="text-slate-600">Shotdan xarajat:</span>
+                <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(bankCard?.expense_uzs)}</span>
               </div>
             </div>
           </button>
 
-          {/* 2. Naqd kassa */}
+          {/* 2. Bugungi kunlik xarajat */}
           <button
             type="button"
             onClick={() => navigate("/daily-expenses")}
-            className="surface-card text-left p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+            className="surface-card text-left border-t-[3px] border-t-[#107C41] p-3.5 hover:border-[#107C41] transition-colors flex flex-col justify-between"
           >
-            <div>
-              <div className="text-[12px] font-semibold text-slate-600">Naqd kassa qoldig&apos;i (so&apos;m)</div>
-              <div
-                className={`text-[20px] font-bold tabular-nums mt-1 ${
-                  Number(cashCard?.balance_uzs ?? 0) >= 0 ? "text-slate-900" : "text-[#B91C1C]"
-                }`}
-              >
-                {formatMoney(cashCard?.balance_uzs)}
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[12px] font-semibold text-slate-600">
+                  Kunlik xarajat — Bugun ({data?.today_date || ""})
+                </div>
+                <div className="text-[22px] font-bold tabular-nums mt-1 text-slate-900">
+                  {formatMoney(data?.today_expense_uzs)}
+                </div>
               </div>
+              <CalendarDays className="w-4 h-4 text-[#107C41] shrink-0 mt-0.5" aria-hidden="true" />
             </div>
-            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
+            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] grid grid-cols-2 gap-2 text-[12px]">
               <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Kirim:</span>
-                <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(cashCard?.revenue_uzs)}</span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Chiqim:</span>
-                <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(cashCard?.expense_uzs)}</span>
-              </div>
-            </div>
-          </button>
-
-          {/* 3. Bank shoti */}
-          <button
-            type="button"
-            onClick={() => navigate("/daily-expenses")}
-            className="surface-card text-left p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between"
-          >
-            <div>
-              <div className="text-[12px] font-semibold text-slate-600">Shot qoldig&apos;i — Bank (so&apos;m)</div>
-              <div
-                className={`text-[20px] font-bold tabular-nums mt-1 ${
-                  Number(bankCard?.balance_uzs ?? 0) >= 0 ? "text-slate-900" : "text-[#B91C1C]"
-                }`}
-              >
-                {formatMoney(bankCard?.balance_uzs)}
-              </div>
-            </div>
-            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Kirim:</span>
-                <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(bankCard?.revenue_uzs)}</span>
+                <span className="text-slate-600">Bugun naqd:</span>
+                <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(data?.today_cash_expense_uzs ?? 0)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Chiqim:</span>
-                <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(bankCard?.expense_uzs)}</span>
-              </div>
-            </div>
-          </button>
-
-          {/* 4. Jami Qarz & Bugungi xarajat */}
-          <button
-            type="button"
-            onClick={() => navigate("/daily-expenses")}
-            className="surface-card text-left p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between"
-          >
-            <div>
-              <div className="text-[12px] font-semibold text-slate-600">Umumiy qarz (so&apos;m)</div>
-              <div className={`text-[20px] font-bold tabular-nums mt-1 ${totalDebtRow > 0 ? "text-[#B91C1C]" : "text-slate-900"}`}>
-                {formatMoney(totals?.total_debt_uzs)}
-              </div>
-            </div>
-            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Mat / Ish / Uy:</span>
-                <span className="font-semibold text-slate-800 tabular-nums text-right">
-                  {formatMoney(totals?.materials_debt_uzs)} / {formatMoney(totals?.payroll_debt_uzs)} / {formatMoney(totals?.houses_debt_uzs)}
-                </span>
-              </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Bugungi xarajat:</span>
-                <span className="font-semibold text-[#B91C1C] tabular-nums">{formatMoney(data?.today_expense_uzs)}</span>
+                <span className="text-slate-600">Bugun shotdan:</span>
+                <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(data?.today_bank_expense_uzs ?? 0)}</span>
               </div>
             </div>
           </button>
@@ -342,7 +300,11 @@ export function DashboardPage() {
                     <span className="text-slate-600">{("l3" in item && item.l3) || "Qarz:"}</span>
                     <span
                       className={`font-semibold tabular-nums ${
-                        item.debt > 0 ? "text-[#B91C1C]" : "text-slate-600"
+                        "neutralLast" in item && item.neutralLast
+                          ? "text-slate-900"
+                          : item.debt > 0
+                          ? "text-[#B91C1C]"
+                          : "text-slate-600"
                       }`}
                     >
                       {formatMoney(item.debt)}

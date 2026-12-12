@@ -665,6 +665,8 @@ export interface DashboardResponse {
   brigade_cards?: BrigadeCard[];
   today_date: string;
   today_expense_uzs: string;
+  today_cash_expense_uzs?: string;
+  today_bank_expense_uzs?: string;
   project_comparison: ProjectComparisonRow[];
 }
 

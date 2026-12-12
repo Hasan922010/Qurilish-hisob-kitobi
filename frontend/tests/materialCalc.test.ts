@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  calcBidirectionalFromMaterial,
   calcCubicFromDimsMm,
+  calcCustomMaterialFormula,
   calcRebarMetersPerTon,
   calcRebarTon,
   calcTonFromKg,
   convertBetweenInputUnits,
   convertInputQtyToBase,
   getAvailableInputUnits,
+  getCalculatorInputUnits,
   inferSmartCalcMode,
   parseSpecsHintFromName,
 } from "../src/utils/materialCalc";
@@ -55,4 +58,26 @@ test("materialCalc: cubic, weight, rebar physics and name inference", () => {
     quantity: "120",
     unitPrice: "15000",
   });
+
+  assert.ok(getCalculatorInputUnits(rebarMat).some((u) => u.unit === "kg"));
+  const revFromKg = calcBidirectionalFromMaterial(rebarMat, "kg", 1000);
+  assert.ok(revFromKg);
+  assert.equal(revFromKg.weightTon, 1);
+  assert.equal(revFromKg.lengthM, 633);
+  assert.equal(revFromKg.pieces, 52.75);
+
+  // Non-standard steel sheet: 2500 x 1250 x 4 mm * 7850 kg/m3 = 0.0125 m3 = 98.125 kg per sheet
+  const sheet = calcCustomMaterialFormula({
+    shape: "box",
+    lengthMm: 2500,
+    widthMm: 1250,
+    thicknessMm: 4,
+    densityKgM3: 7850,
+    count: 10,
+  });
+  assert.ok(sheet);
+  assert.equal(sheet.unitVolumeM3, 0.0125);
+  assert.equal(sheet.totalVolumeM3, 0.125);
+  assert.equal(sheet.totalWeightKg, 981.25);
+  assert.equal(sheet.totalWeightTon, 0.98125);
 });

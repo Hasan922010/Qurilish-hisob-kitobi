@@ -163,3 +163,157 @@ export function convertBetweenInputUnits(
       : priceStr;
   return { quantity, unitPrice };
 }
+
+export interface DensityPreset {
+  code: string;
+  name: string;
+  densityKgM3: number;
+}
+
+export const MATERIAL_DENSITIES: DensityPreset[] = [
+  { code: "STEEL", name: "Po'lat / Armatura / Profil truba", densityKgM3: 7850 },
+  { code: "CONCRETE", name: "Beton (og'ir M200-M400)", densityKgM3: 2400 },
+  { code: "BRICK", name: "Qizil g'isht (keramik)", densityKgM3: 1800 },
+  { code: "GAZOBLOK", name: "Gazoblok (avtoklav)", densityKgM3: 600 },
+  { code: "TIMBER", name: "Taxta (qarag'ay / quruq)", densityKgM3: 550 },
+  { code: "ALUMINIUM", name: "Alyuminiy", densityKgM3: 2700 },
+  { code: "GLASS", name: "Shisha", densityKgM3: 2500 },
+];
+
+export interface BidirectionalCalcResult {
+  baseUnit: string;
+  baseQuantity: number;
+  secondaryUnit: string | null;
+  secondaryQuantity: number | null;
+  weightKg: number | null;
+  weightTon: number | null;
+  lengthM: number | null;
+  volumeM3: number | null;
+  pieces: number | null;
+}
+
+/** Return all bidirectional calculator input units (including kg/tonna/metr/dona where derivable). */
+export function getCalculatorInputUnits(mat?: MaterialUnitLike): InputUnitOption[] {
+  if (!mat) return [];
+  const opts = getAvailableInputUnits(mat);
+  const hasUnit = (u: string) => opts.some((o) => o.unit.toLowerCase() === u.toLowerCase());
+  const uLow = mat.unit.toLowerCase();
+  const sLow = (mat.secondary_unit || "").trim().toLowerCase();
+  const sFactor = Number(mat.secondary_per_unit || 0);
+  const stdLen = Number(mat.standard_length_m || 0);
+
+  if (!hasUnit("kg")) {
+    if (uLow === "tonna") opts.push({ unit: "kg", label: "kg", factorToBase: 0.001 });
+    else if (sLow === "tonna" && sFactor > 0) opts.push({ unit: "kg", label: "kg", factorToBase: 0.001 / sFactor });
+  }
+  if (!hasUnit("tonna") && sLow === "kg" && sFactor > 0) {
+    opts.push({ unit: "tonna", label: "tonna", factorToBase: 1000 / sFactor });
+  }
+  if (!hasUnit("metr") && uLow === "dona" && stdLen > 0) {
+    opts.push({ unit: "metr", label: "metr", factorToBase: 1 / stdLen });
+  }
+  return opts;
+}
+
+/** Compute weight (kg/ton), length (m), volume (m3), and piece count from a Material and input unit. */
+export function calcBidirectionalFromMaterial(
+  mat: MaterialUnitLike | undefined,
+  inputUnit: string,
+  inputQty: number
+): BidirectionalCalcResult | null {
+  if (!mat || !(inputQty > 0)) return null;
+  const opts = getCalculatorInputUnits(mat);
+  const chosen = opts.find((o) => o.unit.toLowerCase() === (inputUnit || mat.unit).toLowerCase()) ?? opts[0];
+  if (!chosen) return null;
+
+  const uLow = mat.unit.toLowerCase();
+  const secUnit = (mat.secondary_unit || "").trim();
+  const sLow = secUnit.toLowerCase();
+  const sFactor = Number(mat.secondary_per_unit || 0);
+  const stdLen = Number(mat.standard_length_m || 0);
+
+  const baseQty = inputQty * chosen.factorToBase;
+  const secQty = secUnit && sFactor > 0 ? baseQty * sFactor : null;
+
+  let weightTon: number | null = null;
+  let weightKg: number | null = null;
+  if (uLow === "tonna") weightTon = baseQty;
+  else if (sLow === "tonna" && secQty !== null) weightTon = secQty;
+  else if (uLow === "kg") weightKg = baseQty;
+  else if (sLow === "kg" && secQty !== null) weightKg = secQty;
+
+  if (weightTon !== null && weightKg === null) weightKg = weightTon * 1000;
+  else if (weightKg !== null && weightTon === null) weightTon = weightKg / 1000;
+
+  let lengthM: number | null = null;
+  if (uLow === "metr") lengthM = baseQty;
+  else if (sLow === "metr" && secQty !== null) lengthM = secQty;
+  else if (uLow === "dona" && stdLen > 0) lengthM = baseQty * stdLen;
+
+  let pieces: number | null = null;
+  if (uLow === "dona") pieces = baseQty;
+  else if (lengthM !== null && stdLen > 0) pieces = lengthM / stdLen;
+
+  let volumeM3: number | null = null;
+  if (uLow === "kub" || uLow === "m3" || uLow === "m³") volumeM3 = baseQty;
+  else if ((sLow === "kub" || sLow === "m3" || sLow === "m³") && secQty !== null) volumeM3 = secQty;
+
+  return {
+    baseUnit: mat.unit,
+    baseQuantity: round6(baseQty),
+    secondaryUnit: secUnit || null,
+    secondaryQuantity: secQty !== null ? round6(secQty) : null,
+    weightKg: weightKg !== null ? Math.round(weightKg * 100) / 100 : null,
+    weightTon: weightTon !== null ? round6(weightTon) : null,
+    lengthM: lengthM !== null ? Math.round(lengthM * 100) / 100 : null,
+    volumeM3: volumeM3 !== null ? round6(volumeM3) : null,
+    pieces: pieces !== null ? Math.round(pieces * 100) / 100 : null,
+  };
+}
+
+export interface CustomFormulaInput {
+  shape: "box" | "tube";
+  lengthMm: number;
+  widthMm: number;
+  thicknessMm: number;
+  wallMm?: number;
+  densityKgM3: number;
+  count: number;
+}
+
+export interface CustomFormulaResult {
+  unitVolumeM3: number;
+  totalVolumeM3: number;
+  unitWeightKg: number;
+  totalWeightKg: number;
+  totalWeightTon: number;
+  totalLengthM: number;
+}
+
+/** Calculate non-standard sheet/timber/profile volume & weight using Og'irlik = Hajm * Zichlik. */
+export function calcCustomMaterialFormula(input: CustomFormulaInput): CustomFormulaResult | null {
+  const { shape, lengthMm, widthMm, thicknessMm, wallMm = 0, densityKgM3, count } = input;
+  if (!(lengthMm > 0 && widthMm > 0 && thicknessMm > 0 && densityKgM3 > 0 && count > 0)) return null;
+
+  const lenM = lengthMm / 1000;
+  let unitVolumeM3 = 0;
+  if (shape === "tube") {
+    if (!(wallMm > 0 && wallMm * 2 < Math.min(widthMm, thicknessMm))) return null;
+    const areaMm2 = 2 * (widthMm + thicknessMm) * wallMm - 4 * wallMm * wallMm;
+    unitVolumeM3 = (areaMm2 / 1_000_000) * lenM;
+  } else {
+    unitVolumeM3 = (lengthMm * widthMm * thicknessMm) / 1_000_000_000;
+  }
+
+  const totalVolumeM3 = unitVolumeM3 * count;
+  const unitWeightKg = unitVolumeM3 * densityKgM3;
+  const totalWeightKg = totalVolumeM3 * densityKgM3;
+  return {
+    unitVolumeM3: round6(unitVolumeM3),
+    totalVolumeM3: round6(totalVolumeM3),
+    unitWeightKg: round6(unitWeightKg),
+    totalWeightKg: Math.round(totalWeightKg * 100) / 100,
+    totalWeightTon: round6(totalWeightKg / 1000),
+    totalLengthM: Math.round(lenM * count * 100) / 100,
+  };
+}

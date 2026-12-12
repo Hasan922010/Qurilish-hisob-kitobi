@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
   BookOpenCheck,
+  Calculator,
   CalendarDays,
   FileSpreadsheet,
   Home,
@@ -30,6 +31,7 @@ import type { ConstructionProject, Paginated, SystemSettings } from "../types";
 const PRIMARY_NAV = [
   { to: "/", label: "Asosiy panel", icon: LayoutGrid, exact: true },
   { to: "/materials", label: "Qurilish mahsulotlari", icon: Package, exact: false },
+  { to: "/calculator", label: "Kalkulyator", icon: Calculator, exact: false },
   { to: "/payroll", label: "Ishchilar haqi", icon: Users, exact: false },
   { to: "/housing", label: "Uylar va ijara", icon: Home, exact: false },
   { to: "/daily-expenses", label: "Kunlik xarajat", icon: CalendarDays, exact: false },

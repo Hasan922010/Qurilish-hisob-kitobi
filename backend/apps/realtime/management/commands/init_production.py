@@ -34,6 +34,7 @@ class Command(BaseCommand):
         parser.add_argument("--full-name", default=os.getenv("INITIAL_ADMIN_FULL_NAME", "Bosh Administrator"))
         parser.add_argument("--password", default=os.getenv("INITIAL_ADMIN_PASSWORD", ""))
         parser.add_argument("--test-mode", action="store_true", default=False)
+        parser.add_argument("--with-standards", action="store_true", default=False)
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -102,5 +103,15 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.SUCCESS(
                     f"Ishlab chiqarish bazasi tayyor ({created_cats} ta yangi kategoriya, Superadmin mavjud)."
+                )
+            )
+
+        if options["with_standards"]:
+            from apps.warehouse.calculator import seed_standard_materials
+
+            created_mats, total_mats = seed_standard_materials()
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Standart materiallar bazasi yuklandi ({created_mats} ta yangi, jami {total_mats} ta)."
                 )
             )

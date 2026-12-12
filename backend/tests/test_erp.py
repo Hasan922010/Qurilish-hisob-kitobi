@@ -1914,4 +1914,57 @@ class FilterAndTotalsTests(TestCase):
             status.HTTP_403_FORBIDDEN,
         )
 
+    def test_material_calculator_standards_and_custom_density_formula(self):
+        self.client.force_authenticate(user=self.admin)
+
+        presets = self.client.get("/api/warehouse/materials/calculator-presets/")
+        self.assertEqual(presets.status_code, status.HTTP_200_OK)
+        self.assertGreaterEqual(presets.data["presets_count"], 20)
+
+        seeded = self.client.post("/api/warehouse/materials/seed-standards/")
+        self.assertEqual(seeded.status_code, status.HTTP_201_CREATED if seeded.status_code == 201 else status.HTTP_200_OK)
+        self.assertGreaterEqual(seeded.data["created"], 20)
+        # Idempotent second run creates 0 duplicates
+        seeded_again = self.client.post("/api/warehouse/materials/seed-standards/")
+        self.assertEqual(seeded_again.status_code, status.HTTP_200_OK)
+        self.assertEqual(seeded_again.data["created"], 0)
+
+        rebar = Material.objects.get(name="Armatura A500C d12 (11.7m)")
+        fwd = self.client.post(
+            "/api/warehouse/materials/calculate/",
+            {"mode": "standard", "material_id": rebar.id, "input_unit": "metr", "quantity": "1000"},
+            format="json",
+        )
+        self.assertEqual(fwd.status_code, status.HTTP_200_OK)
+        self.assertEqual(fwd.data["weight_kg"], "889.00")
+        self.assertEqual(fwd.data["weight_ton"], "0.8890")
+
+        rev = self.client.post(
+            "/api/warehouse/materials/calculate/",
+            {"mode": "standard", "material_id": rebar.id, "input_unit": "tonna", "quantity": "0.889"},
+            format="json",
+        )
+        self.assertEqual(rev.status_code, status.HTTP_200_OK)
+        self.assertEqual(rev.data["length_m"], "1000.00")
+
+        # Custom sheet: 2500x1250x4 mm, steel 7850 kg/m3, 10 sheets -> 981.25 kg
+        custom_box = self.client.post(
+            "/api/warehouse/materials/calculate/",
+            {
+                "mode": "custom",
+                "shape": "box",
+                "length_mm": "2500",
+                "width_mm": "1250",
+                "thickness_mm": "4",
+                "density_kg_m3": "7850",
+                "count": "10",
+            },
+            format="json",
+        )
+        self.assertEqual(custom_box.status_code, status.HTTP_200_OK)
+        self.assertEqual(custom_box.data["total_volume_m3"], "0.1250")
+        self.assertEqual(custom_box.data["total_weight_kg"], "981.25")
+        self.assertEqual(custom_box.data["total_weight_ton"], "0.9813")
+
+
 

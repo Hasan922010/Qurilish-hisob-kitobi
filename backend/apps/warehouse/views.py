@@ -54,6 +54,13 @@ from apps.warehouse.services import (
     update_material_transfer,
     update_opening_stock,
 )
+from apps.warehouse.calculator import (
+    MATERIAL_DENSITIES,
+    STANDARD_MATERIALS,
+    calculate_custom_material,
+    calculate_standard_material,
+    seed_standard_materials,
+)
 
 
 class SupplierViewSet(viewsets.ModelViewSet):
@@ -127,6 +134,55 @@ class MaterialViewSet(viewsets.ModelViewSet):
             has_links,
             "Bu mahsulot bo'yicha faol harakatlar yoki ombor qoldig'i mavjud.",
         )
+
+    @action(detail=False, methods=["get"], url_path="calculator-presets", permission_classes=[IsAuthenticated])
+    def calculator_presets(self, request):
+        return Response({"densities": MATERIAL_DENSITIES, "presets_count": len(STANDARD_MATERIALS)})
+
+    @action(detail=False, methods=["post"], url_path="seed-standards", permission_classes=[MaterialPermission])
+    def seed_standards(self, request):
+        created_count, total_count = seed_standard_materials(user=request.user)
+        return Response({"created": created_count, "total": total_count})
+
+    @action(detail=False, methods=["post"], url_path="calculate", permission_classes=[IsAuthenticated])
+    def calculate(self, request):
+        data = request.data
+        mode = (data.get("mode") or "standard").strip().lower()
+        if mode == "custom":
+            def _dec(key: str, default=None):
+                raw = data.get(key)
+                if raw is None or str(raw).strip() == "":
+                    if default is not None:
+                        return default
+                    raise ValidationError({key: "Qiymat kiritilishi shart."})
+                try:
+                    return Decimal(str(raw))
+                except (InvalidOperation, ValueError):
+                    raise ValidationError({key: "Noto'g'ri raqam."})
+
+            return Response(
+                calculate_custom_material(
+                    shape=(data.get("shape") or "box").strip().lower(),
+                    length_mm=_dec("length_mm"),
+                    width_mm=_dec("width_mm"),
+                    thickness_mm=_dec("thickness_mm"),
+                    wall_mm=_dec("wall_mm", Decimal("0")),
+                    density_kg_m3=_dec("density_kg_m3"),
+                    count=_dec("count", Decimal("1")),
+                )
+            )
+
+        mat_id = data.get("material_id")
+        if not mat_id:
+            raise ValidationError({"material_id": "Material tanlanishi shart."})
+        mat = Material.objects.filter(pk=mat_id, is_cancelled=False).first()
+        if not mat:
+            raise ValidationError({"material_id": "Material topilmadi."})
+        try:
+            qty = Decimal(str(data.get("quantity") or "0"))
+        except (InvalidOperation, ValueError):
+            raise ValidationError({"quantity": "Miqdor noto'g'ri formatda."})
+        return Response(calculate_standard_material(mat, str(data.get("input_unit") or mat.unit), qty))
 
 
 class MaterialIncomeFilter(django_filters.FilterSet):

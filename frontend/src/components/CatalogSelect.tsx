@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
@@ -145,6 +146,7 @@ export function QuickCatalogModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     setErr("");
     if (!form.name.trim()) {
       setErr("Nomini kiriting.");
@@ -228,9 +230,10 @@ export function QuickCatalogModal({
     }
   };
 
-  return (
+  const modalContent = (
     <div
       className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
+      onKeyDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -553,6 +556,8 @@ export function QuickCatalogModal({
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : modalContent;
 }
 
 interface CatalogSelectProps {

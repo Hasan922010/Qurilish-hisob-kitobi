@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../../api/client";
+import { CatalogSelect } from "../CatalogSelect";
 import { NumericInput } from "../NumericInput";
-import { SearchableSelect, type SelectOption } from "../SearchableSelect";
+import { type SelectOption } from "../SearchableSelect";
 import { formatMoney } from "../../utils/format";
 import type { ExpenseType } from "../../types";
 import { calcUzs, ExcelSheetFrame, RowActionButtons } from "./ExcelSheetFrame";
@@ -180,7 +181,8 @@ export function DeskFinanceSheets({
               <tr key={idx}>
                 <td className="excel-row-num">{idx + 1}</td>
                 <td>
-                  <SearchableSelect
+                  <CatalogSelect
+                    kind="supplier"
                     ariaLabel={`Yetkazib beruvchi (${idx + 1}-qator)`}
                     value={row.supplier}
                     onChange={(v) => payOps.updateRow(idx, { supplier: v })}
@@ -189,7 +191,8 @@ export function DeskFinanceSheets({
                   />
                 </td>
                 <td>
-                  <SearchableSelect
+                  <CatalogSelect
+                    kind="category"
                     ariaLabel={`Kategoriya (${idx + 1}-qator)`}
                     value={row.category}
                     onChange={(v) => payOps.updateRow(idx, { category: v })}

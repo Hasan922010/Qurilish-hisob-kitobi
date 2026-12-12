@@ -6,6 +6,8 @@ import { NumericInput } from "../src/components/NumericInput";
 import { PaginationBar } from "../src/components/PaginationBar";
 import { SearchableSelect } from "../src/components/SearchableSelect";
 import { SortableTh } from "../src/components/SortableTh";
+import { QuickCatalogModal } from "../src/components/CatalogSelect";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 test("NumericInput formats currency, rate, and phone values with proper inputMode", () => {
   const moneyHtml = renderToStaticMarkup(
@@ -74,4 +76,24 @@ test("CancelModal renders dialog semantics only when open", () => {
   assert.match(openHtml, /aria-modal="true"/);
   assert.match(openHtml, /Kirim #1/);
   assert.match(openHtml, /Sabab kamida 3 belgi/);
+});
+
+test("QuickCatalogModal renders supplier and project forms with dialog semantics", () => {
+  const qc = new QueryClient();
+  const supHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <QuickCatalogModal open={true} kind="supplier" initialName="Zavod" onClose={() => {}} onCreated={() => {}} />
+    </QueryClientProvider>
+  );
+  assert.match(supHtml, /role="dialog"/);
+  assert.match(supHtml, /Yangi yetkazib beruvchi qo&#x27;shish|Yangi yetkazib beruvchi/);
+  assert.match(supHtml, /value="Zavod"/);
+
+  const projHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <QuickCatalogModal open={true} kind="project" initialName="Mega City" onClose={() => {}} onCreated={() => {}} />
+    </QueryClientProvider>
+  );
+  assert.match(projHtml, /Yangi loyiha/);
+  assert.match(projHtml, /value="MEGA_CITY"/);
 });

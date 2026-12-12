@@ -23,7 +23,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { useRealtimeDashboard } from "../hooks/useRealtimeDashboard";
 import { roleLabel } from "../utils/format";
-import { SearchableSelect } from "./SearchableSelect";
+import { CatalogSelect } from "./CatalogSelect";
 import { ToastStack } from "./ToastStack";
 import type { ConstructionProject, Paginated, SystemSettings } from "../types";
 
@@ -249,7 +249,8 @@ export function Layout() {
             </button>
 
             <div className="max-w-[270px] w-full min-w-0 flex-1">
-              <SearchableSelect
+              <CatalogSelect
+                kind="project"
                 id="topbar-project-filter"
                 ariaLabel="Loyiha (obyekt) filtri"
                 variant="form"

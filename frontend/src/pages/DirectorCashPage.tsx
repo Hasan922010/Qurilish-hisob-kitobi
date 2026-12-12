@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownLeft, ArrowUpRight, Ban, Download, FileText, Pencil, Plus, RotateCcw, Search, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { CatalogSelect } from "../components/CatalogSelect";
 import { NumericInput } from "../components/NumericInput";
 import { PaginationBar } from "../components/PaginationBar";
-import { SearchableSelect } from "../components/SearchableSelect";
 import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
@@ -344,7 +344,8 @@ export function DirectorCashPage() {
               <label htmlFor="dc-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Loyiha *
               </label>
-              <SearchableSelect
+              <CatalogSelect
+                kind="project"
                 id="dc-project"
                 ariaLabel="Loyiha"
                 variant="form"

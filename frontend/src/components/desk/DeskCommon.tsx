@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { NumericInput } from "../NumericInput";
-import { SearchableSelect, type SelectOption } from "../SearchableSelect";
+import { CatalogSelect } from "../CatalogSelect";
+import { type SelectOption } from "../SearchableSelect";
 import { loadDraft } from "../../utils/drafts";
 import { formatQty, shiftDateISO, todayISO } from "../../utils/format";
 import { convertInputQtyToBase, getAvailableInputUnits } from "../../utils/materialCalc";
@@ -389,7 +390,8 @@ export function OneCHeaderStrip({
         <label htmlFor={`${idPrefix}-project`} className="block text-[11px] font-semibold text-slate-700 mb-1">
           Loyiha *
         </label>
-        <SearchableSelect
+        <CatalogSelect
+          kind="project"
           id={`${idPrefix}-project`}
           ariaLabel="Hujjat loyihasi"
           variant="form"

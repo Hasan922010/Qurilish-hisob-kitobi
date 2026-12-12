@@ -1,0 +1,626 @@
+import { useEffect, useId, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { X } from "lucide-react";
+import { apiClient, extractErrorMessage } from "../api/client";
+import { useAuthStore } from "../store/useAuthStore";
+import { useUIStore } from "../store/useUIStore";
+import { todayISO } from "../utils/format";
+import { NumericInput } from "./NumericInput";
+import { SearchableSelect, type SelectOption } from "./SearchableSelect";
+import type { ConstructionProject, Material, MaterialCategory, Supplier } from "../types";
+
+export type CatalogKind = "material" | "supplier" | "project" | "category";
+
+const CATALOG_META: Record<
+  CatalogKind,
+  { createLabel: string; modalTitle: string; queryKey: string; endpoint: string }
+> = {
+  material: {
+    createLabel: "Yangi mahsulot qo'shish",
+    modalTitle: "Yangi mahsulot qo'shish",
+    queryKey: "materials",
+    endpoint: "/warehouse/materials/",
+  },
+  supplier: {
+    createLabel: "Yangi yetkazib beruvchi qo'shish",
+    modalTitle: "Yangi yetkazib beruvchi qo'shish",
+    queryKey: "suppliers",
+    endpoint: "/warehouse/suppliers/",
+  },
+  project: {
+    createLabel: "Yangi loyiha qo'shish",
+    modalTitle: "Yangi loyiha qo'shish",
+    queryKey: "projects",
+    endpoint: "/projects/",
+  },
+  category: {
+    createLabel: "Yangi kategoriya qo'shish",
+    modalTitle: "Yangi kategoriya qo'shish",
+    queryKey: "categories",
+    endpoint: "/warehouse/categories/",
+  },
+};
+
+function slugCode(name: string, prefix: string): string {
+  const clean = name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 24);
+  return clean || `${prefix}_${Date.now().toString().slice(-4)}`;
+}
+
+interface QuickCatalogModalProps {
+  open: boolean;
+  kind: CatalogKind;
+  initialName?: string;
+  defaultCategoryCode?: string;
+  onClose: () => void;
+  onCreated: (item: { id: number; name: string }) => void;
+}
+
+export function QuickCatalogModal({
+  open,
+  kind,
+  initialName = "",
+  defaultCategoryCode = "",
+  onClose,
+  onCreated,
+}: QuickCatalogModalProps) {
+  const uid = useId();
+  const titleId = `qcm-title-${uid}`;
+  const queryClient = useQueryClient();
+  const addToast = useUIStore((s) => s.addToast);
+  const meta = CATALOG_META[kind];
+
+  const { data: categories = [] } = useQuery<MaterialCategory[]>({
+    queryKey: ["categories"],
+    queryFn: async () => (await apiClient.get("/warehouse/categories/")).data,
+    enabled: open && kind === "material",
+  });
+
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const [codeEdited, setCodeEdited] = useState(false);
+  const [form, setForm] = useState(() => ({
+    name: initialName,
+    code: initialName ? slugCode(initialName, kind === "project" ? "PRJ" : "CAT") : "",
+    address: "",
+    start_date: todayISO(),
+    phone: "",
+    contact_person: "",
+    category: "",
+    unit: "dona",
+    secondary_unit: "",
+    secondary_per_unit: "",
+    standard_length_m: "",
+  }));
+
+  useEffect(() => {
+    if (!open) return;
+    setErr("");
+    setCodeEdited(false);
+    const matchedCat =
+      kind === "material"
+        ? (defaultCategoryCode &&
+            categories.find((c) => c.code.toUpperCase() === defaultCategoryCode.toUpperCase())) ||
+          categories[0]
+        : undefined;
+    setForm({
+      name: initialName,
+      code: initialName ? slugCode(initialName, kind === "project" ? "PRJ" : "CAT") : "",
+      address: "",
+      start_date: todayISO(),
+      phone: "",
+      contact_person: "",
+      category: matchedCat ? String(matchedCat.id) : "",
+      unit: matchedCat?.unit_label || "dona",
+      secondary_unit: matchedCat?.secondary_unit_label || "",
+      secondary_per_unit: "",
+      standard_length_m: "",
+    });
+  }, [open, kind, initialName, defaultCategoryCode, categories]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const updateName = (nextName: string) => {
+    setForm((p) => ({
+      ...p,
+      name: nextName,
+      ...(codeEdited || (kind !== "project" && kind !== "category")
+        ? {}
+        : { code: slugCode(nextName, kind === "project" ? "PRJ" : "CAT") }),
+    }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    if (!form.name.trim()) {
+      setErr("Nomini kiriting.");
+      return;
+    }
+
+    let payload: Record<string, unknown>;
+    if (kind === "material") {
+      if (!form.category) return setErr("Kategoriyani tanlang.");
+      if (!form.unit.trim()) return setErr("Asosiy birlikni kiriting.");
+      payload = {
+        category: Number(form.category),
+        name: form.name.trim(),
+        unit: form.unit.trim(),
+        secondary_unit: form.secondary_unit.trim(),
+        secondary_per_unit:
+          form.secondary_unit.trim() && form.secondary_per_unit ? form.secondary_per_unit : "0.000000",
+        standard_length_m: form.standard_length_m ? form.standard_length_m : "0.000",
+      };
+    } else if (kind === "supplier") {
+      payload = {
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        contact_person: form.contact_person.trim(),
+      };
+    } else if (kind === "project") {
+      const code = (form.code.trim() || slugCode(form.name, "PRJ")).toUpperCase();
+      if (!form.start_date) return setErr("Boshlanish sanasini kiriting.");
+      payload = {
+        name: form.name.trim(),
+        code,
+        address: form.address.trim(),
+        floors_count: 9,
+        blocks_count: 1,
+        start_date: form.start_date,
+        budget_limit: "0",
+        status: "ACTIVE",
+      };
+    } else {
+      const code = (form.code.trim() || slugCode(form.name, "CAT")).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
+      if (!form.unit.trim()) return setErr("Asosiy birlikni kiriting.");
+      payload = {
+        name: form.name.trim(),
+        code,
+        unit_label: form.unit.trim(),
+        secondary_unit_label: form.secondary_unit.trim(),
+        is_system: false,
+      };
+    }
+
+    setSaving(true);
+    try {
+      const res = await apiClient.post<Material | Supplier | ConstructionProject | MaterialCategory>(
+        meta.endpoint,
+        payload
+      );
+      const created = res.data;
+      queryClient.setQueryData([meta.queryKey], (old: unknown) => {
+        if (Array.isArray(old)) {
+          return old.some((x: { id: number }) => x.id === created.id) ? old : [...old, created];
+        }
+        if (old && typeof old === "object" && "results" in old && Array.isArray((old as { results: unknown[] }).results)) {
+          const typed = old as { results: Array<{ id: number }> };
+          return typed.results.some((x) => x.id === created.id)
+            ? old
+            : { ...typed, results: [...typed.results, created] };
+        }
+        return old;
+      });
+      queryClient.invalidateQueries({ queryKey: [meta.queryKey] });
+      if (kind === "project" || kind === "category") {
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      }
+      addToast("success", `"${created.name}" qo'shildi va tanlandi!`);
+      onCreated({ id: created.id, name: created.name });
+      onClose();
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="surface-card w-full max-w-md bg-white shadow-xl overflow-hidden"
+      >
+        <div className="px-4 py-2.5 bg-[#107C41] text-white flex items-center justify-between gap-2">
+          <h2 id={titleId} className="text-[14px] font-bold">
+            {meta.modalTitle}
+          </h2>
+          <button
+            type="button"
+            aria-label="Oynani yopish"
+            onClick={onClose}
+            className="p-1 rounded hover:bg-white/15"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-4 space-y-3">
+          {err && (
+            <div role="alert" className="px-3 py-2 rounded bg-red-50 border border-red-200 text-red-700 text-[12px]">
+              {err}
+            </div>
+          )}
+
+          {kind === "material" && (
+            <>
+              <div>
+                <label htmlFor={`${uid}-cat`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Kategoriya *
+                </label>
+                <select
+                  id={`${uid}-cat`}
+                  value={form.category}
+                  onChange={(e) => {
+                    const cat = categories.find((c) => String(c.id) === e.target.value);
+                    setForm((p) => ({
+                      ...p,
+                      category: e.target.value,
+                      unit: cat?.unit_label || p.unit,
+                      secondary_unit: cat?.secondary_unit_label || "",
+                    }));
+                  }}
+                  className="excel-input w-full text-[13px]"
+                >
+                  <option value="">Tanlang...</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.unit_label})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label htmlFor={`${uid}-name`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Mahsulot nomi *
+                  </label>
+                  <input
+                    id={`${uid}-name`}
+                    type="text"
+                    autoFocus
+                    placeholder="Masalan: Sement M400"
+                    value={form.name}
+                    onChange={(e) => updateName(e.target.value)}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-unit`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Birlik *
+                  </label>
+                  <input
+                    id={`${uid}-unit`}
+                    type="text"
+                    placeholder="dona / tonna / m3"
+                    value={form.unit}
+                    onChange={(e) => setForm((p) => ({ ...p, unit: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+              </div>
+              <div className="pt-2 border-t border-[#E2E8F0] grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label htmlFor={`${uid}-sec-unit`} className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Qo&apos;sh. birlik
+                  </label>
+                  <input
+                    id={`${uid}-sec-unit`}
+                    type="text"
+                    placeholder="qop / metr / m3"
+                    value={form.secondary_unit}
+                    onChange={(e) => setForm((p) => ({ ...p, secondary_unit: e.target.value }))}
+                    className="excel-input w-full text-[12px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-sec-rate`} className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    1 {form.unit || "birlik"} = ? {form.secondary_unit || "qo'sh"}
+                  </label>
+                  <NumericInput
+                    id={`${uid}-sec-rate`}
+                    mode="factor"
+                    min={0}
+                    placeholder="0"
+                    value={form.secondary_per_unit}
+                    onValueChange={(v) => setForm((p) => ({ ...p, secondary_per_unit: v }))}
+                    className="excel-input w-full text-[12px] text-right"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-std-len`} className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    1 dona uzunlik (m)
+                  </label>
+                  <NumericInput
+                    id={`${uid}-std-len`}
+                    mode="quantity"
+                    min={0}
+                    placeholder="12"
+                    value={form.standard_length_m}
+                    onValueChange={(v) => setForm((p) => ({ ...p, standard_length_m: v }))}
+                    className="excel-input w-full text-[12px] text-right"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {kind === "supplier" && (
+            <>
+              <div>
+                <label htmlFor={`${uid}-name`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Yetkazib beruvchi nomi *
+                </label>
+                <input
+                  id={`${uid}-name`}
+                  type="text"
+                  autoFocus
+                  placeholder="Masalan: Ohangaron Sement Zavodi"
+                  value={form.name}
+                  onChange={(e) => updateName(e.target.value)}
+                  className="excel-input w-full text-[13px]"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor={`${uid}-phone`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Telefon
+                  </label>
+                  <NumericInput
+                    id={`${uid}-phone`}
+                    mode="phone"
+                    placeholder="+998 90 ..."
+                    value={form.phone}
+                    onValueChange={(v) => setForm((p) => ({ ...p, phone: v }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-contact`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Mas&apos;ul shaxs
+                  </label>
+                  <input
+                    id={`${uid}-contact`}
+                    type="text"
+                    placeholder="F.I.Sh"
+                    value={form.contact_person}
+                    onChange={(e) => setForm((p) => ({ ...p, contact_person: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {kind === "project" && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label htmlFor={`${uid}-name`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Loyiha nomi *
+                  </label>
+                  <input
+                    id={`${uid}-name`}
+                    type="text"
+                    autoFocus
+                    placeholder="Masalan: Yunusobod Residence"
+                    value={form.name}
+                    onChange={(e) => updateName(e.target.value)}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-code`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Kod *
+                  </label>
+                  <input
+                    id={`${uid}-code`}
+                    type="text"
+                    placeholder="PRJ-1"
+                    value={form.code}
+                    onChange={(e) => {
+                      setCodeEdited(true);
+                      setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }));
+                    }}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor={`${uid}-start`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Boshlanish sanasi *
+                  </label>
+                  <input
+                    id={`${uid}-start`}
+                    type="date"
+                    value={form.start_date}
+                    onChange={(e) => setForm((p) => ({ ...p, start_date: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-addr`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Manzil
+                  </label>
+                  <input
+                    id={`${uid}-addr`}
+                    type="text"
+                    placeholder="Shahar / tuman"
+                    value={form.address}
+                    onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {kind === "category" && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label htmlFor={`${uid}-name`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Kategoriya nomi *
+                  </label>
+                  <input
+                    id={`${uid}-name`}
+                    type="text"
+                    autoFocus
+                    placeholder="Masalan: Izolyatsiya"
+                    value={form.name}
+                    onChange={(e) => updateName(e.target.value)}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-code`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Kod *
+                  </label>
+                  <input
+                    id={`${uid}-code`}
+                    type="text"
+                    placeholder="IZOL"
+                    value={form.code}
+                    onChange={(e) => {
+                      setCodeEdited(true);
+                      setForm((p) => ({ ...p, code: e.target.value.toUpperCase() }));
+                    }}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor={`${uid}-unit`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Asosiy birlik *
+                  </label>
+                  <input
+                    id={`${uid}-unit`}
+                    type="text"
+                    placeholder="dona / rulon / m2"
+                    value={form.unit}
+                    onChange={(e) => setForm((p) => ({ ...p, unit: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-sec-unit`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Qo&apos;shimcha birlik
+                  </label>
+                  <input
+                    id={`${uid}-sec-unit`}
+                    type="text"
+                    placeholder="m2 / kg"
+                    value={form.secondary_unit}
+                    onChange={(e) => setForm((p) => ({ ...p, secondary_unit: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+            <button type="button" onClick={onClose} className="excel-btn-secondary">
+              Bekor qilish
+            </button>
+            <button type="submit" disabled={saving} className="excel-btn-primary">
+              {saving ? "Saqlanmoqda..." : "Saqlash va tanlash"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+interface CatalogSelectProps {
+  kind: CatalogKind;
+  defaultCategoryCode?: string;
+  id?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  emptyLabel?: string;
+  searchPlaceholder?: string;
+  ariaLabel?: string;
+  variant?: "cell" | "form";
+  className?: string;
+  disabled?: boolean;
+}
+
+export function CatalogSelect({
+  kind,
+  defaultCategoryCode,
+  options,
+  onChange,
+  ...rest
+}: CatalogSelectProps) {
+  const role = useAuthStore((s) => s.user?.role);
+  const canCreate =
+    role === "SUPERADMIN" ||
+    (role === "OPERATOR" && (kind === "material" || kind === "supplier"));
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [initialName, setInitialName] = useState("");
+  const [pendingSelect, setPendingSelect] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingSelect) return;
+    if (options.some((o) => o.value === pendingSelect)) {
+      onChange(pendingSelect);
+      setPendingSelect(null);
+    }
+  }, [pendingSelect, options, onChange]);
+
+  return (
+    <>
+      <SearchableSelect
+        {...rest}
+        options={options}
+        onChange={onChange}
+        onCreateNew={
+          canCreate
+            ? (q) => {
+                setInitialName(q);
+                setModalOpen(true);
+              }
+            : undefined
+        }
+        createNewLabel={CATALOG_META[kind].createLabel}
+      />
+      {canCreate && (
+        <QuickCatalogModal
+          open={modalOpen}
+          kind={kind}
+          initialName={initialName}
+          defaultCategoryCode={defaultCategoryCode}
+          onClose={() => setModalOpen(false)}
+          onCreated={(item) => setPendingSelect(String(item.id))}
+        />
+      )}
+    </>
+  );
+}

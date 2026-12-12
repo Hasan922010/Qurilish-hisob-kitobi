@@ -4,9 +4,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, BookOpenCheck, Download, FileText, Package, Pencil, Plus, Search, UserCheck, Users, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { CatalogSelect } from "../components/CatalogSelect";
 import { NumericInput } from "../components/NumericInput";
 import { PaginationBar } from "../components/PaginationBar";
-import { SearchableSelect } from "../components/SearchableSelect";
 import { SortableTh } from "../components/SortableTh";
 import { UnitQtyCell } from "../components/desk/DeskCommon";
 import { useAuthStore } from "../store/useAuthStore";
@@ -472,7 +472,8 @@ export function OpeningBalancesPage() {
                   <label htmlFor="os-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
                     Loyiha *
                   </label>
-                  <SearchableSelect
+                  <CatalogSelect
+                    kind="project"
                     id="os-project"
                     ariaLabel="Loyiha"
                     variant="form"
@@ -485,7 +486,8 @@ export function OpeningBalancesPage() {
                   <label htmlFor="os-material" className="block text-[11px] font-semibold text-slate-700 mb-1">
                     Material *
                   </label>
-                  <SearchableSelect
+                  <CatalogSelect
+                    kind="material"
                     id="os-material"
                     ariaLabel="Material"
                     variant="form"
@@ -685,7 +687,8 @@ export function OpeningBalancesPage() {
                   <label htmlFor="oc-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
                     Loyiha *
                   </label>
-                  <SearchableSelect
+                  <CatalogSelect
+                    kind="project"
                     id="oc-project"
                     ariaLabel="Loyiha"
                     variant="form"
@@ -925,7 +928,8 @@ export function OpeningBalancesPage() {
                   <label htmlFor="deb-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
                     Loyiha *
                   </label>
-                  <SearchableSelect
+                  <CatalogSelect
+                    kind="project"
                     id="deb-project"
                     ariaLabel="Loyiha"
                     variant="form"
@@ -1372,7 +1376,8 @@ export function OpeningBalancesPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label htmlFor="sd-project" className="block text-[11px] font-semibold text-slate-700 mb-1">Loyiha *</label>
-                    <SearchableSelect
+                    <CatalogSelect
+                      kind="project"
                       id="sd-project"
                       ariaLabel="Loyiha"
                       variant="form"
@@ -1383,7 +1388,8 @@ export function OpeningBalancesPage() {
                   </div>
                   <div>
                     <label htmlFor="sd-sup" className="block text-[11px] font-semibold text-slate-700 mb-1">Yetkazib beruvchi *</label>
-                    <SearchableSelect
+                    <CatalogSelect
+                      kind="supplier"
                       id="sd-sup"
                       ariaLabel="Yetkazib beruvchi"
                       variant="form"
@@ -1394,19 +1400,16 @@ export function OpeningBalancesPage() {
                   </div>
                   <div>
                     <label htmlFor="sd-cat" className="block text-[11px] font-semibold text-slate-700 mb-1">Kategoriya *</label>
-                    <select
+                    <CatalogSelect
+                      kind="category"
                       id="sd-cat"
-                      name="category"
-                      required
+                      ariaLabel="Kategoriya"
+                      variant="form"
                       value={supDebtForm.category}
-                      onChange={(e) => setSupDebtForm({ ...supDebtForm, category: e.target.value })}
-                      className="excel-input w-full bg-white"
-                    >
-                      <option value="">Tanlang...</option>
-                      {catList.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => setSupDebtForm({ ...supDebtForm, category: v })}
+                      options={catList.map((c) => ({ value: String(c.id), label: c.name, keywords: c.code }))}
+                      searchPlaceholder="Kategoriya izlash..."
+                    />
                   </div>
                   <div>
                     <label htmlFor="sd-amt" className="block text-[11px] font-semibold text-slate-700 mb-1">Qarz (UZS) *</label>
@@ -1479,7 +1482,8 @@ export function OpeningBalancesPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label htmlFor="wd-project" className="block text-[11px] font-semibold text-slate-700 mb-1">Loyiha *</label>
-                    <SearchableSelect
+                    <CatalogSelect
+                      kind="project"
                       id="wd-project"
                       ariaLabel="Loyiha"
                       variant="form"

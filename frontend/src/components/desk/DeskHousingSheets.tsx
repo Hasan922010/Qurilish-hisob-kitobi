@@ -1,4 +1,5 @@
 import { apiClient } from "../../api/client";
+import { CatalogSelect } from "../CatalogSelect";
 import { NumericInput } from "../NumericInput";
 import { SearchableSelect, type SelectOption } from "../SearchableSelect";
 import { formatMoney } from "../../utils/format";
@@ -162,7 +163,8 @@ export function DeskHousingSheets({
               <tr key={idx}>
                 <td className="excel-row-num">{idx + 1}</td>
                 <td>
-                  <SearchableSelect
+                  <CatalogSelect
+                    kind="project"
                     ariaLabel={`Loyiha (${idx + 1}-qator)`}
                     value={row.project}
                     onChange={(v) => hpOps.updateRow(idx, { project: v })}
@@ -387,6 +389,8 @@ export function DeskHousingSheets({
                     options={houseOptions}
                     placeholder="Uyni tanlang..."
                     searchPlaceholder="Egasi yoki manzil..."
+                    onCreateNew={() => setHousingSub("house_purchase")}
+                    createNewLabel="Yangi uy rasmiylashtirish"
                   />
                 </td>
                 <td className="px-2 text-right font-bold tabular-nums text-[#B91C1C] bg-[#F8FAFC] whitespace-nowrap">
@@ -562,7 +566,8 @@ export function DeskHousingSheets({
             <tr key={idx}>
               <td className="excel-row-num">{idx + 1}</td>
               <td>
-                <SearchableSelect
+                <CatalogSelect
+                  kind="project"
                   ariaLabel={`Loyiha (${idx + 1}-qator)`}
                   value={row.project}
                   onChange={(v) => aaOps.updateRow(idx, { project: v, house_purchase: "" })}
@@ -575,6 +580,8 @@ export function DeskHousingSheets({
                   value={row.house_purchase}
                   emptyLabel="Alohida kishi"
                   options={projHouseOpts}
+                  onCreateNew={() => setHousingSub("house_purchase")}
+                  createNewLabel="Yangi uy rasmiylashtirish"
                   onChange={(val) => {
                     const found = houseList.find((h) => String(h.id) === val);
                     aaOps.updateRow(idx, {

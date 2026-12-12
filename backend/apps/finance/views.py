@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 import django_filters
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -101,6 +101,18 @@ class SupplierPaymentViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(updated).data)
 
 
+def _list_with_totals(viewset, queryset, totals: dict):
+    """Paginate queryset and attach filtered active-record totals to the response."""
+    page = viewset.paginate_queryset(queryset)
+    if page is not None:
+        serializer = viewset.get_serializer(page, many=True)
+        resp = viewset.get_paginated_response(serializer.data)
+        resp.data["totals"] = totals
+        return resp
+    serializer = viewset.get_serializer(queryset, many=True)
+    return Response({"results": serializer.data, "count": len(serializer.data), "totals": totals})
+
+
 class WorkerPayrollFilter(django_filters.FilterSet):
     date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
     date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
@@ -142,14 +154,7 @@ class WorkerPayrollViewSet(viewsets.ModelViewSet):
             "cash_paid_uzs": f"{agg['cash_paid']:.2f}",
             "bank_paid_uzs": f"{agg['bank_paid']:.2f}",
         }
-        page = self.paginate_queryset(queryset)
-        if page is not None:
-            serializer = self.get_serializer(page, many=True)
-            resp = self.get_paginated_response(serializer.data)
-            resp.data["totals"] = totals
-            return resp
-        serializer = self.get_serializer(queryset, many=True)
-        return Response({"results": serializer.data, "count": len(serializer.data), "totals": totals})
+        return _list_with_totals(self, queryset, totals)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -288,10 +293,16 @@ class ProjectRevenueViewSet(viewsets.ModelViewSet):
 class HousePurchaseFilter(django_filters.FilterSet):
     date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
     date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+    only_debt = django_filters.BooleanFilter(method="filter_only_debt")
 
     class Meta:
         model = HousePurchase
         fields = ["project", "is_cancelled"]
+
+    def filter_only_debt(self, queryset, name, value):
+        if value:
+            return queryset.filter(is_cancelled=False, agreed_price_uzs__gt=F("paid_uzs_agg"))
+        return queryset
 
 
 class HousePurchaseViewSet(viewsets.ModelViewSet):
@@ -313,6 +324,26 @@ class HousePurchaseViewSet(viewsets.ModelViewSet):
             .order_by("-date", "-id")
         )
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        active_qs = queryset.filter(is_cancelled=False)
+        agreed_agg = active_qs.aggregate(
+            active_count=Count("id"),
+            agreed=Coalesce(Sum("agreed_price_uzs"), Decimal("0.00")),
+        )
+        # Aggregate payments directly to avoid nested SUM(SUM(...)) across annotated HousePurchase rows
+        paid = HousePurchasePayment.objects.filter(
+            house_purchase__in=active_qs.values("id"),
+            is_cancelled=False,
+        ).aggregate(v=Coalesce(Sum("amount_uzs"), Decimal("0.00")))["v"]
+        totals = {
+            "active_count": agreed_agg["active_count"],
+            "agreed_uzs": f"{agreed_agg['agreed']:.2f}",
+            "paid_uzs": f"{paid:.2f}",
+            "debt_uzs": f"{(agreed_agg['agreed'] - paid):.2f}",
+        }
+        return _list_with_totals(self, queryset, totals)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -383,6 +414,24 @@ class ApartmentAllowanceViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = ApartmentAllowance.objects.select_related("project", "house_purchase", "created_by").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        agg = queryset.filter(is_cancelled=False).aggregate(
+            active_count=Count("id"),
+            total=Coalesce(Sum("amount_uzs"), Decimal("0.00")),
+            cash=Coalesce(Sum("amount_uzs", filter=Q(payment_method=PaymentMethod.CASH)), Decimal("0.00")),
+            bank=Coalesce(
+                Sum("amount_uzs", filter=Q(payment_method=PaymentMethod.BANK_TRANSFER)), Decimal("0.00")
+            ),
+        )
+        totals = {
+            "active_count": agg["active_count"],
+            "total_uzs": f"{agg['total']:.2f}",
+            "cash_uzs": f"{agg['cash']:.2f}",
+            "bank_uzs": f"{agg['bank']:.2f}",
+        }
+        return _list_with_totals(self, queryset, totals)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

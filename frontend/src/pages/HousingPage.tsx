@@ -10,9 +10,9 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, paymentMethodLabel } from "../utils/format";
 import type {
-  ApartmentAllowance,
-  HousePurchase,
+  ApartmentAllowanceResponse,
   HousePurchasePayment,
+  HousePurchaseResponse,
   Paginated,
 } from "../types";
 
@@ -38,9 +38,23 @@ export function HousingPage() {
   const [housesOrder, setHousesOrder] = useState("");
   const [paymentsOrder, setPaymentsOrder] = useState("");
   const [allowancesOrder, setAllowancesOrder] = useState("");
-  const [housesPage, setHousesPage] = useState(1);
-  const [paymentsPage, setPaymentsPage] = useState(1);
-  const [allowancesPage, setAllowancesPage] = useState(1);
+  const [pageState, setPageState] = useState({
+    project: selectedProjectId,
+    houses: 1,
+    payments: 1,
+    allowances: 1,
+  });
+  const housesPage = pageState.project === selectedProjectId ? pageState.houses : 1;
+  const paymentsPage = pageState.project === selectedProjectId ? pageState.payments : 1;
+  const allowancesPage = pageState.project === selectedProjectId ? pageState.allowances : 1;
+  const setHousesPage = (next: number) =>
+    setPageState((s) => ({ ...(s.project === selectedProjectId ? s : { project: selectedProjectId, houses: 1, payments: 1, allowances: 1 }), houses: next }));
+  const setPaymentsPage = (next: number) =>
+    setPageState((s) => ({ ...(s.project === selectedProjectId ? s : { project: selectedProjectId, houses: 1, payments: 1, allowances: 1 }), payments: next }));
+  const setAllowancesPage = (next: number) =>
+    setPageState((s) => ({ ...(s.project === selectedProjectId ? s : { project: selectedProjectId, houses: 1, payments: 1, allowances: 1 }), allowances: next }));
+  const resetAllPages = () =>
+    setPageState({ project: selectedProjectId, houses: 1, payments: 1, allowances: 1 });
   const [cancelTarget, setCancelTarget] = useState<{
     endpoint: string;
     label: string;
@@ -48,12 +62,13 @@ export function HousingPage() {
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
 
-  const { data: housesData, isLoading: loadingHouses } = useQuery<Paginated<HousePurchase>>({
-    queryKey: ["house-purchases", selectedProjectId, showCancelled, search, housesOrder, housesPage],
+  const { data: housesData, isLoading: loadingHouses } = useQuery<HousePurchaseResponse>({
+    queryKey: ["house-purchases", selectedProjectId, showCancelled, onlyDebt, search, housesOrder, housesPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: housesPage };
       if (selectedProjectId) params.project = selectedProjectId;
       if (!showCancelled) params.is_cancelled = false;
+      if (onlyDebt) params.only_debt = true;
       if (search.trim()) params.search = search.trim();
       if (housesOrder) params.ordering = housesOrder;
       return (await apiClient.get("/finance/house-purchases/", { params })).data;
@@ -73,7 +88,7 @@ export function HousingPage() {
     enabled: tab === "purchases",
   });
 
-  const { data: allowancesData, isLoading: loadingAllowances } = useQuery<Paginated<ApartmentAllowance>>({
+  const { data: allowancesData, isLoading: loadingAllowances } = useQuery<ApartmentAllowanceResponse>({
     queryKey: ["apartment-allowances", selectedProjectId, periodMonth, showCancelled, search, allowancesOrder, allowancesPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: allowancesPage };
@@ -86,38 +101,11 @@ export function HousingPage() {
     },
   });
 
-  const houses = housesData?.results ?? [];
+  const filteredHouses = housesData?.results ?? [];
   const payments = paymentsData?.results ?? [];
-  const allowances = allowancesData?.results ?? [];
+  const filteredAllowances = allowancesData?.results ?? [];
 
-  const filteredHouses = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return houses.filter((h) => {
-      if (onlyDebt && (h.is_cancelled || Number(h.debt_uzs) <= 0)) return false;
-      if (!q) return true;
-      return (
-        h.owner_name.toLowerCase().includes(q) ||
-        h.owner_phone.toLowerCase().includes(q) ||
-        h.house_address.toLowerCase().includes(q) ||
-        h.cadastral_number.toLowerCase().includes(q)
-      );
-    });
-  }, [houses, search, onlyDebt]);
-
-  const filteredAllowances = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return allowances.filter((a) => {
-      if (!q) return true;
-      return (
-        a.recipient_name.toLowerCase().includes(q) ||
-        a.recipient_phone.toLowerCase().includes(q) ||
-        a.house_label.toLowerCase().includes(q) ||
-        a.notes.toLowerCase().includes(q)
-      );
-    });
-  }, [allowances, search]);
-
-  const houseTotals = useMemo(() => {
+  const pageHouseTotals = useMemo(() => {
     const active = filteredHouses.filter((h) => !h.is_cancelled);
     const agreed = active.reduce((s, h) => s + Number(h.agreed_price_uzs), 0);
     const paid = active.reduce((s, h) => s + Number(h.paid_uzs), 0);
@@ -129,7 +117,16 @@ export function HousingPage() {
     };
   }, [filteredHouses]);
 
-  const allowanceTotals = useMemo(() => {
+  const houseTotals = housesData?.totals
+    ? {
+        count: housesData.totals.active_count,
+        agreed: Number(housesData.totals.agreed_uzs),
+        paid: Number(housesData.totals.paid_uzs),
+        debt: Number(housesData.totals.debt_uzs),
+      }
+    : pageHouseTotals;
+
+  const pageAllowanceTotals = useMemo(() => {
     const active = filteredAllowances.filter((a) => !a.is_cancelled);
     const total = active.reduce((s, a) => s + Number(a.amount_uzs), 0);
     const cash = active
@@ -140,6 +137,15 @@ export function HousingPage() {
       .reduce((s, a) => s + Number(a.amount_uzs), 0);
     return { count: active.length, total, cash, bank };
   }, [filteredAllowances]);
+
+  const allowanceTotals = allowancesData?.totals
+    ? {
+        count: allowancesData.totals.active_count,
+        total: Number(allowancesData.totals.total_uzs),
+        cash: Number(allowancesData.totals.cash_uzs),
+        bank: Number(allowancesData.totals.bank_uzs),
+      }
+    : pageAllowanceTotals;
 
   const handleCancel = async (reason: string) => {
     if (!cancelTarget) return;
@@ -325,7 +331,10 @@ export function HousingPage() {
               name="housing_search"
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                resetAllPages();
+                setSearch(e.target.value);
+              }}
               aria-label="Qidirish"
               placeholder={
                 tab === "purchases"
@@ -340,7 +349,10 @@ export function HousingPage() {
             <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-0.5">
               <button
                 type="button"
-                onClick={() => setOnlyDebt(false)}
+                onClick={() => {
+                  setHousesPage(1);
+                  setOnlyDebt(false);
+                }}
                 className={`px-2.5 py-1 rounded text-[12px] font-medium ${
                   !onlyDebt ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
                 }`}
@@ -349,7 +361,10 @@ export function HousingPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setOnlyDebt(true)}
+                onClick={() => {
+                  setHousesPage(1);
+                  setOnlyDebt(true);
+                }}
                 className={`px-2.5 py-1 rounded text-[12px] font-medium ${
                   onlyDebt ? "bg-white text-[#B91C1C] shadow-sm" : "text-slate-600"
                 }`}
@@ -367,13 +382,19 @@ export function HousingPage() {
                 name="period_month"
                 type="month"
                 value={periodMonth}
-                onChange={(e) => setPeriodMonth(e.target.value)}
+                onChange={(e) => {
+                  setAllowancesPage(1);
+                  setPeriodMonth(e.target.value);
+                }}
                 className="excel-input text-[12px]"
               />
               {periodMonth && (
                 <button
                   type="button"
-                  onClick={() => setPeriodMonth("")}
+                  onClick={() => {
+                    setAllowancesPage(1);
+                    setPeriodMonth("");
+                  }}
                   className="text-[12px] text-slate-600 hover:text-slate-900 underline"
                 >
                   Tozalash
@@ -389,7 +410,10 @@ export function HousingPage() {
             name="show_cancelled"
             type="checkbox"
             checked={showCancelled}
-            onChange={(e) => setShowCancelled(e.target.checked)}
+            onChange={(e) => {
+              resetAllPages();
+              setShowCancelled(e.target.checked);
+            }}
           />
           <span>Bekor qilinganlarni ko&apos;rsatish</span>
         </label>
@@ -517,10 +541,10 @@ export function HousingPage() {
               {filteredHouses.length > 0 && (
                 <tfoot>
                   <tr className="total-row">
-                    <td colSpan={4}>JAMI ({houseTotals.count} ta faol uy):</td>
-                    <td className="num-cell">{formatMoney(houseTotals.agreed)}</td>
-                    <td className="num-cell text-[#15803D]">{formatMoney(houseTotals.paid)}</td>
-                    <td className="num-cell text-[#B91C1C]">{formatMoney(houseTotals.debt)}</td>
+                    <td colSpan={4}>SAHIFA JAMI ({pageHouseTotals.count} ta faol uy):</td>
+                    <td className="num-cell">{formatMoney(pageHouseTotals.agreed)}</td>
+                    <td className="num-cell text-[#15803D]">{formatMoney(pageHouseTotals.paid)}</td>
+                    <td className="num-cell text-[#B91C1C]">{formatMoney(pageHouseTotals.debt)}</td>
                     {canWrite && <td />}
                   </tr>
                 </tfoot>
@@ -716,8 +740,8 @@ export function HousingPage() {
             {filteredAllowances.length > 0 && (
               <tfoot>
                 <tr className="total-row">
-                  <td colSpan={6}>JAMI ({allowanceTotals.count} ta faol to&apos;lov):</td>
-                  <td className="num-cell text-[#B91C1C]">{formatMoney(allowanceTotals.total)}</td>
+                  <td colSpan={6}>SAHIFA JAMI ({pageAllowanceTotals.count} ta faol to&apos;lov):</td>
+                  <td className="num-cell text-[#B91C1C]">{formatMoney(pageAllowanceTotals.total)}</td>
                   {canWrite && <td />}
                 </tr>
               </tfoot>

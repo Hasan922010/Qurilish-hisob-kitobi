@@ -317,6 +317,7 @@ export function SettingsPage() {
                 id="set-username"
                 name="username"
                 type="text"
+                autoComplete="username"
                 disabled
                 value={user?.username ?? ""}
                 className="excel-input w-full bg-[#F1F5F9] text-slate-600 cursor-not-allowed"
@@ -368,6 +369,16 @@ export function SettingsPage() {
           </form>
 
           <form onSubmit={handleChangePassword} className="surface-card p-4 space-y-3">
+            <input
+              type="text"
+              name="username"
+              autoComplete="username"
+              value={user?.username ?? ""}
+              readOnly
+              tabIndex={-1}
+              aria-hidden="true"
+              className="sr-only"
+            />
             <div className="flex items-center gap-2 pb-2 border-b border-[#E2E8F0]">
               <KeyRound className="w-4 h-4 text-[#107C41]" aria-hidden="true" />
               <h2 className="font-bold text-[14px] text-slate-900">Parolni o&apos;zgartirish</h2>

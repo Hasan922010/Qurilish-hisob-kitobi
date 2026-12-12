@@ -6,22 +6,46 @@ import { Layout } from "./components/Layout";
 import { hasSessionHint, useAuthStore } from "./store/useAuthStore";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { MaterialsHubPage } from "./pages/MaterialsHubPage";
-import { MaterialCategoryPage } from "./pages/MaterialCategoryPage";
-import { DailyExpensesPage } from "./pages/DailyExpensesPage";
-import { HousingPage } from "./pages/HousingPage";
-import { PayrollPage } from "./pages/PayrollPage";
-import { OperatorDeskPage } from "./pages/OperatorDeskPage";
-import { ReportsPage } from "./pages/ReportsPage";
-import { SettingsPage } from "./pages/SettingsPage";
 import type { UserRole } from "./types";
 
+const MaterialsHubPage = lazy(() =>
+  import("./pages/MaterialsHubPage").then((m) => ({ default: m.MaterialsHubPage }))
+);
+const MaterialCategoryPage = lazy(() =>
+  import("./pages/MaterialCategoryPage").then((m) => ({ default: m.MaterialCategoryPage }))
+);
+const DailyExpensesPage = lazy(() =>
+  import("./pages/DailyExpensesPage").then((m) => ({ default: m.DailyExpensesPage }))
+);
+const HousingPage = lazy(() =>
+  import("./pages/HousingPage").then((m) => ({ default: m.HousingPage }))
+);
+const PayrollPage = lazy(() =>
+  import("./pages/PayrollPage").then((m) => ({ default: m.PayrollPage }))
+);
+const OperatorDeskPage = lazy(() =>
+  import("./pages/OperatorDeskPage").then((m) => ({ default: m.OperatorDeskPage }))
+);
+const ReportsPage = lazy(() =>
+  import("./pages/ReportsPage").then((m) => ({ default: m.ReportsPage }))
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage }))
+);
 const MonthlyChartsPage = lazy(() =>
   import("./pages/MonthlyChartsPage").then((m) => ({ default: m.MonthlyChartsPage }))
 );
 const AdminPanelPage = lazy(() =>
   import("./pages/AdminPanelPage").then((m) => ({ default: m.AdminPanelPage }))
 );
+
+function LazyRoute({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<div className="p-4 text-gray-500">Yuklanmoqda...</div>}>
+      {children}
+    </Suspense>
+  );
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -96,26 +120,19 @@ export function App() {
             }
           >
             <Route index element={<DashboardPage />} />
-            <Route path="materials" element={<MaterialsHubPage />} />
-            <Route path="materials/:code" element={<MaterialCategoryPage />} />
-            <Route
-              path="monthly-charts"
-              element={
-                <Suspense fallback={<div className="p-4 text-gray-500">Yuklanmoqda...</div>}>
-                  <MonthlyChartsPage />
-                </Suspense>
-              }
-            />
-            <Route path="daily-expenses" element={<DailyExpensesPage />} />
-            <Route path="housing" element={<HousingPage />} />
-            <Route path="payroll" element={<PayrollPage />} />
-            <Route path="reports" element={<ReportsPage />} />
-            <Route path="settings" element={<SettingsPage />} />
+            <Route path="materials" element={<LazyRoute><MaterialsHubPage /></LazyRoute>} />
+            <Route path="materials/:code" element={<LazyRoute><MaterialCategoryPage /></LazyRoute>} />
+            <Route path="monthly-charts" element={<LazyRoute><MonthlyChartsPage /></LazyRoute>} />
+            <Route path="daily-expenses" element={<LazyRoute><DailyExpensesPage /></LazyRoute>} />
+            <Route path="housing" element={<LazyRoute><HousingPage /></LazyRoute>} />
+            <Route path="payroll" element={<LazyRoute><PayrollPage /></LazyRoute>} />
+            <Route path="reports" element={<LazyRoute><ReportsPage /></LazyRoute>} />
+            <Route path="settings" element={<LazyRoute><SettingsPage /></LazyRoute>} />
             <Route
               path="operator-desk"
               element={
                 <ProtectedRoute roles={["SUPERADMIN", "OPERATOR"]}>
-                  <OperatorDeskPage />
+                  <LazyRoute><OperatorDeskPage /></LazyRoute>
                 </ProtectedRoute>
               }
             />
@@ -123,9 +140,7 @@ export function App() {
               path="admin-panel"
               element={
                 <ProtectedRoute roles={["SUPERADMIN"]}>
-                  <Suspense fallback={<div className="p-4 text-gray-500">Yuklanmoqda...</div>}>
-                    <AdminPanelPage />
-                  </Suspense>
+                  <LazyRoute><AdminPanelPage /></LazyRoute>
                 </ProtectedRoute>
               }
             />

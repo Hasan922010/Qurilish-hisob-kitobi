@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CancelModal } from "../src/components/CancelModal";
+import { NumericInput } from "../src/components/NumericInput";
+import { PaginationBar } from "../src/components/PaginationBar";
+import { SearchableSelect } from "../src/components/SearchableSelect";
+import { SortableTh } from "../src/components/SortableTh";
+
+test("NumericInput formats currency, rate, and phone values with proper inputMode", () => {
+  const moneyHtml = renderToStaticMarkup(
+    <NumericInput mode="currency" value="1000000" onValueChange={() => {}} aria-label="Summa" />
+  );
+  assert.match(moneyHtml, /value="1 000 000"/);
+  assert.match(moneyHtml, /inputMode="decimal"/i);
+
+  const phoneHtml = renderToStaticMarkup(
+    <NumericInput mode="phone" value="998901234567" onValueChange={() => {}} aria-label="Tel" />
+  );
+  assert.match(phoneHtml, /value="\+998 90 123 45 67"/);
+  assert.match(phoneHtml, /inputMode="tel"/i);
+});
+
+test("SearchableSelect renders combobox ARIA contract and selected label", () => {
+  const html = renderToStaticMarkup(
+    <SearchableSelect
+      id="mat-sel"
+      ariaLabel="Material tanlash"
+      emptyLabel="Barchasi"
+      value="2"
+      onChange={() => {}}
+      options={[
+        { value: "1", label: "Beton M350" },
+        { value: "2", label: "Armatura d14" },
+      ]}
+    />
+  );
+  assert.match(html, /role="combobox"/);
+  assert.match(html, /aria-haspopup="listbox"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.match(html, /aria-label="Material tanlash"/);
+  assert.match(html, /Armatura d14/);
+  assert.match(html, /aria-label="Material tanlash ni tozalash"/);
+});
+
+test("SortableTh and PaginationBar render sort direction and page bounds", () => {
+  const thAsc = renderToStaticMarkup(
+    <table><thead><tr><SortableTh label="Sana" field="date" ordering="date" onSort={() => {}} /></tr></thead></table>
+  );
+  const thDesc = renderToStaticMarkup(
+    <table><thead><tr><SortableTh label="Sana" field="date" ordering="-date" onSort={() => {}} /></tr></thead></table>
+  );
+  assert.match(thAsc, /aria-sort="ascending"/);
+  assert.match(thDesc, /aria-sort="descending"/);
+
+  assert.equal(renderToStaticMarkup(<PaginationBar page={1} totalCount={20} onPageChange={() => {}} />), "");
+
+  const pgHtml = renderToStaticMarkup(
+    <PaginationBar page={2} pageSize={25} totalCount={75} onPageChange={() => {}} />
+  );
+  assert.match(pgHtml, /26–50/);
+  assert.match(pgHtml, /2 \/ 3/);
+});
+
+test("CancelModal renders dialog semantics only when open", () => {
+  assert.equal(
+    renderToStaticMarkup(<CancelModal open={false} title="Kirim #1" onClose={() => {}} onConfirm={() => {}} />),
+    ""
+  );
+  const openHtml = renderToStaticMarkup(
+    <CancelModal open={true} title="Kirim #1" error="Sabab kamida 3 belgi" onClose={() => {}} onConfirm={() => {}} />
+  );
+  assert.match(openHtml, /role="dialog"/);
+  assert.match(openHtml, /aria-modal="true"/);
+  assert.match(openHtml, /Kirim #1/);
+  assert.match(openHtml, /Sabab kamida 3 belgi/);
+});

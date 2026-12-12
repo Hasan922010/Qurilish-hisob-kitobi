@@ -284,11 +284,11 @@ export function AdminPanelPage() {
 
   return (
     <div className="space-y-4">
-      <div className="border border-[#D1D5DB] bg-[#F9FAFB] px-3 py-2 flex items-center justify-between">
+      <div className="surface-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <h1 className="text-[16px] font-bold text-gray-900">
           Superadmin Boshqaruvi — Loyihalar va Foydalanuvchilar
         </h1>
-        <div className="flex gap-1.5" role="tablist" aria-label="Boshqaruv bo'limlari">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Boshqaruv bo'limlari">
           <button
             type="button"
             role="tab"
@@ -415,32 +415,34 @@ export function AdminPanelPage() {
             </button>
           </form>
 
-          <table className="excel-table">
-            <thead>
-              <tr>
-                <th>Kod</th>
-                <th>Loyiha nomi</th>
-                <th>Manzil</th>
-                <th className="text-right">Qavat / Blok</th>
-                <th className="text-right">Byudjet (UZS)</th>
-                <th>Holati</th>
-              </tr>
-            </thead>
-            <tbody>
-              {projects.map((p) => (
-                <tr key={p.id}>
-                  <td className="font-mono">{p.code}</td>
-                  <td className="font-semibold">{p.name}</td>
-                  <td>{p.address || "-"}</td>
-                  <td className="num-cell">
-                    {p.floors_count} qavat / {p.blocks_count} blok
-                  </td>
-                  <td className="num-cell">{formatMoney(p.budget_limit)}</td>
-                  <td>{p.status_display}</td>
+          <div className="surface-card overflow-x-auto">
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th>Kod</th>
+                  <th>Loyiha nomi</th>
+                  <th>Manzil</th>
+                  <th className="text-right">Qavat / Blok</th>
+                  <th className="text-right">Byudjet (UZS)</th>
+                  <th>Holati</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {projects.map((p) => (
+                  <tr key={p.id}>
+                    <td className="font-mono">{p.code}</td>
+                    <td className="font-semibold">{p.name}</td>
+                    <td>{p.address || "-"}</td>
+                    <td className="num-cell">
+                      {p.floors_count} qavat / {p.blocks_count} blok
+                    </td>
+                    <td className="num-cell">{formatMoney(p.budget_limit)}</td>
+                    <td>{p.status_display}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -499,7 +501,7 @@ export function AdminPanelPage() {
               autoComplete="new-password"
               aria-label="Yangi parol"
               required
-              minLength={6}
+              minLength={8}
               placeholder="Parol (kamida 8 belgi) *"
               value={userForm.password}
               onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
@@ -515,6 +517,8 @@ export function AdminPanelPage() {
                 {projects.map((p) => (
                   <label key={p.id} className="inline-flex items-center gap-1 text-[12px]">
                     <input
+                      id={`admin-assign-proj-${p.id}`}
+                      name={`assigned_project_${p.id}`}
                       type="checkbox"
                       checked={userForm.assigned_projects.includes(p.id)}
                       onChange={(e) => {
@@ -531,28 +535,30 @@ export function AdminPanelPage() {
             )}
           </form>
 
-          <table className="excel-table">
-            <thead>
-              <tr>
-                <th>Login</th>
-                <th>F.I.Sh</th>
-                <th>Rol</th>
-                <th>Telefon</th>
-                <th>Holati</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id}>
-                  <td className="font-mono">{u.username}</td>
-                  <td className="font-semibold">{u.full_name || "-"}</td>
-                  <td>{roleLabel(u.role)}</td>
-                  <td>{u.phone || "-"}</td>
-                  <td>{u.is_active ? "Faol" : "Faol emas"}</td>
+          <div className="surface-card overflow-x-auto">
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th>Login</th>
+                  <th>F.I.Sh</th>
+                  <th>Rol</th>
+                  <th>Telefon</th>
+                  <th>Holati</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id}>
+                    <td className="font-mono">{u.username}</td>
+                    <td className="font-semibold">{u.full_name || "-"}</td>
+                    <td>{roleLabel(u.role)}</td>
+                    <td>{u.phone || "-"}</td>
+                    <td>{u.is_active ? "Faol" : "Faol emas"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -817,6 +823,8 @@ export function AdminPanelPage() {
               {calcMode === "cubic" && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                   <input
+                    id="admin-calc-len"
+                    name="calc_len_mm"
                     aria-label="Uzunligi mm"
                     type="number"
                     min="0"
@@ -828,6 +836,8 @@ export function AdminPanelPage() {
                   />
                   <span>×</span>
                   <input
+                    id="admin-calc-wid"
+                    name="calc_wid_mm"
                     aria-label="Eni mm"
                     type="number"
                     min="0"
@@ -839,6 +849,8 @@ export function AdminPanelPage() {
                   />
                   <span>×</span>
                   <input
+                    id="admin-calc-hgt"
+                    name="calc_hgt_mm"
                     aria-label="Balandligi mm"
                     type="number"
                     min="0"
@@ -858,6 +870,8 @@ export function AdminPanelPage() {
                 <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                   <span className="text-slate-600">1 {matForm.unit || "birlik"} vazni:</span>
                   <input
+                    id="admin-calc-kg"
+                    name="calc_kg"
                     aria-label="1 birlik vazni kg"
                     type="number"
                     min="0"
@@ -878,6 +892,8 @@ export function AdminPanelPage() {
                 <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                   <span className="text-slate-600">Diametr d:</span>
                   <input
+                    id="admin-calc-diam"
+                    name="calc_diameter_mm"
                     aria-label="Armatura diametri mm"
                     type="number"
                     min="0"
@@ -889,6 +905,8 @@ export function AdminPanelPage() {
                   />
                   <span>mm ×</span>
                   <input
+                    id="admin-calc-rebar-len"
+                    name="calc_rebar_len_m"
                     aria-label="Uzunligi metr"
                     type="number"
                     min="0.1"
@@ -907,64 +925,66 @@ export function AdminPanelPage() {
             </div>
           </form>
 
-          <table className="excel-table">
-            <thead>
-              <tr>
-                <th>Kategoriya</th>
-                <th>Mahsulot nomi</th>
-                <th>Xususiyatlari</th>
-                <th>Birlik va Avto-hisob</th>
-                <th className="text-right">Min. qoldiq</th>
-                <th className="text-right">Amal</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matList.map((m) => (
-                <tr key={m.id}>
-                  <td className="font-medium">{m.category_name}</td>
-                  <td className="font-semibold">{m.name}</td>
-                  <td className="text-[12px] text-slate-700">{m.specs || "—"}</td>
-                  <td className="text-[12px]">
-                    <span className="font-medium">{m.unit}</span>
-                    {m.secondary_unit && Number(m.secondary_per_unit) > 0 ? (
-                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-[#107C41] text-[11px] font-semibold tabular-nums">
-                        1 {m.unit} = {Number(m.secondary_per_unit)} {m.secondary_unit}
-                      </span>
-                    ) : m.secondary_unit ? (
-                      <span className="text-slate-500"> / {m.secondary_unit}</span>
-                    ) : null}
-                    {Number(m.standard_length_m) > 0 && (
-                      <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium tabular-nums">
-                        {Number(m.standard_length_m)}m dona
-                      </span>
-                    )}
-                  </td>
-                  <td className="num-cell">{m.min_stock_alert}</td>
-                  <td className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingMatId(m.id);
-                        setMatForm({
-                          category: String(m.category),
-                          name: m.name,
-                          unit: m.unit,
-                          secondary_unit: m.secondary_unit,
-                          secondary_per_unit: Number(m.secondary_per_unit) > 0 ? String(Number(m.secondary_per_unit)) : "",
-                          specs: m.specs || "",
-                          standard_length_m: Number(m.standard_length_m) > 0 ? String(Number(m.standard_length_m)) : "",
-                          min_stock_alert: m.min_stock_alert,
-                        });
-                      }}
-                      className="inline-flex items-center min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
-                    >
-                      Tahrirlash
-                    </button>
-                  </td>
+          <div className="surface-card overflow-x-auto">
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th>Kategoriya</th>
+                  <th>Mahsulot nomi</th>
+                  <th>Xususiyatlari</th>
+                  <th>Birlik va Avto-hisob</th>
+                  <th className="text-right">Min. qoldiq</th>
+                  <th className="text-right">Amal</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {matList.map((m) => (
+                  <tr key={m.id}>
+                    <td className="font-medium">{m.category_name}</td>
+                    <td className="font-semibold">{m.name}</td>
+                    <td className="text-[12px] text-slate-700">{m.specs || "—"}</td>
+                    <td className="text-[12px]">
+                      <span className="font-medium">{m.unit}</span>
+                      {m.secondary_unit && Number(m.secondary_per_unit) > 0 ? (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-[#107C41] text-[11px] font-semibold tabular-nums">
+                          1 {m.unit} = {Number(m.secondary_per_unit)} {m.secondary_unit}
+                        </span>
+                      ) : m.secondary_unit ? (
+                        <span className="text-slate-500"> / {m.secondary_unit}</span>
+                      ) : null}
+                      {Number(m.standard_length_m) > 0 && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium tabular-nums">
+                          {Number(m.standard_length_m)}m dona
+                        </span>
+                      )}
+                    </td>
+                    <td className="num-cell">{m.min_stock_alert}</td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMatId(m.id);
+                          setMatForm({
+                            category: String(m.category),
+                            name: m.name,
+                            unit: m.unit,
+                            secondary_unit: m.secondary_unit,
+                            secondary_per_unit: Number(m.secondary_per_unit) > 0 ? String(Number(m.secondary_per_unit)) : "",
+                            specs: m.specs || "",
+                            standard_length_m: Number(m.standard_length_m) > 0 ? String(Number(m.standard_length_m)) : "",
+                            min_stock_alert: m.min_stock_alert,
+                          });
+                        }}
+                        className="inline-flex items-center min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                      >
+                        Tahrirlash
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

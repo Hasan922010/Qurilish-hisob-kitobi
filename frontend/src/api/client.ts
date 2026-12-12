@@ -1,8 +1,11 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import { useAuthStore } from "../store/useAuthStore";
+import { useUIStore } from "../store/useUIStore";
+import { parseErrorPayload } from "../utils/errorHelpers";
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_URL || `${window.location.origin}/api`;
+  import.meta.env.VITE_API_URL ||
+  `${typeof window !== "undefined" ? window.location.origin : "http://localhost"}/api`;
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -83,40 +86,43 @@ export async function downloadReport(
       cleanParams[k] = String(v);
     }
   });
-  const res = await apiClient.get(`/reports/export/${format}/`, {
-    params: cleanParams,
-    responseType: "blob",
-    timeout: 60_000,
-  });
-  const url = window.URL.createObjectURL(new Blob([res.data]));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fallbackName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.URL.revokeObjectURL(url);
+  try {
+    const res = await apiClient.get(`/reports/export/${format}/`, {
+      params: cleanParams,
+      responseType: "blob",
+      timeout: 60_000,
+    });
+    const url = window.URL.createObjectURL(new Blob([res.data]));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fallbackName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  } catch (err) {
+    let msg = extractErrorMessage(err);
+    if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+      try {
+        const text = await err.response.data.text();
+        try {
+          msg = parseErrorPayload(JSON.parse(text), err.response.status);
+        } catch {
+          msg = parseErrorPayload(text, err.response.status);
+        }
+      } catch {
+        // fallback to generic message
+      }
+    }
+    useUIStore.getState().addToast("error", msg);
+  }
 }
+
+export { parseErrorPayload };
 
 export function extractErrorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
-    const data = err.response?.data;
-    if (typeof data === "string") {
-      const trimmed = data.trim().toLowerCase();
-      if (trimmed.startsWith("<!doctype") || trimmed.startsWith("<html") || trimmed.startsWith("<")) {
-        const status = err.response?.status;
-        return status
-          ? `Server xatosi (${status}). Backend serverni qayta ishga tushirib ko'ring.`
-          : "Serverdan kutilmagan HTML javobi keldi.";
-      }
-      return data;
-    }
-    if (data && typeof data === "object") {
-      if ("detail" in data && typeof data.detail === "string") return data.detail;
-      const firstVal = Object.values(data)[0];
-      if (Array.isArray(firstVal) && typeof firstVal[0] === "string") return firstVal[0];
-      if (typeof firstVal === "string") return firstVal;
-    }
+    return parseErrorPayload(err.response?.data, err.response?.status);
   }
   return "Xatolik yuz berdi. Qayta urinib ko'ring.";
 }

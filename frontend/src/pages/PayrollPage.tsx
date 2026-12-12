@@ -300,20 +300,20 @@ export function PayrollPage() {
               <SortableTh label="Berilgan pul (UZS)" field="paid_amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
               <th className="text-right">Qarz (UZS)</th>
               <th>Holati</th>
-              <th>Amal</th>
+              {canWrite && <th>Amal</th>}
             </tr>
           </thead>
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={11} className="text-center py-6 text-gray-500">
+                <td colSpan={canWrite ? 11 : 10} className="text-center py-6 text-gray-500">
                   Yuklanmoqda...
                 </td>
               </tr>
             )}
             {!isLoading && rows.length === 0 && (
               <tr>
-                <td colSpan={11} className="text-center py-6 text-gray-500">
+                <td colSpan={canWrite ? 11 : 10} className="text-center py-6 text-gray-500">
                   Ma&apos;lumot topilmadi
                 </td>
               </tr>
@@ -334,31 +334,33 @@ export function PayrollPage() {
                 <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.paid_amount_uzs)}</td>
                 <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(r.debt_uzs)}</td>
                 <td>{r.is_cancelled ? "Bekor" : "Faol"}</td>
-                <td className="whitespace-nowrap">
-                  <div className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/operator-desk?tab=payroll&doc=${r.id}`)}
-                      className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
-                    >
-                      <FolderOpen className="w-3 h-3" aria-hidden="true" />
-                      <span>Ochish</span>
-                    </button>
-                    {canWrite && !r.is_cancelled && (
+                {canWrite && (
+                  <td className="whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => {
-                          setCancelError("");
-                          setCancelTarget({ id: r.id, name: r.worker_or_brigade_name });
-                        }}
-                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
+                        onClick={() => navigate(`/operator-desk?tab=payroll&doc=${r.id}`)}
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
                       >
-                        <Ban className="w-3 h-3" aria-hidden="true" />
-                        <span>Bekor</span>
+                        <FolderOpen className="w-3 h-3" aria-hidden="true" />
+                        <span>Ochish</span>
                       </button>
-                    )}
-                  </div>
-                </td>
+                      {!r.is_cancelled && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelError("");
+                            setCancelTarget({ id: r.id, name: r.worker_or_brigade_name });
+                          }}
+                          className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
+                        >
+                          <Ban className="w-3 h-3" aria-hidden="true" />
+                          <span>Bekor</span>
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -368,7 +370,7 @@ export function PayrollPage() {
               <td className="num-cell">{formatMoney(pageAccrued)}</td>
               <td className="num-cell text-[#15803D]">{formatMoney(pagePaid)}</td>
               <td className="num-cell text-[#B91C1C]">{formatMoney(pageDebt)}</td>
-              <td colSpan={2} />
+              <td colSpan={canWrite ? 2 : 1} />
             </tr>
           </tfoot>
         </table>

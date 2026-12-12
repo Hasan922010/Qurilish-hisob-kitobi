@@ -38,7 +38,9 @@ export function MaterialCategoryPage() {
   const [search, setSearch] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
   const [ordering, setOrdering] = useState("");
-  const [page, setPage] = useState(1);
+  const [pageState, setPageState] = useState({ code, project: selectedProjectId, page: 1 });
+  const page = pageState.code === code && pageState.project === selectedProjectId ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ code, project: selectedProjectId, page: next });
 
   const handleSort = (next: string) => {
     setPage(1);
@@ -109,6 +111,7 @@ export function MaterialCategoryPage() {
           params: {
             page,
             category_code: code,
+            project: selectedProjectId || undefined,
             date_from: dateFrom || undefined,
             date_to: dateTo || undefined,
             search: search || undefined,
@@ -145,9 +148,7 @@ export function MaterialCategoryPage() {
 
   const incomes = incomesData?.results ?? [];
   const expenses = expensesData?.results ?? [];
-  const transfers = (transfersData?.results ?? []).filter(
-    (t) => !selectedProjectId || t.from_project === selectedProjectId || t.to_project === selectedProjectId
-  );
+  const transfers = transfersData?.results ?? [];
   const payments = paymentsData?.results ?? [];
 
   const activeIncomes = incomes.filter((i) => !i.is_cancelled);
@@ -265,7 +266,10 @@ export function MaterialCategoryPage() {
             name="date_from"
             type="date"
             value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setDateFrom(e.target.value);
+            }}
             aria-label="Boshlanish sanasi"
             className="excel-input text-[12px]"
           />
@@ -275,7 +279,10 @@ export function MaterialCategoryPage() {
             name="date_to"
             type="date"
             value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
+            onChange={(e) => {
+              setPage(1);
+              setDateTo(e.target.value);
+            }}
             aria-label="Tugash sanasi"
             className="excel-input text-[12px]"
           />
@@ -305,7 +312,10 @@ export function MaterialCategoryPage() {
               name="search"
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                setSearch(e.target.value);
+              }}
               aria-label="Nakladnoy, material yoki izoh bo'yicha qidirish"
               placeholder="Nakladnoy, material, izoh qidirish..."
               className="excel-input text-[12px] pl-8 w-full"
@@ -317,7 +327,10 @@ export function MaterialCategoryPage() {
               name="show_cancelled"
               type="checkbox"
               checked={showCancelled}
-              onChange={(e) => setShowCancelled(e.target.checked)}
+              onChange={(e) => {
+                setPage(1);
+                setShowCancelled(e.target.checked);
+              }}
             />
             <span>Bekor qilinganlarni ko&apos;rsatish</span>
           </label>
@@ -492,7 +505,7 @@ export function MaterialCategoryPage() {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={2}>JAMI (faol):</td>
+                <td colSpan={2}>SAHIFA JAMI (faol):</td>
                 <td className="tabular-nums font-bold">{formatQty(sumQty)} {summary?.category.unit_label}</td>
                 <td />
                 <td className="num-cell">{formatMoney(sumTotal)}</td>
@@ -572,7 +585,7 @@ export function MaterialCategoryPage() {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={4}>JAMI SARF:</td>
+                <td colSpan={4}>SAHIFA JAMI SARF:</td>
                 <td className="num-cell">
                   {formatQty(expenses.filter((e) => !e.is_cancelled).reduce((a, b) => a + Number(b.quantity), 0))}
                 </td>
@@ -651,7 +664,7 @@ export function MaterialCategoryPage() {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={5}>JAMI KO&apos;CHIRILGAN:</td>
+                <td colSpan={5}>SAHIFA JAMI KO&apos;CHIRILGAN:</td>
                 <td className="num-cell">
                   {formatQty(transfers.filter((t) => !t.is_cancelled).reduce((a, b) => a + Number(b.quantity), 0))}
                 </td>
@@ -722,7 +735,7 @@ export function MaterialCategoryPage() {
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={5}>JAMI TO&apos;LANGAN:</td>
+                <td colSpan={5}>SAHIFA JAMI TO&apos;LANGAN:</td>
                 <td className="num-cell text-[#15803D]">
                   {formatMoney(payments.filter((p) => !p.is_cancelled).reduce((a, b) => a + Number(b.amount_uzs), 0))}
                 </td>

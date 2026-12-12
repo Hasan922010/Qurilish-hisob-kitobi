@@ -136,8 +136,10 @@ export function SearchableSelect({
         type="button"
         disabled={disabled}
         role="combobox"
+        aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={open && renderedItems[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined}
         aria-label={ariaLabel}
         onClick={() => !disabled && setOpen((o) => !o)}
         onKeyDown={(e) => {
@@ -183,6 +185,8 @@ export function SearchableSelect({
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
               <input
                 ref={inputRef}
+                id={`${listboxId}-search`}
+                name="select_search"
                 type="text"
                 value={query}
                 onChange={(e) => {
@@ -199,7 +203,11 @@ export function SearchableSelect({
                   } else if (e.key === "Enter") {
                     e.preventDefault();
                     if (renderedItems[activeIdx]) commit(renderedItems[activeIdx].value);
-                  } else if (e.key === "Escape" || e.key === "Tab") {
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                  } else if (e.key === "Tab") {
                     setOpen(false);
                   }
                 }}
@@ -225,6 +233,7 @@ export function SearchableSelect({
                   return (
                     <button
                       key={`${opt.value}-${idx}`}
+                      id={`${listboxId}-opt-${idx}`}
                       type="button"
                       role="option"
                       aria-selected={isSelected}

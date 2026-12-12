@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, FolderOpen, Plus, Search } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../../api/client";
@@ -52,9 +52,13 @@ export function DeskRecentSheet({
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const addToast = useUIStore((s) => s.addToast);
 
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [ordering, setOrdering] = useState("");
+  const [filters, setFilters] = useState({
+    viewKey: "",
+    projectId: selectedProjectId,
+    page: 1,
+    search: "",
+    ordering: "",
+  });
   const [showCancelled, setShowCancelled] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<{ endpoint: string; title: string } | null>(null);
   const [cancelErr, setCancelErr] = useState("");
@@ -66,20 +70,18 @@ export function DeskRecentSheet({
       ? `housing:${housingSub}`
       : tab;
 
-  useEffect(() => {
-    setPage(1);
-    setOrdering("");
-    setSearch("");
-  }, [viewKey]);
+  // Derive view-scoped pagination/filter state synchronously so tab switches never query stale page numbers
+  const sameView = filters.viewKey === viewKey;
+  const page = sameView && filters.projectId === selectedProjectId ? filters.page : 1;
+  const search = sameView ? filters.search : "";
+  const ordering = sameView ? filters.ordering : "";
 
-  useEffect(() => {
-    setPage(1);
-  }, [selectedProjectId]);
-
-  const handleSort = (next: string) => {
-    setPage(1);
-    setOrdering(next);
-  };
+  const setPage = (nextPage: number) =>
+    setFilters({ viewKey, projectId: selectedProjectId, page: nextPage, search, ordering });
+  const setSearch = (nextSearch: string) =>
+    setFilters({ viewKey, projectId: selectedProjectId, page: 1, search: nextSearch, ordering });
+  const handleSort = (nextOrdering: string) =>
+    setFilters({ viewKey, projectId: selectedProjectId, page: 1, search, ordering: nextOrdering });
 
   const endpointMap = DESK_ENDPOINT_MAP;
 
@@ -180,10 +182,7 @@ export function DeskRecentSheet({
               id="desk-recent-search"
               type="text"
               value={search}
-              onChange={(e) => {
-                setPage(1);
-                setSearch(e.target.value);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
               aria-label="Jadval yozuvlaridan qidirish"
               placeholder="Qidirish (nom, nakladnoy, izoh)..."
               className="excel-input text-[12px] pl-8 py-1 w-full bg-white"

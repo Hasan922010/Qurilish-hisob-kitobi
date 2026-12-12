@@ -298,6 +298,24 @@ export interface HousePurchase {
   created_by_name: string;
 }
 
+export interface HousePurchaseResponse extends Paginated<HousePurchase> {
+  totals?: {
+    active_count: number;
+    agreed_uzs: string;
+    paid_uzs: string;
+    debt_uzs: string;
+  };
+}
+
+export interface ApartmentAllowanceResponse extends Paginated<ApartmentAllowance> {
+  totals?: {
+    active_count: number;
+    total_uzs: string;
+    cash_uzs: string;
+    bank_uzs: string;
+  };
+}
+
 export interface HousePurchasePayment {
   id: number;
   project: number;

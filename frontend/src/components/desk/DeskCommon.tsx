@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { NumericInput } from "../NumericInput";
 import { SearchableSelect, type SelectOption } from "../SearchableSelect";
 import { loadDraft } from "../../utils/drafts";
@@ -218,11 +218,14 @@ export function UnitQtyCell({
   onQtyChange: (v: string) => void;
   onUnitChange: (nextUnit: string) => void;
 }) {
+  const uid = useId();
   const opts = getAvailableInputUnits(mat);
   const activeUnit = inputUnit && opts.some((o) => o.unit === inputUnit) ? inputUnit : mat?.unit ?? "";
   return (
     <div className="flex items-center">
       <NumericInput
+        id={`qty-${uid}`}
+        name={`qty_${uid}`}
         aria-label={ariaLabel}
         mode="quantity"
         min={0.01}
@@ -233,6 +236,8 @@ export function UnitQtyCell({
       />
       {opts.length > 1 ? (
         <select
+          id={`unit-${uid}`}
+          name={`unit_${uid}`}
           aria-label={unitAriaLabel}
           value={activeUnit}
           onChange={(e) => onUnitChange(e.target.value)}
@@ -270,9 +275,12 @@ export function SecondaryOrPreviewCell({
   onSecondaryChange: (v: string) => void;
   onSizeSpecChange?: (v: string) => void;
 }) {
+  const uid = useId();
   if (onSizeSpecChange && mat?.category_code === "PLITA") {
     return (
       <input
+        id={`spec-${uid}`}
+        name={`size_spec_${idx}`}
         aria-label={`Plita razmeri (${idx + 1}-qator)`}
         type="text"
         placeholder="600x120"
@@ -310,6 +318,8 @@ export function SecondaryOrPreviewCell({
     return (
       <div className="flex items-center">
         <NumericInput
+          id={`sec-${uid}`}
+          name={`sec_qty_${idx}`}
           aria-label={`Qo'shimcha miqdor (${idx + 1}-qator)`}
           mode="quantity"
           min={0}
@@ -439,6 +449,8 @@ export function OneCHeaderStrip({
             </select>
             {currency === "USD" ? (
               <NumericInput
+                id={`${idPrefix}-rate`}
+                name="exchange_rate"
                 aria-label="Hujjat USD kursi"
                 mode="rate"
                 min={1}

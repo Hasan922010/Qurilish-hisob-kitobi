@@ -223,10 +223,16 @@ class MaterialTransferFilter(django_filters.FilterSet):
     date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
     date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
     category_code = django_filters.CharFilter(field_name="material__category__code")
+    project = django_filters.NumberFilter(method="filter_project")
 
     class Meta:
         model = MaterialTransfer
         fields = ["from_project", "to_project", "material", "is_cancelled", "category_code"]
+
+    def filter_project(self, queryset, name, value):
+        if value is None:
+            return queryset
+        return queryset.filter(Q(from_project_id=value) | Q(to_project_id=value))
 
 
 class MaterialTransferViewSet(viewsets.ModelViewSet):

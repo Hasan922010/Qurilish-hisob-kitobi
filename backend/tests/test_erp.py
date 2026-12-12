@@ -1488,3 +1488,103 @@ class WebSocketAuthTests(TransactionTestCase):
             await database_sync_to_async(connections.close_all)()
 
         asyncio.run(_run())
+
+
+class FilterAndTotalsTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user("flt_admin", password="password123", role=UserRole.SUPERADMIN)
+        self.proj_a = ConstructionProject.objects.create(
+            name="Obyekt A", code="FLT-A", start_date=date(2026, 1, 1)
+        )
+        self.proj_b = ConstructionProject.objects.create(
+            name="Obyekt B", code="FLT-B", start_date=date(2026, 1, 1)
+        )
+        self.cat = MaterialCategory.objects.create(code="BETON", name="Beton", unit_label="kub", display_order=1)
+        self.mat = Material.objects.create(category=self.cat, name="Beton M350", unit="kub")
+        self.sup = Supplier.objects.create(name="Zavod")
+        self.client.force_authenticate(user=self.admin)
+
+    def test_transfer_project_filter_and_housing_totals_only_debt(self):
+        # Income + transfer A -> B (matches ?project=A and ?project=B, not unconnected checks)
+        self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat.id,
+                "supplier": self.sup.id,
+                "quantity": "10.00",
+                "unit_price": "500000.00",
+                "paid_amount_uzs": "0.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        tr = self.client.post(
+            "/api/warehouse/transfers/",
+            {
+                "from_project": self.proj_a.id,
+                "to_project": self.proj_b.id,
+                "material": self.mat.id,
+                "quantity": "3.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(tr.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(self.client.get("/api/warehouse/transfers/", {"project": self.proj_a.id}).data["count"], 1)
+        self.assertEqual(self.client.get("/api/warehouse/transfers/", {"project": self.proj_b.id}).data["count"], 1)
+
+        # Two houses: one fully paid, one with remaining debt
+        self.client.post(
+            "/api/finance/house-purchases/",
+            {
+                "project": self.proj_a.id,
+                "owner_name": "Paid Owner",
+                "house_address": "Uy-1",
+                "agreed_price": "100000000.00",
+                "paid_amount_uzs": "100000000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/finance/house-purchases/",
+            {
+                "project": self.proj_a.id,
+                "owner_name": "Debt Owner",
+                "house_address": "Uy-2",
+                "agreed_price": "200000000.00",
+                "paid_amount_uzs": "50000000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        all_h = self.client.get("/api/finance/house-purchases/", {"is_cancelled": "false"})
+        self.assertEqual(all_h.status_code, status.HTTP_200_OK)
+        self.assertEqual(all_h.data["totals"]["active_count"], 2)
+        self.assertEqual(all_h.data["totals"]["debt_uzs"], "150000000.00")
+
+        debt_h = self.client.get("/api/finance/house-purchases/", {"only_debt": "true"})
+        self.assertEqual(debt_h.status_code, status.HTTP_200_OK)
+        self.assertEqual(debt_h.data["count"], 1)
+        self.assertEqual(debt_h.data["results"][0]["owner_name"], "Debt Owner")
+        self.assertEqual(debt_h.data["totals"]["debt_uzs"], "150000000.00")
+
+        self.client.post(
+            "/api/finance/apartment-allowances/",
+            {
+                "project": self.proj_a.id,
+                "recipient_name": "Usta",
+                "period_month": "2026-12",
+                "amount": "3000000.00",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        al = self.client.get("/api/finance/apartment-allowances/", {"is_cancelled": "false"})
+        self.assertEqual(al.status_code, status.HTTP_200_OK)
+        self.assertEqual(al.data["totals"]["total_uzs"], "3000000.00")
+        self.assertEqual(al.data["totals"]["cash_uzs"], "3000000.00")
+

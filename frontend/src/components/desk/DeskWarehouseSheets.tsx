@@ -301,6 +301,8 @@ export function DeskWarehouseSheets({
                 <td>
                   <div className="flex items-center">
                     <NumericInput
+                      id={`inc-price-${idx}`}
+                      name={`income_unit_price_${idx}`}
                       aria-label={`Birlik narxi (${idx + 1}-qator)`}
                       mode="currency"
                       min={0}
@@ -321,6 +323,8 @@ export function DeskWarehouseSheets({
                 </td>
                 <td>
                   <input
+                    id={`inc-inv-${idx}`}
+                    name={`income_invoice_${idx}`}
                     aria-label={`Hujjat raqami (${idx + 1}-qator)`}
                     type="text"
                     placeholder="№"

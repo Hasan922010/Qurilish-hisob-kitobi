@@ -16,21 +16,16 @@ if [ ! -s /etc/nginx/ssl/cert.pem ] || [ ! -s /etc/nginx/ssl/key.pem ]; then
   chmod 600 /etc/nginx/ssl/key.pem
 fi
 
-HTTPS_PORT_OUT="${HTTPS_PUBLIC_PORT:-8443}"
+cat > /etc/nginx/conf.d/default.conf <<'EOF'
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
 
-cat > /etc/nginx/conf.d/default.conf <<EOF
 server {
     listen 80;
     server_name _;
-
-    location /api/health/ {
-        proxy_pass http://backend:8000/api/health/;
-        proxy_set_header Host \$host;
-    }
-
-    location / {
-        return 301 https://\$host:${HTTPS_PORT_OUT}\$request_uri;
-    }
+    include /etc/nginx/snippets/app-locations.conf;
 }
 
 server {

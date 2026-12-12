@@ -3,7 +3,8 @@ export type UserRole =
   | "OPERATOR"
   | "DIRECTOR"
   | "ACCOUNTANT"
-  | "PROJECT_MANAGER";
+  | "PROJECT_MANAGER"
+  | "OBSERVER";
 
 export type Currency = "UZS" | "USD";
 export type PaymentMethod = "CASH" | "BANK_TRANSFER";

@@ -1966,5 +1966,68 @@ class FilterAndTotalsTests(TestCase):
         self.assertEqual(custom_box.data["total_weight_kg"], "981.25")
         self.assertEqual(custom_box.data["total_weight_ton"], "0.9813")
 
+    def test_observer_role_read_only_across_projects(self):
+        self.client.force_authenticate(user=self.admin)
+        created = self.client.post(
+            "/api/auth/users/",
+            {
+                "username": "kuzatuvchi_1",
+                "full_name": "Kuzatuvchi Test",
+                "role": UserRole.OBSERVER,
+                "password": "ObserverPass123!",
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(created.data["role"], UserRole.OBSERVER)
+
+        obs = User.objects.get(username="kuzatuvchi_1")
+        self.client.force_authenticate(user=obs)
+
+        # Read-only endpoints succeed across all projects
+        self.assertEqual(self.client.get("/api/finance/dashboard/").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get("/api/projects/").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get("/api/warehouse/materials/").status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get("/api/reports/export/excel/", {"report": "dashboard"}).status_code, status.HTTP_200_OK)
+
+        # Any write/create/cancel/settings mutation is forbidden (403)
+        self.assertEqual(
+            self.client.post(
+                "/api/finance/expenses/",
+                {
+                    "project": self.proj_a.id,
+                    "category": "EXTRA",
+                    "title": "Hack",
+                    "amount": "1000.00",
+                    "currency": "UZS",
+                    "payment_method": "CASH",
+                    "date": "2026-12-12",
+                },
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/warehouse/materials/",
+                {"category": self.mat.category_id, "name": "Test", "unit": "dona"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/warehouse/suppliers/",
+                {"name": "Hack Sup"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.patch("/api/auth/settings/", {"company_name": "Hack"}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+
 
 

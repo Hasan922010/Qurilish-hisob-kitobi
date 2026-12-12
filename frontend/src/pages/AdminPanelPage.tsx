@@ -758,6 +758,7 @@ export function AdminPanelPage() {
               <option value="DIRECTOR">Boshliq (Direktor)</option>
               <option value="ACCOUNTANT">Bosh hisobchi</option>
               <option value="PROJECT_MANAGER">Prorab (Obyekt rahbari)</option>
+              <option value="OBSERVER">Kuzatuvchi (Faqat ko&apos;rish)</option>
               <option value="SUPERADMIN">Superadmin</option>
             </select>
             <input

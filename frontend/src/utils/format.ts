@@ -51,6 +51,7 @@ export function roleLabel(role: UserRole): string {
     DIRECTOR: "Boshliq (Direktor)",
     ACCOUNTANT: "Bosh hisobchi",
     PROJECT_MANAGER: "Prorab (Obyekt rahbari)",
+    OBSERVER: "Kuzatuvchi",
   };
   return map[role] ?? role;
 }

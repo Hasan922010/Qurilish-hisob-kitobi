@@ -10,6 +10,7 @@ class UserRole(models.TextChoices):
     DIRECTOR = "DIRECTOR", "Boshliq (Direktor)"
     ACCOUNTANT = "ACCOUNTANT", "Bosh hisobchi"
     PROJECT_MANAGER = "PROJECT_MANAGER", "Obyekt boshlig'i (Prorab)"
+    OBSERVER = "OBSERVER", "Kuzatuvchi (Faqat ko'rish)"
 
 
 class User(AbstractUser):

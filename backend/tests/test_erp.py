@@ -1962,6 +1962,65 @@ class FilterAndTotalsTests(TestCase):
         self.assertTrue(Material.objects.filter(name="List po'lat 4mm (1250x2500)").exists())
         self.assertTrue(Material.objects.filter(name="Daryo qumi (yuvilgan)").exists())
 
+        # Plita meter totals on dashboard card, category summary, and income rows
+        plita_60 = Material.objects.get(name="Plita PK 60-12-8 (6.0x1.2m)")
+        plita_48 = Material.objects.get(name="Plita PK 48-12-8 (4.8x1.2m)")
+        p1 = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": plita_60.id,
+                "supplier": self.sup.id,
+                "quantity": "10.00",
+                "size_spec": "600x120",
+                "unit_price": "1800000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "10000000.00",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(p1.status_code, status.HTTP_201_CREATED)
+        p2 = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": plita_48.id,
+                "supplier": self.sup.id,
+                "quantity": "5.00",
+                "size_spec": "480x120",
+                "unit_price": "1500000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "5000000.00",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(p2.status_code, status.HTTP_201_CREATED)
+        pe = self.client.post(
+            "/api/warehouse/expenses/",
+            {
+                "project": self.proj_a.id,
+                "material": plita_60.id,
+                "quantity": "2.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(pe.status_code, status.HTTP_201_CREATED)
+        dash_plita = next(c for c in self.client.get("/api/finance/dashboard/").data["cards"] if c["code"] == "PLITA")
+        self.assertEqual(dash_plita["total_meters"], "84.00")
+        self.assertEqual(dash_plita["used_meters"], "12.00")
+        self.assertEqual(dash_plita["remaining_meters"], "72.00")
+        cat_sum = self.client.get("/api/finance/category-summary/PLITA/").data
+        self.assertEqual(cat_sum["brought_meters"], "84.00")
+        self.assertEqual(cat_sum["remaining_meters"], "72.00")
+        self.assertEqual(p1.data["total_meters"], "60.00")
+
         # Custom sheet: 2500x1250x4 mm, steel 7850 kg/m3, 10 sheets -> 981.25 kg
         custom_box = self.client.post(
             "/api/warehouse/materials/calculate/",

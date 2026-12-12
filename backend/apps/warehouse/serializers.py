@@ -75,6 +75,7 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
     created_by_name = serializers.SerializerMethodField()
     total_paid_uzs = serializers.SerializerMethodField()
     debt_uzs = serializers.SerializerMethodField()
+    total_meters = serializers.SerializerMethodField()
 
     class Meta:
         model = MaterialIncome
@@ -95,6 +96,7 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
             "input_quantity",
             "input_unit_price",
             "size_spec",
+            "total_meters",
             "unit_price",
             "currency",
             "exchange_rate",
@@ -147,6 +149,16 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
             return "0.00"
         paid = Decimal(self.get_total_paid_uzs(obj))
         return f"{(obj.total_price_uzs - paid):.2f}"
+
+    def get_total_meters(self, obj):
+        if obj.material.category.code != "PLITA":
+            return None
+        from apps.warehouse.calculator import extract_plita_length_m
+
+        len_m = extract_plita_length_m(obj.size_spec, obj.material.standard_length_m, obj.material.name)
+        if len_m <= 0:
+            return None
+        return f"{(obj.quantity * len_m):.2f}"
 
 
 class MaterialExpenseSerializer(serializers.ModelSerializer):

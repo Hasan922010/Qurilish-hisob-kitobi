@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -23,6 +24,29 @@ MATERIAL_DENSITIES: list[dict[str, Any]] = [
 def _q(val: Decimal, places: int = 6) -> Decimal:
     fmt = Decimal("1") if places == 0 else Decimal(f"1e-{places}")
     return val.quantize(fmt, rounding=ROUND_HALF_UP)
+
+
+def extract_plita_length_m(
+    size_spec: str | None,
+    fallback_len: Decimal | None = None,
+    material_name: str = "",
+) -> Decimal:
+    """Resolve one Plita piece length in meters from size_spec ('600x120', '6000x1200', '6.0x1.2m', 'PK 60-12') or standard_length_m."""
+    for idx, text in enumerate((size_spec or "", material_name or "")):
+        m = re.search(r"(\d+(?:[.,]\d+)?)", text)
+        if m:
+            raw = Decimal(m.group(1).replace(",", "."))
+            if raw >= D_1000:
+                return _q(raw / D_1000, 3)
+            if raw >= Decimal("100"):
+                return _q(raw / Decimal("100"), 3)
+            if raw > Decimal("25"):
+                return _q(raw / Decimal("10"), 3)
+            if raw > D_ZERO:
+                return _q(raw, 3)
+        if idx == 0 and fallback_len is not None and Decimal(fallback_len) > D_ZERO:
+            return Decimal(fallback_len)
+    return Decimal(fallback_len) if fallback_len and Decimal(fallback_len) > D_ZERO else D_ZERO
 
 
 def _rebar_t_per_m(d_mm: int) -> Decimal:

@@ -30,6 +30,7 @@ from apps.projects.models import ConstructionProject
 from apps.realtime.broadcast import record_audit_and_broadcast, serialize_audit_log
 from apps.realtime.models import AuditAction, AuditLog
 from apps.users.models import UserRole
+from apps.warehouse.calculator import extract_plita_length_m
 from apps.warehouse.models import (
     MaterialCategory,
     MaterialExpense,
@@ -669,6 +670,77 @@ def _resolve_scope(user=None, project_id: int | None = None):
     return allowed_ids, operator_user
 
 
+def _compute_plita_meters(
+    incomes_qs,
+    opening_stocks_qs,
+    transfers_in_qs,
+    expenses_qs,
+    transfers_out_qs,
+    stocks_qs,
+    *,
+    include_transfers: bool,
+) -> dict[str, Decimal]:
+    """Sum total brought, used, and remaining meters for PLITA records."""
+    total_meters = ZERO
+    inc_by_mat: dict[int, tuple[Decimal, Decimal]] = {}
+    for r in incomes_qs.filter(material__category__code="PLITA").values(
+        "material_id", "quantity", "size_spec", "material__standard_length_m", "material__name"
+    ):
+        len_m = extract_plita_length_m(r["size_spec"], r["material__standard_length_m"], r["material__name"])
+        m_val = r["quantity"] * len_m
+        total_meters += m_val
+        prev_q, prev_m = inc_by_mat.get(r["material_id"], (ZERO, ZERO))
+        inc_by_mat[r["material_id"]] = (prev_q + r["quantity"], prev_m + m_val)
+
+    for r in opening_stocks_qs.filter(material__category__code="PLITA").values(
+        "quantity", "material__standard_length_m", "material__name"
+    ):
+        total_meters += r["quantity"] * extract_plita_length_m("", r["material__standard_length_m"], r["material__name"])
+
+    if include_transfers:
+        for r in transfers_in_qs.filter(material__category__code="PLITA").values(
+            "quantity", "material__standard_length_m", "material__name"
+        ):
+            total_meters += r["quantity"] * extract_plita_length_m(
+                "", r["material__standard_length_m"], r["material__name"]
+            )
+
+    used_meters = ZERO
+    for r in expenses_qs.filter(material__category__code="PLITA").values(
+        "quantity", "material__standard_length_m", "material__name"
+    ):
+        used_meters += r["quantity"] * extract_plita_length_m("", r["material__standard_length_m"], r["material__name"])
+
+    if include_transfers:
+        for r in transfers_out_qs.filter(material__category__code="PLITA").values(
+            "quantity", "material__standard_length_m", "material__name"
+        ):
+            used_meters += r["quantity"] * extract_plita_length_m(
+                "", r["material__standard_length_m"], r["material__name"]
+            )
+
+    remaining_meters = ZERO
+    for r in stocks_qs.filter(material__category__code="PLITA").values(
+        "material_id", "quantity_remaining", "material__standard_length_m", "material__name"
+    ):
+        rem_q = r["quantity_remaining"]
+        if rem_q <= ZERO:
+            continue
+        std_len = extract_plita_length_m("", r["material__standard_length_m"], r["material__name"])
+        if std_len > ZERO:
+            remaining_meters += rem_q * std_len
+        elif r["material_id"] in inc_by_mat:
+            b_q, b_m = inc_by_mat[r["material_id"]]
+            if b_q > ZERO:
+                remaining_meters += (b_m / b_q) * rem_q
+
+    return {
+        "total_meters": total_meters,
+        "used_meters": used_meters,
+        "remaining_meters": remaining_meters,
+    }
+
+
 def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None) -> list[dict]:
     incomes_qs = MaterialIncome.objects.filter(is_cancelled=False)
     opening_stocks_qs = OpeningStock.objects.filter(is_cancelled=False)
@@ -780,15 +852,31 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
         for row in payments_qs.values("category__code").annotate(paid=Coalesce(Sum("amount_uzs"), ZERO))
     }
 
-    # Plita size specs summary (top 4 sizes)
-    plita_sizes = list(
+    # Plita size specs summary (top 4 sizes) and total meters
+    plita_size_groups: dict[str, dict[str, Decimal]] = {}
+    for r in (
         incomes_qs.filter(material__category__code="PLITA")
         .exclude(size_spec="")
-        .values("size_spec")
-        .annotate(qty=Coalesce(Sum("quantity"), ZERO))
-        .order_by("-qty")[:4]
+        .values("size_spec", "quantity", "material__standard_length_m", "material__name")
+    ):
+        spec = r["size_spec"]
+        len_m = extract_plita_length_m(spec, r["material__standard_length_m"], r["material__name"])
+        entry = plita_size_groups.setdefault(spec, {"qty": ZERO, "meters": ZERO})
+        entry["qty"] += r["quantity"]
+        entry["meters"] += r["quantity"] * len_m
+    plita_sizes_out = [
+        {"size_spec": spec, "quantity": f"{vals['qty']:.2f}", "meters": f"{vals['meters']:.2f}"}
+        for spec, vals in sorted(plita_size_groups.items(), key=lambda kv: kv[1]["qty"], reverse=True)[:4]
+    ]
+    plita_meters = _compute_plita_meters(
+        incomes_qs,
+        opening_stocks_qs,
+        transfers_in_qs,
+        mat_expenses_qs,
+        transfers_out_qs,
+        stocks_qs,
+        include_transfers=project_ids is not None,
     )
-    plita_sizes_out = [{"size_spec": r["size_spec"], "quantity": f"{r['qty']:.2f}"} for r in plita_sizes]
 
     categories = list(MaterialCategory.objects.filter(is_cancelled=False).order_by("display_order", "id"))
     material_cards: list[dict] = []
@@ -820,6 +908,15 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
                 "paid_uzs": f"{paid:.2f}",
                 "debt_uzs": f"{debt:.2f}",
                 "size_specs": plita_sizes_out if code == "PLITA" else [],
+                **(
+                    {
+                        "total_meters": f"{plita_meters['total_meters']:.2f}",
+                        "used_meters": f"{plita_meters['used_meters']:.2f}",
+                        "remaining_meters": f"{plita_meters['remaining_meters']:.2f}",
+                    }
+                    if code == "PLITA"
+                    else {}
+                ),
                 "route": f"/materials/{code}",
             }
         )
@@ -1243,6 +1340,23 @@ def get_category_summary(user, category_code: str, project_id: int | None = None
     total_cost = _sum(incomes_qs, "total_price_uzs") + _sum(opening_debts_qs, "amount_uzs")
     paid = _sum(payments_qs, "amount_uzs")
 
+    plita_extra = {}
+    if cat.code == "PLITA":
+        pm = _compute_plita_meters(
+            incomes_qs,
+            opening_stocks_qs,
+            transfers_in_qs,
+            expenses_qs,
+            transfers_out_qs,
+            stocks_qs,
+            include_transfers=project_ids is not None,
+        )
+        plita_extra = {
+            "brought_meters": f"{pm['total_meters']:.2f}",
+            "used_meters": f"{pm['used_meters']:.2f}",
+            "remaining_meters": f"{pm['remaining_meters']:.2f}",
+        }
+
     return {
         "category": {
             "id": cat.id,
@@ -1259,6 +1373,7 @@ def get_category_summary(user, category_code: str, project_id: int | None = None
         "total_cost_uzs": f"{total_cost:.2f}",
         "paid_uzs": f"{paid:.2f}",
         "debt_uzs": f"{(total_cost - paid):.2f}",
+        **plita_extra,
     }
 
 

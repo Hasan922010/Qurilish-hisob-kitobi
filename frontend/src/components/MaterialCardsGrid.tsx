@@ -25,8 +25,10 @@ export function MaterialCardsGrid({ items }: { items: MaterialCard[] }) {
                   <div className="min-w-0">
                     <div className="font-semibold text-[13px] text-slate-900 truncate">{m.title}</div>
                     <div className="text-[11px] text-slate-600 truncate">
-                      Olib kelingan: {formatQty(m.total_quantity)} {m.unit_label} · Sarf: {formatQty(m.used_quantity)}{" "}
-                      {m.unit_label}
+                      Olib kelingan: {formatQty(m.total_quantity)} {m.unit_label}
+                      {Number(m.total_meters) > 0 ? ` (${formatQty(m.total_meters)} m)` : ""} · Sarf:{" "}
+                      {formatQty(m.used_quantity)} {m.unit_label}
+                      {Number(m.used_meters) > 0 ? ` (${formatQty(m.used_meters)} m)` : ""}
                     </div>
                   </div>
                 </div>
@@ -41,6 +43,7 @@ export function MaterialCardsGrid({ items }: { items: MaterialCard[] }) {
                       className="px-1.5 py-0.5 rounded bg-[#F1F5F9] border border-[#CBD5E1] text-[10px] tabular-nums text-slate-700"
                     >
                       {sp.size_spec}: {formatQty(sp.quantity)}
+                      {Number(sp.meters) > 0 ? ` (${formatQty(sp.meters)} m)` : ""}
                     </span>
                   ))}
                 </div>
@@ -52,7 +55,9 @@ export function MaterialCardsGrid({ items }: { items: MaterialCard[] }) {
                 <span className="text-slate-600">Omborda qoldiq:</span>
                 <span className="font-bold text-[#107C41] tabular-nums">
                   {formatQty(m.remaining_quantity)} {m.unit_label}
-                  {m.secondary_unit_label && Number(m.secondary_quantity) > 0
+                  {Number(m.remaining_meters) > 0
+                    ? ` (${formatQty(m.remaining_meters)} m)`
+                    : m.secondary_unit_label && Number(m.secondary_quantity) > 0
                     ? ` (${formatQty(m.secondary_quantity)} ${m.secondary_unit_label})`
                     : ""}
                 </span>

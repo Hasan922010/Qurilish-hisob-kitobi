@@ -153,6 +153,7 @@ export function MaterialCategoryPage() {
 
   const activeIncomes = incomes.filter((i) => !i.is_cancelled);
   const sumQty = activeIncomes.reduce((acc, r) => acc + Number(r.quantity), 0);
+  const sumMeters = activeIncomes.reduce((acc, r) => acc + Number(r.total_meters ?? 0), 0);
   const sumTotal = activeIncomes.reduce((acc, r) => acc + Number(r.total_price_uzs), 0);
   const sumPaid = activeIncomes.reduce((acc, r) => acc + Number(r.total_paid_uzs), 0);
   const sumDebt = activeIncomes.reduce((acc, r) => acc + Number(r.debt_uzs), 0);
@@ -343,7 +344,9 @@ export function MaterialCategoryPage() {
           <div className="text-[11px] text-gray-500 uppercase">Olib kelingan miqdor</div>
           <div className="text-[15px] font-bold text-gray-900 tabular-nums mt-0.5">
             {formatQty(summary?.brought_quantity)} {summary?.category.unit_label}
-            {summary?.category.secondary_unit_label && Number(summary.brought_secondary) > 0
+            {Number(summary?.brought_meters) > 0
+              ? ` (${formatQty(summary?.brought_meters)} m)`
+              : summary?.category.secondary_unit_label && Number(summary.brought_secondary) > 0
               ? ` (${formatQty(summary.brought_secondary)} ${summary.category.secondary_unit_label})`
               : ""}
           </div>
@@ -352,12 +355,14 @@ export function MaterialCategoryPage() {
           <div className="text-[11px] text-gray-500 uppercase">Sarflangan / Ko&apos;chirilgan</div>
           <div className="text-[15px] font-bold text-gray-900 tabular-nums mt-0.5">
             {formatQty(summary?.used_quantity)} {summary?.category.unit_label}
+            {Number(summary?.used_meters) > 0 ? ` (${formatQty(summary?.used_meters)} m)` : ""}
           </div>
         </div>
         <div className="p-2.5">
           <div className="text-[11px] text-gray-500 uppercase">Omborda qolgan qoldiq</div>
           <div className="text-[15px] font-bold text-[#107C41] tabular-nums mt-0.5">
             {formatQty(summary?.remaining_quantity)} {summary?.category.unit_label}
+            {Number(summary?.remaining_meters) > 0 ? ` (${formatQty(summary?.remaining_meters)} m)` : ""}
           </div>
         </div>
         <div className="p-2.5">
@@ -459,6 +464,7 @@ export function MaterialCategoryPage() {
                         ? ` (${formatQty(row.secondary_quantity)} ${row.material_secondary_unit})`
                         : ""}
                       {row.size_spec ? ` · ${row.size_spec}` : ""}
+                      {row.total_meters && Number(row.total_meters) > 0 ? ` · ${formatQty(row.total_meters)} m` : ""}
                     </div>
                   </td>
                   <td className="num-cell">
@@ -507,7 +513,10 @@ export function MaterialCategoryPage() {
             <tfoot>
               <tr>
                 <td colSpan={2}>SAHIFA JAMI (faol):</td>
-                <td className="tabular-nums font-bold">{formatQty(sumQty)} {summary?.category.unit_label}</td>
+                <td className="tabular-nums font-bold">
+                  {formatQty(sumQty)} {summary?.category.unit_label}
+                  {sumMeters > 0 ? ` · ${formatQty(sumMeters)} m` : ""}
+                </td>
                 <td />
                 <td className="num-cell">{formatMoney(sumTotal)}</td>
                 <td className="num-cell text-[#15803D]">{formatMoney(sumPaid)}</td>

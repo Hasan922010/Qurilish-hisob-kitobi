@@ -123,6 +123,7 @@ export interface MaterialIncome {
   input_quantity: string | null;
   input_unit_price: string | null;
   size_spec: string;
+  total_meters?: string | null;
   unit_price: string;
   currency: Currency;
   exchange_rate: string;
@@ -405,7 +406,10 @@ export interface MaterialCard {
   total_cost_uzs: string;
   paid_uzs: string;
   debt_uzs: string;
-  size_specs: { size_spec: string; quantity: string }[];
+  size_specs: { size_spec: string; quantity: string; meters?: string }[];
+  total_meters?: string;
+  used_meters?: string;
+  remaining_meters?: string;
   route: string;
 }
 
@@ -680,9 +684,12 @@ export interface CategorySummaryResponse {
   };
   brought_quantity: string;
   brought_secondary: string;
+  brought_meters?: string;
   used_quantity: string;
+  used_meters?: string;
   remaining_quantity: string;
   remaining_secondary: string;
+  remaining_meters?: string;
   total_cost_uzs: string;
   paid_uzs: string;
   debt_uzs: string;

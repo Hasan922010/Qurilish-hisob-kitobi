@@ -261,7 +261,7 @@ export interface ProjectRevenue {
   id: number;
   project: number;
   project_name: string;
-  source_type: "APARTMENT_SALE" | "INVESTOR" | "LOAN" | "OTHER";
+  source_type: "APARTMENT_SALE" | "INVESTOR" | "LOAN" | "OPENING_BALANCE" | "OTHER";
   source_type_display: string;
   payer_name: string;
   apartment_info: string;
@@ -432,12 +432,34 @@ export interface FinanceMethodCard {
   route: string;
 }
 
+export interface DirectorCashCard {
+  code: "BOSHLQ_KASSA";
+  kind: "director_cash";
+  title: string;
+  taken_uzs: string;
+  returned_uzs: string;
+  held_uzs: string;
+  route: string;
+}
+
+export interface DebtorsCard {
+  code: "QARZDORLAR";
+  kind: "debtors";
+  title: string;
+  total_uzs: string;
+  paid_uzs: string;
+  remaining_uzs: string;
+  route: string;
+}
+
 export type DashboardCard =
   | MaterialCard
   | ExtraExpenseCard
   | PayrollCard
   | HousePurchaseCard
   | ApartmentAllowanceCard
+  | DirectorCashCard
+  | DebtorsCard
   | FinanceTotalCard
   | FinanceMethodCard;
 
@@ -467,7 +489,139 @@ export interface DashboardSummaryTotals {
   houses_paid_uzs: string;
   houses_debt_uzs: string;
   apartment_allowance_uzs: string;
+  director_taken_uzs?: string;
+  director_returned_uzs?: string;
+  director_held_uzs?: string;
+  debtors_total_uzs?: string;
+  debtors_paid_uzs?: string;
+  debtors_remaining_uzs?: string;
   total_debt_uzs: string;
+}
+
+export interface OpeningStock {
+  id: number;
+  project: number;
+  project_name: string;
+  material: number;
+  material_name: string;
+  material_unit: string;
+  material_secondary_unit: string;
+  category_code: string;
+  quantity: string;
+  secondary_quantity: string | null;
+  input_unit: string;
+  input_quantity: string | null;
+  unit_price_uzs: string;
+  total_value_uzs: string;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface DirectorCashFlow {
+  id: number;
+  project: number;
+  project_name: string;
+  director_user: number | null;
+  director_name: string;
+  direction: "TAKE" | "RETURN";
+  direction_display: string;
+  amount: string;
+  currency: Currency;
+  exchange_rate: string;
+  amount_uzs: string;
+  payment_method: PaymentMethod;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface DirectorCashResponse extends Paginated<DirectorCashFlow> {
+  totals?: {
+    active_count: number;
+    taken_uzs: string;
+    returned_uzs: string;
+    held_uzs: string;
+    cash_net_uzs: string;
+    bank_net_uzs: string;
+    by_director: {
+      director_name: string;
+      taken_uzs: string;
+      returned_uzs: string;
+      held_uzs: string;
+    }[];
+  };
+}
+
+export interface Debtor {
+  id: number;
+  project: number;
+  project_name: string;
+  debtor_name: string;
+  phone: string;
+  reason: string;
+  total_debt: string;
+  currency: Currency;
+  exchange_rate: string;
+  total_debt_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface DebtorResponse extends Paginated<Debtor> {
+  totals?: {
+    active_count: number;
+    total_uzs: string;
+    paid_uzs: string;
+    remaining_uzs: string;
+  };
+}
+
+export interface DebtorPayment {
+  id: number;
+  project: number;
+  project_name: string;
+  debtor: number;
+  debtor_name: string;
+  debtor_reason: string;
+  amount: string;
+  currency: Currency;
+  exchange_rate: string;
+  amount_uzs: string;
+  payment_method: PaymentMethod;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
+}
+
+export interface OpeningSupplierDebt {
+  id: number;
+  project: number;
+  project_name: string;
+  supplier: number;
+  supplier_name: string;
+  category: number;
+  category_name: string;
+  amount: string;
+  currency: Currency;
+  exchange_rate: string;
+  amount_uzs: string;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_by_name: string;
 }
 
 export interface DashboardResponse {

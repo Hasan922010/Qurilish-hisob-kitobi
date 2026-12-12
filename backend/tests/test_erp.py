@@ -232,8 +232,8 @@ class QurilishERPTests(TestCase):
         self._auth(self.prorab)
         ok_dash = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}")
         self.assertEqual(ok_dash.status_code, status.HTTP_200_OK)
-        # 1 dynamic MaterialCategory (BETON) + 7 finance/payroll/extra/housing cards = 8
-        self.assertEqual(len(ok_dash.data["cards"]), 8)
+        # 1 dynamic MaterialCategory (BETON) + 9 finance/payroll/extra/housing/director/debtors cards = 10
+        self.assertEqual(len(ok_dash.data["cards"]), 10)
         beton_card = ok_dash.data["cards"][0]
         self.assertEqual(beton_card["code"], "BETON")
         self.assertEqual(beton_card["paid_uzs"], "5000000.00")
@@ -1587,4 +1587,124 @@ class FilterAndTotalsTests(TestCase):
         self.assertEqual(al.status_code, status.HTTP_200_OK)
         self.assertEqual(al.data["totals"]["total_uzs"], "3000000.00")
         self.assertEqual(al.data["totals"]["cash_uzs"], "3000000.00")
+
+    def test_opening_balances_debtors_director_cash_and_reset_order(self):
+        # 1. Opening warehouse stock increases stock & avg unit price with ZERO cash spend and ZERO supplier debt
+        op_stk = self.client.post(
+            "/api/warehouse/opening-stocks/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat.id,
+                "quantity": "10.00",
+                "unit_price_uzs": "800000.00",
+                "date": "2026-12-12",
+                "notes": "Daftardagi qoldiq",
+            },
+            format="json",
+        )
+        self.assertEqual(op_stk.status_code, status.HTTP_201_CREATED)
+        stock = ProjectStock.objects.get(project=self.proj_a, material=self.mat)
+        self.assertEqual(stock.quantity_remaining, Decimal("10.00"))
+        self.assertEqual(stock.average_unit_price_uzs, Decimal("800000.00"))
+
+        # 2. Opening cash in kassa via ProjectRevenue(OPENING_BALANCE)
+        op_cash = self.client.post(
+            "/api/finance/revenues/",
+            {
+                "project": self.proj_a.id,
+                "source_type": "OPENING_BALANCE",
+                "payer_name": "Boshlang'ich kassa",
+                "amount": "50000000.00",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(op_cash.status_code, status.HTTP_201_CREATED)
+
+        # 3. Opening supplier debt without stock + SupplierPayment reducing it cleanly
+        op_sup = self.client.post(
+            "/api/finance/opening-supplier-debts/",
+            {
+                "project": self.proj_a.id,
+                "supplier": self.sup.id,
+                "category": self.cat.id,
+                "amount": "5000000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(op_sup.status_code, status.HTTP_201_CREATED)
+
+        # 4. Debtor & partial payment (overpayment blocked)
+        deb = self.client.post(
+            "/api/finance/debtors/",
+            {
+                "project": self.proj_a.id,
+                "debtor_name": "Karimov Aziz",
+                "reason": "Kvartira eski qarzi",
+                "total_debt": "20000000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(deb.status_code, status.HTTP_201_CREATED)
+        over_dp = self.client.post(
+            "/api/finance/debtor-payments/",
+            {"debtor": deb.data["id"], "amount": "25000000.00", "payment_method": "CASH", "date": "2026-12-12"},
+            format="json",
+        )
+        self.assertEqual(over_dp.status_code, status.HTTP_400_BAD_REQUEST)
+        ok_dp = self.client.post(
+            "/api/finance/debtor-payments/",
+            {"debtor": deb.data["id"], "amount": "8000000.00", "payment_method": "CASH", "date": "2026-12-12"},
+            format="json",
+        )
+        self.assertEqual(ok_dp.status_code, status.HTTP_201_CREATED)
+
+        # 5. Director takes 15M from CASH and returns 5M to CASH -> 10M held; cash = 50M + 8M - 15M + 5M = 48M
+        take = self.client.post(
+            "/api/finance/director-cash/",
+            {
+                "project": self.proj_a.id,
+                "director_name": "Dilshod Xolmatov",
+                "direction": "TAKE",
+                "amount": "15000000.00",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(take.status_code, status.HTTP_201_CREATED)
+        ret = self.client.post(
+            "/api/finance/director-cash/",
+            {
+                "project": self.proj_a.id,
+                "director_name": "Dilshod Xolmatov",
+                "direction": "RETURN",
+                "amount": "5000000.00",
+                "payment_method": "CASH",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(ret.status_code, status.HTTP_201_CREATED)
+
+        dash = self.client.get("/api/finance/dashboard/", {"project": self.proj_a.id})
+        self.assertEqual(dash.status_code, status.HTTP_200_OK)
+        st = dash.data["summary_totals"]
+        self.assertEqual(st["materials_debt_uzs"], "5000000.00")
+        self.assertEqual(st["debtors_remaining_uzs"], "12000000.00")
+        self.assertEqual(st["director_held_uzs"], "10000000.00")
+        cash_card = next(c for c in dash.data["cards"] if c["kind"] == "finance_cash")
+        self.assertEqual(cash_card["balance_uzs"], "48000000.00")
+
+        # Excel report export with new cards works without KeyError
+        rep = self.client.get("/api/reports/export/excel/", {"report": "dashboard"})
+        self.assertEqual(rep.status_code, status.HTTP_200_OK)
+        rep_dc = self.client.get("/api/reports/export/excel/", {"report": "director_cash"})
+        self.assertEqual(rep_dc.status_code, status.HTTP_200_OK)
+        rep_deb = self.client.get("/api/reports/export/excel/", {"report": "debtors"})
+        self.assertEqual(rep_deb.status_code, status.HTTP_200_OK)
+
 

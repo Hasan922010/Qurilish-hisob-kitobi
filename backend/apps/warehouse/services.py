@@ -7,7 +7,38 @@ from apps.base import Currency, quantize_money, validate_cancel
 from apps.finance.models import SupplierPayment
 from apps.realtime.broadcast import record_audit_and_broadcast
 from apps.realtime.models import AuditAction
-from apps.warehouse.models import MaterialExpense, MaterialIncome, MaterialTransfer, ProjectStock
+from apps.warehouse.models import (
+    MaterialExpense,
+    MaterialIncome,
+    MaterialTransfer,
+    OpeningStock,
+    ProjectStock,
+)
+
+
+def _apply_stock_in(stock: ProjectStock, qty: Decimal, sec_qty: Decimal | None, total_val: Decimal) -> None:
+    new_qty = stock.quantity_remaining + qty
+    new_val = quantize_money(stock.total_value_uzs + total_val)
+    stock.quantity_remaining = new_qty
+    if sec_qty:
+        stock.secondary_remaining = stock.secondary_remaining + sec_qty
+    stock.total_value_uzs = new_val
+    stock.average_unit_price_uzs = quantize_money(new_val / new_qty) if new_qty > 0 else Decimal("0.00")
+    stock.save()
+
+
+def _apply_stock_out(stock: ProjectStock, qty: Decimal, sec_qty: Decimal | None, total_val: Decimal) -> None:
+    stock.quantity_remaining = stock.quantity_remaining - qty
+    if sec_qty:
+        stock.secondary_remaining = max(Decimal("0.00"), stock.secondary_remaining - sec_qty)
+    if stock.quantity_remaining == 0:
+        stock.secondary_remaining = Decimal("0.00")
+        stock.total_value_uzs = Decimal("0.00")
+        stock.average_unit_price_uzs = Decimal("0.00")
+    else:
+        stock.total_value_uzs = max(Decimal("0.00"), quantize_money(stock.total_value_uzs - total_val))
+        stock.average_unit_price_uzs = quantize_money(stock.total_value_uzs / stock.quantity_remaining)
+    stock.save()
 
 
 def _get_or_create_locked_stock(project_id: int, material_id: int) -> ProjectStock:
@@ -102,6 +133,78 @@ def _calc_income_total_uzs(item: dict, rate: Decimal) -> Decimal:
 
 
 @transaction.atomic
+def create_opening_stock(validated_data: dict, user) -> OpeningStock:
+    """Record notebook opening warehouse stock without creating cash spend or supplier debt."""
+    payload = _resolve_movement_data(validated_data, with_price=False)
+    unit_price = quantize_money(payload.get("unit_price_uzs", Decimal("0.00")) or Decimal("0.00"))
+    if payload.get("input_unit") and payload.get("input_quantity") and payload["input_unit"] != payload["material"].unit:
+        # Convert input unit price to base unit price when entered in secondary/piece unit
+        if payload["quantity"] > 0 and unit_price > 0:
+            total_val = quantize_money(payload["input_quantity"] * unit_price)
+            unit_price = quantize_money(total_val / payload["quantity"])
+    payload["unit_price_uzs"] = unit_price
+
+    opening = OpeningStock.objects.create(**payload, created_by=user)
+    stock = _get_or_create_locked_stock(opening.project_id, opening.material_id)
+    _apply_stock_in(stock, opening.quantity, opening.secondary_quantity, opening.total_value_uzs)
+
+    summary = (
+        f"Boshlang'ich ombor qoldig'i — {opening.project.name}: {opening.material.name} "
+        f"({opening.quantity} {opening.material.unit})"
+    )
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CREATE,
+        model_name="OpeningStock",
+        object_id=opening.id,
+        project=opening.project,
+        summary=summary,
+        event_type="NEW_TRANSACTION",
+    )
+    return opening
+
+
+@transaction.atomic
+def cancel_opening_stock(opening: OpeningStock, user, reason: str) -> OpeningStock:
+    opening = OpeningStock.objects.select_for_update().select_related("project", "material").get(pk=opening.pk)
+    clean_reason = validate_cancel(opening, user, reason)
+    stock = _get_or_create_locked_stock(opening.project_id, opening.material_id)
+
+    if stock.quantity_remaining < opening.quantity:
+        raise ValidationError(
+            {
+                "detail": (
+                    f"Boshlang'ich qoldiqni bekor qilib bo'lmaydi: omborda faqat {stock.quantity_remaining} "
+                    f"{opening.material.unit} qolgan."
+                )
+            }
+        )
+
+    _apply_stock_out(stock, opening.quantity, opening.secondary_quantity, opening.total_value_uzs)
+
+    opening.is_cancelled = True
+    opening.cancelled_at = timezone.now()
+    opening.cancelled_by = user
+    opening.cancel_reason = clean_reason
+    opening.save(update_fields=["is_cancelled", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
+
+    summary = (
+        f"BEKOR QILINDI (Boshlang'ich ombor) — {opening.project.name}: {opening.material.name} "
+        f"({opening.quantity} {opening.material.unit}). Sabab: {clean_reason}"
+    )
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CANCEL,
+        model_name="OpeningStock",
+        object_id=opening.id,
+        project=opening.project,
+        summary=summary,
+        event_type="CANCELLED_TRANSACTION",
+    )
+    return opening
+
+
+@transaction.atomic
 def create_material_income(validated_data: dict, user) -> MaterialIncome:
     payload = _resolve_movement_data(validated_data, with_price=True)
     currency = payload.get("currency", Currency.UZS)
@@ -121,14 +224,7 @@ def create_material_income(validated_data: dict, user) -> MaterialIncome:
     )
 
     stock = _get_or_create_locked_stock(income.project_id, income.material_id)
-    new_qty = stock.quantity_remaining + income.quantity
-    new_val = quantize_money(stock.total_value_uzs + income.total_price_uzs)
-    stock.quantity_remaining = new_qty
-    if income.secondary_quantity:
-        stock.secondary_remaining = stock.secondary_remaining + income.secondary_quantity
-    stock.total_value_uzs = new_val
-    stock.average_unit_price_uzs = quantize_money(new_val / new_qty) if new_qty > 0 else Decimal("0.00")
-    stock.save()
+    _apply_stock_in(stock, income.quantity, income.secondary_quantity, income.total_price_uzs)
 
     if paid_amount_uzs > 0:
         SupplierPayment.objects.create(
@@ -207,17 +303,7 @@ def cancel_material_income(income: MaterialIncome, user, reason: str) -> Materia
             }
         )
 
-    stock.quantity_remaining = stock.quantity_remaining - income.quantity
-    if income.secondary_quantity:
-        stock.secondary_remaining = max(Decimal("0.00"), stock.secondary_remaining - income.secondary_quantity)
-    if stock.quantity_remaining == 0:
-        stock.secondary_remaining = Decimal("0.00")
-        stock.total_value_uzs = Decimal("0.00")
-        stock.average_unit_price_uzs = Decimal("0.00")
-    else:
-        stock.total_value_uzs = max(Decimal("0.00"), quantize_money(stock.total_value_uzs - income.total_price_uzs))
-        stock.average_unit_price_uzs = quantize_money(stock.total_value_uzs / stock.quantity_remaining)
-    stock.save()
+    _apply_stock_out(stock, income.quantity, income.secondary_quantity, income.total_price_uzs)
 
     now = timezone.now()
     income.is_cancelled = True

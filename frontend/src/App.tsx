@@ -38,6 +38,12 @@ const MonthlyChartsPage = lazy(() =>
 const AdminPanelPage = lazy(() =>
   import("./pages/AdminPanelPage").then((m) => ({ default: m.AdminPanelPage }))
 );
+const OpeningBalancesPage = lazy(() =>
+  import("./pages/OpeningBalancesPage").then((m) => ({ default: m.OpeningBalancesPage }))
+);
+const DirectorCashPage = lazy(() =>
+  import("./pages/DirectorCashPage").then((m) => ({ default: m.DirectorCashPage }))
+);
 
 function LazyRoute({ children }: { children: React.ReactNode }) {
   return (
@@ -126,6 +132,8 @@ export function App() {
             <Route path="daily-expenses" element={<LazyRoute><DailyExpensesPage /></LazyRoute>} />
             <Route path="housing" element={<LazyRoute><HousingPage /></LazyRoute>} />
             <Route path="payroll" element={<LazyRoute><PayrollPage /></LazyRoute>} />
+            <Route path="director-cash" element={<LazyRoute><DirectorCashPage /></LazyRoute>} />
+            <Route path="opening-balances" element={<LazyRoute><OpeningBalancesPage /></LazyRoute>} />
             <Route path="reports" element={<LazyRoute><ReportsPage /></LazyRoute>} />
             <Route path="settings" element={<LazyRoute><SettingsPage /></LazyRoute>} />
             <Route

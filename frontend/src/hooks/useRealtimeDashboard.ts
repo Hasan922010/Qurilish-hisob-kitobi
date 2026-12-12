@@ -100,6 +100,12 @@ export function useRealtimeDashboard() {
           queryClient.invalidateQueries({ queryKey: ["apartment-allowances"] });
           queryClient.invalidateQueries({ queryKey: ["desk-recent"] });
           queryClient.invalidateQueries({ queryKey: ["desk-doc"] });
+          queryClient.invalidateQueries({ queryKey: ["opening-stocks"] });
+          queryClient.invalidateQueries({ queryKey: ["opening-supplier-debts"] });
+          queryClient.invalidateQueries({ queryKey: ["debtors"] });
+          queryClient.invalidateQueries({ queryKey: ["debtor-payments"] });
+          queryClient.invalidateQueries({ queryKey: ["director-cash"] });
+          queryClient.invalidateQueries({ queryKey: ["opening-revenues"] });
         } catch {
           // ignore malformed frames
         }

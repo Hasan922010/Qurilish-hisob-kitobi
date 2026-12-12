@@ -6,6 +6,7 @@ from apps.warehouse.views import (
     MaterialIncomeViewSet,
     MaterialTransferViewSet,
     MaterialViewSet,
+    OpeningStockViewSet,
     ProjectStockViewSet,
     SupplierViewSet,
 )
@@ -18,6 +19,7 @@ router.register("incomes", MaterialIncomeViewSet, basename="material-income")
 router.register("expenses", MaterialExpenseViewSet, basename="material-expense")
 router.register("transfers", MaterialTransferViewSet, basename="material-transfer")
 router.register("stocks", ProjectStockViewSet, basename="project-stock")
+router.register("opening-stocks", OpeningStockViewSet, basename="opening-stock")
 
 urlpatterns = [
     path("", include(router.urls)),

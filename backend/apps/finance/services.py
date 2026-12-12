@@ -10,10 +10,16 @@ from rest_framework.exceptions import ValidationError
 from apps.base import Currency, PaymentMethod, quantize_money, validate_cancel
 from apps.finance.models import (
     ApartmentAllowance,
+    Debtor,
+    DebtorPayment,
+    DirectorCashDirection,
+    DirectorCashFlow,
     HousePurchase,
     HousePurchasePayment,
+    OpeningSupplierDebt,
     ProjectExpense,
     ProjectRevenue,
+    RevenueSourceType,
     SupplierPayment,
     WorkerPayroll,
 )
@@ -26,6 +32,7 @@ from apps.warehouse.models import (
     MaterialExpense,
     MaterialIncome,
     MaterialTransfer,
+    OpeningStock,
     ProjectStock,
 )
 
@@ -350,6 +357,142 @@ def cancel_finance_record(obj, user, reason: str, model_label: str):
     return obj
 
 
+@transaction.atomic
+def create_director_cash_flow(validated_data: dict, user) -> DirectorCashFlow:
+    dir_user = validated_data.get("director_user")
+    if dir_user is not None and not validated_data.get("director_name"):
+        validated_data["director_name"] = dir_user.full_name or dir_user.username
+    if not (validated_data.get("director_name") or "").strip():
+        raise ValidationError({"director_name": "Boshliq ismi kiritilishi shart."})
+
+    flow = DirectorCashFlow.objects.create(**validated_data, created_by=user)
+    action_label = "Kassadan oldi" if flow.direction == DirectorCashDirection.TAKE else "Kassaga qaytardi"
+    method_label = "Naqd" if flow.payment_method == PaymentMethod.CASH else "Shotdan"
+    summary = (
+        f"Boshliq ({action_label}, {method_label}) — {flow.project.name}: "
+        f"{flow.director_name} — {flow.amount_uzs:,.2f} so'm"
+    )
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CREATE,
+        model_name="DirectorCashFlow",
+        object_id=flow.id,
+        project=flow.project,
+        summary=summary,
+        event_type="NEW_TRANSACTION",
+    )
+    return flow
+
+
+@transaction.atomic
+def create_debtor(validated_data: dict, user) -> Debtor:
+    debtor = Debtor.objects.create(**validated_data, created_by=user)
+    summary = (
+        f"Qarzdor qo'shildi — {debtor.project.name}: {debtor.debtor_name} — "
+        f"{debtor.total_debt_uzs:,.2f} so'm"
+    )
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CREATE,
+        model_name="Debtor",
+        object_id=debtor.id,
+        project=debtor.project,
+        summary=summary,
+        event_type="NEW_TRANSACTION",
+    )
+    return debtor
+
+
+@transaction.atomic
+def cancel_debtor(debtor: Debtor, user, reason: str) -> Debtor:
+    debtor = Debtor.objects.select_for_update().select_related("project").get(pk=debtor.pk)
+    clean = validate_cancel(debtor, user, reason)
+    now = timezone.now()
+
+    debtor.is_cancelled = True
+    debtor.cancelled_at = now
+    debtor.cancelled_by = user
+    debtor.cancel_reason = clean
+    debtor.save(update_fields=["is_cancelled", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
+
+    DebtorPayment.objects.filter(debtor=debtor, is_cancelled=False).update(
+        is_cancelled=True,
+        cancelled_at=now,
+        cancelled_by=user,
+        cancel_reason=f"Qarzdor yozuvi bekor qilingani sababli: {clean}",
+    )
+
+    summary = f"BEKOR QILINDI (Qarzdor) — {debtor.project.name}: {debtor.debtor_name} (#{debtor.id}). Sabab: {clean}"
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CANCEL,
+        model_name="Debtor",
+        object_id=debtor.id,
+        project=debtor.project,
+        summary=summary,
+        event_type="CANCELLED_TRANSACTION",
+    )
+    return debtor
+
+
+@transaction.atomic
+def create_debtor_payment(validated_data: dict, user) -> DebtorPayment:
+    debtor = Debtor.objects.select_for_update().select_related("project").get(
+        pk=validated_data["debtor"].pk
+    )
+    if debtor.is_cancelled:
+        raise ValidationError({"debtor": "Bekor qilingan qarzdor yozuviga to'lov kiritib bo'lmaydi."})
+    if user.role == UserRole.OPERATOR and debtor.created_by_id != user.id:
+        raise PermissionDenied("Operator faqat o'zi kiritgan qarzdor yozuviga to'lov qabul qila oladi.")
+
+    already_paid = _sum(debtor.payments.filter(is_cancelled=False), "amount_uzs")
+    new_uzs = _calc_uzs_amount(validated_data)
+    if already_paid + new_uzs > debtor.total_debt_uzs:
+        rem = max(ZERO, debtor.total_debt_uzs - already_paid)
+        raise ValidationError(
+            {"amount": f"To'lov qoldiq qarzdan oshib ketdi. Qolgan qarz: {rem:,.2f} so'm."}
+        )
+
+    validated_data["project"] = debtor.project
+    validated_data["debtor"] = debtor
+    payment = DebtorPayment.objects.create(**validated_data, created_by=user)
+
+    method_label = "Naqd" if payment.payment_method == PaymentMethod.CASH else "Shotdan"
+    summary = (
+        f"Qarzdor to'lovi ({method_label}) — {debtor.project.name}: {debtor.debtor_name} "
+        f"— {payment.amount_uzs:,.2f} so'm"
+    )
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CREATE,
+        model_name="DebtorPayment",
+        object_id=payment.id,
+        project=debtor.project,
+        summary=summary,
+        event_type="NEW_TRANSACTION",
+    )
+    return payment
+
+
+@transaction.atomic
+def create_opening_supplier_debt(validated_data: dict, user) -> OpeningSupplierDebt:
+    debt = OpeningSupplierDebt.objects.create(**validated_data, created_by=user)
+    summary = (
+        f"Boshlang'ich yetkazib beruvchi qarzi — {debt.project.name}: {debt.supplier.name} "
+        f"[{debt.category.name}] — {debt.amount_uzs:,.2f} so'm"
+    )
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CREATE,
+        model_name="OpeningSupplierDebt",
+        object_id=debt.id,
+        project=debt.project,
+        summary=summary,
+        event_type="NEW_TRANSACTION",
+    )
+    return debt
+
+
 def _resolve_scope(user=None, project_id: int | None = None):
     """Returns (project_ids_or_none, operator_user_or_none)."""
     operator_user = None
@@ -375,44 +518,59 @@ def _resolve_scope(user=None, project_id: int | None = None):
 
 def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None) -> list[dict]:
     incomes_qs = MaterialIncome.objects.filter(is_cancelled=False)
+    opening_stocks_qs = OpeningStock.objects.filter(is_cancelled=False)
     mat_expenses_qs = MaterialExpense.objects.filter(is_cancelled=False)
     transfers_in_qs = MaterialTransfer.objects.filter(is_cancelled=False)
     transfers_out_qs = MaterialTransfer.objects.filter(is_cancelled=False)
     stocks_qs = ProjectStock.objects.all()
     payments_qs = SupplierPayment.objects.filter(is_cancelled=False)
+    opening_sup_debts_qs = OpeningSupplierDebt.objects.filter(is_cancelled=False)
     payroll_qs = WorkerPayroll.objects.filter(is_cancelled=False)
     expenses_qs = ProjectExpense.objects.filter(is_cancelled=False)
     revenues_qs = ProjectRevenue.objects.filter(is_cancelled=False)
     houses_qs = HousePurchase.objects.filter(is_cancelled=False)
     house_payments_qs = HousePurchasePayment.objects.filter(is_cancelled=False)
     allowances_qs = ApartmentAllowance.objects.filter(is_cancelled=False)
+    director_qs = DirectorCashFlow.objects.filter(is_cancelled=False)
+    debtors_qs = Debtor.objects.filter(is_cancelled=False)
+    debtor_payments_qs = DebtorPayment.objects.filter(is_cancelled=False)
 
     if project_ids is not None:
         incomes_qs = incomes_qs.filter(project_id__in=project_ids)
+        opening_stocks_qs = opening_stocks_qs.filter(project_id__in=project_ids)
         mat_expenses_qs = mat_expenses_qs.filter(project_id__in=project_ids)
         transfers_in_qs = transfers_in_qs.filter(to_project_id__in=project_ids)
         transfers_out_qs = transfers_out_qs.filter(from_project_id__in=project_ids)
         stocks_qs = stocks_qs.filter(project_id__in=project_ids)
         payments_qs = payments_qs.filter(project_id__in=project_ids)
+        opening_sup_debts_qs = opening_sup_debts_qs.filter(project_id__in=project_ids)
         payroll_qs = payroll_qs.filter(project_id__in=project_ids)
         expenses_qs = expenses_qs.filter(project_id__in=project_ids)
         revenues_qs = revenues_qs.filter(project_id__in=project_ids)
         houses_qs = houses_qs.filter(project_id__in=project_ids)
         house_payments_qs = house_payments_qs.filter(project_id__in=project_ids)
         allowances_qs = allowances_qs.filter(project_id__in=project_ids)
+        director_qs = director_qs.filter(project_id__in=project_ids)
+        debtors_qs = debtors_qs.filter(project_id__in=project_ids)
+        debtor_payments_qs = debtor_payments_qs.filter(project_id__in=project_ids)
 
     if operator_user is not None:
         incomes_qs = incomes_qs.filter(created_by=operator_user)
+        opening_stocks_qs = opening_stocks_qs.filter(created_by=operator_user)
         mat_expenses_qs = mat_expenses_qs.filter(created_by=operator_user)
         transfers_in_qs = transfers_in_qs.filter(created_by=operator_user)
         transfers_out_qs = transfers_out_qs.filter(created_by=operator_user)
         payments_qs = payments_qs.filter(created_by=operator_user)
+        opening_sup_debts_qs = opening_sup_debts_qs.filter(created_by=operator_user)
         payroll_qs = payroll_qs.filter(created_by=operator_user)
         expenses_qs = expenses_qs.filter(created_by=operator_user)
         revenues_qs = revenues_qs.filter(created_by=operator_user)
         houses_qs = houses_qs.filter(created_by=operator_user)
         house_payments_qs = house_payments_qs.filter(created_by=operator_user)
         allowances_qs = allowances_qs.filter(created_by=operator_user)
+        director_qs = director_qs.filter(created_by=operator_user)
+        debtors_qs = debtors_qs.filter(created_by=operator_user)
+        debtor_payments_qs = debtor_payments_qs.filter(created_by=operator_user)
 
     # Aggregate materials dynamically across all active MaterialCategory rows
     income_by_cat = {
@@ -422,6 +580,18 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
             sec_qty=Coalesce(Sum("secondary_quantity"), ZERO),
             total_cost=Coalesce(Sum("total_price_uzs"), ZERO),
         )
+    }
+    opening_by_cat = {
+        row["material__category__code"]: row
+        for row in opening_stocks_qs.values("material__category__code").annotate(
+            qty=Coalesce(Sum("quantity"), ZERO),
+            sec_qty=Coalesce(Sum("secondary_quantity"), ZERO),
+            total_val=Coalesce(Sum("total_value_uzs"), ZERO),
+        )
+    }
+    opening_sup_debt_by_cat = {
+        row["category__code"]: row["debt"]
+        for row in opening_sup_debts_qs.values("category__code").annotate(debt=Coalesce(Sum("amount_uzs"), ZERO))
     }
     used_by_cat = {
         row["material__category__code"]: row["qty"]
@@ -472,12 +642,13 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
     for cat in categories:
         code = cat.code
         inc = income_by_cat.get(code, {})
+        opn = opening_by_cat.get(code, {})
         tr_in = transfer_in_by_cat.get(code, {})
         stk = stock_by_cat.get(code, {})
-        total_qty = inc.get("qty", ZERO) + tr_in.get("qty", ZERO)
-        total_sec = inc.get("sec_qty", ZERO) + tr_in.get("sec_qty", ZERO)
+        total_qty = inc.get("qty", ZERO) + opn.get("qty", ZERO) + tr_in.get("qty", ZERO)
+        total_sec = inc.get("sec_qty", ZERO) + opn.get("sec_qty", ZERO) + tr_in.get("sec_qty", ZERO)
         used_qty = used_by_cat.get(code, ZERO) + transfer_out_by_cat.get(code, ZERO)
-        total_cost = inc.get("total_cost", ZERO)
+        total_cost = inc.get("total_cost", ZERO) + opening_sup_debt_by_cat.get(code, ZERO)
         paid = paid_by_cat.get(code, ZERO)
         debt = total_cost - paid
         material_cards.append(
@@ -561,15 +732,45 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
     hp_c, hp_b = _sum_cash_bank(house_payments_qs, "amount_uzs")
     al_c, al_b = _sum_cash_bank(allowances_qs, "amount_uzs")
     cash_revenue, bank_revenue = _sum_cash_bank(revenues_qs, "amount_uzs")
+    dp_c, dp_b = _sum_cash_bank(debtor_payments_qs, "amount_uzs")
+    d_take_c, d_take_b = _sum_cash_bank(director_qs.filter(direction=DirectorCashDirection.TAKE), "amount_uzs")
+    d_ret_c, d_ret_b = _sum_cash_bank(director_qs.filter(direction=DirectorCashDirection.RETURN), "amount_uzs")
 
     cash_expense = pay_c + pr_c + ext_c + hp_c + al_c
-    cash_balance = cash_revenue - cash_expense
+    cash_balance = (cash_revenue + dp_c + d_ret_c) - (cash_expense + d_take_c)
     bank_expense = pay_b + pr_b + ext_b + hp_b + al_b
-    bank_balance = bank_revenue - bank_expense
+    bank_balance = (bank_revenue + dp_b + d_ret_b) - (bank_expense + d_take_b)
 
     total_expense = cash_expense + bank_expense
-    total_revenue = cash_revenue + bank_revenue
-    net_balance = total_revenue - total_expense
+    total_revenue = cash_revenue + bank_revenue + dp_c + dp_b
+    net_balance = cash_balance + bank_balance
+
+    director_taken = d_take_c + d_take_b
+    director_returned = d_ret_c + d_ret_b
+    director_held = director_taken - director_returned
+
+    debtors_total = _sum(debtors_qs, "total_debt_uzs")
+    debtors_paid = dp_c + dp_b
+    debtors_remaining = debtors_total - debtors_paid
+
+    director_card = {
+        "code": "BOSHLQ_KASSA",
+        "kind": "director_cash",
+        "title": "Boshliqlar kassa hisob-kitobi",
+        "taken_uzs": f"{director_taken:.2f}",
+        "returned_uzs": f"{director_returned:.2f}",
+        "held_uzs": f"{director_held:.2f}",
+        "route": "/director-cash",
+    }
+    debtors_card = {
+        "code": "QARZDORLAR",
+        "kind": "debtors",
+        "title": "Qarzdorlar (Bizga qarz)",
+        "total_uzs": f"{debtors_total:.2f}",
+        "paid_uzs": f"{debtors_paid:.2f}",
+        "remaining_uzs": f"{debtors_remaining:.2f}",
+        "route": "/opening-balances?tab=debtors",
+    }
 
     opshiy_card = {
         "code": "OPSHIY_SUMMA",
@@ -585,7 +786,7 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
         "kind": "finance_cash",
         "title": "Naqd puli",
         "expense_uzs": f"{cash_expense:.2f}",
-        "revenue_uzs": f"{cash_revenue:.2f}",
+        "revenue_uzs": f"{cash_revenue + dp_c:.2f}",
         "balance_uzs": f"{cash_balance:.2f}",
         "route": "/daily-expenses",
     }
@@ -594,7 +795,7 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
         "kind": "finance_bank",
         "title": "Shotdan o'tkazilgan pul",
         "expense_uzs": f"{bank_expense:.2f}",
-        "revenue_uzs": f"{bank_revenue:.2f}",
+        "revenue_uzs": f"{bank_revenue + dp_b:.2f}",
         "balance_uzs": f"{bank_balance:.2f}",
         "route": "/daily-expenses",
     }
@@ -605,6 +806,8 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
         payroll_card,
         house_purchase_card,
         apartment_allowance_card,
+        director_card,
+        debtors_card,
         opshiy_card,
         cash_card,
         bank_card,
@@ -623,6 +826,8 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
     ext_card = next((c for c in cards if c["kind"] == "extra_expense"), None)
     house_card = next((c for c in cards if c["kind"] == "house_purchase"), None)
     allow_card = next((c for c in cards if c["kind"] == "apartment_allowance"), None)
+    dir_card = next((c for c in cards if c["kind"] == "director_cash"), None)
+    deb_card = next((c for c in cards if c["kind"] == "debtors"), None)
     pay_acc = Decimal(pay_card["accrued_uzs"]) if pay_card else ZERO
     pay_paid = Decimal(pay_card["paid_uzs"]) if pay_card else ZERO
     pay_debt = Decimal(pay_card["debt_uzs"]) if pay_card else ZERO
@@ -647,6 +852,12 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
         "houses_paid_uzs": f"{houses_paid:.2f}",
         "houses_debt_uzs": f"{houses_debt:.2f}",
         "apartment_allowance_uzs": f"{allow_total:.2f}",
+        "director_taken_uzs": dir_card["taken_uzs"] if dir_card else "0.00",
+        "director_returned_uzs": dir_card["returned_uzs"] if dir_card else "0.00",
+        "director_held_uzs": dir_card["held_uzs"] if dir_card else "0.00",
+        "debtors_total_uzs": deb_card["total_uzs"] if deb_card else "0.00",
+        "debtors_paid_uzs": deb_card["paid_uzs"] if deb_card else "0.00",
+        "debtors_remaining_uzs": deb_card["remaining_uzs"] if deb_card else "0.00",
         "total_debt_uzs": f"{(mat_debt + pay_debt + houses_debt):.2f}",
     }
 
@@ -670,12 +881,24 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
         }
 
     incomes_by_p = _grouped(MaterialIncome, "total_price_uzs")
+    open_sup_by_p = _grouped(OpeningSupplierDebt, "amount_uzs")
     payments_by_p = _grouped(SupplierPayment, "amount_uzs")
     expenses_by_p = _grouped(ProjectExpense, "amount_uzs")
     revenues_by_p = _grouped(ProjectRevenue, "amount_uzs")
+    debtor_paid_by_p = _grouped(DebtorPayment, "amount_uzs")
     houses_agreed_by_p = _grouped(HousePurchase, "agreed_price_uzs")
     houses_paid_by_p = _grouped(HousePurchasePayment, "amount_uzs")
     allowances_by_p = _grouped(ApartmentAllowance, "amount_uzs")
+    dcf_qs = DirectorCashFlow.objects.filter(project_id__in=pids, is_cancelled=False)
+    if operator_user is not None:
+        dcf_qs = dcf_qs.filter(created_by=operator_user)
+    dcf_by_p = {
+        r["project_id"]: (r["taken"], r["returned"])
+        for r in dcf_qs.values("project_id").annotate(
+            taken=Coalesce(Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.TAKE)), ZERO),
+            returned=Coalesce(Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.RETURN)), ZERO),
+        )
+    }
     wp_qs = WorkerPayroll.objects.filter(project_id__in=pids, is_cancelled=False)
     if operator_user is not None:
         wp_qs = wp_qs.filter(created_by=operator_user)
@@ -689,16 +912,18 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
 
     comparison = []
     for proj in projects_list:
-        mat_cost = incomes_by_p.get(proj.id, ZERO)
+        mat_cost = incomes_by_p.get(proj.id, ZERO) + open_sup_by_p.get(proj.id, ZERO)
         mat_paid = payments_by_p.get(proj.id, ZERO)
         pay_accrued, pay_paid = payroll_by_p.get(proj.id, (ZERO, ZERO))
         ext_exp = expenses_by_p.get(proj.id, ZERO)
         h_agreed = houses_agreed_by_p.get(proj.id, ZERO)
         h_paid = houses_paid_by_p.get(proj.id, ZERO)
         allow_paid = allowances_by_p.get(proj.id, ZERO)
+        d_take, d_ret = dcf_by_p.get(proj.id, (ZERO, ZERO))
         tot_exp = mat_paid + pay_paid + ext_exp + h_paid + allow_paid
-        tot_rev = revenues_by_p.get(proj.id, ZERO)
+        tot_rev = revenues_by_p.get(proj.id, ZERO) + debtor_paid_by_p.get(proj.id, ZERO)
         tot_debt = (mat_cost - mat_paid) + (pay_accrued - pay_paid) + (h_agreed - h_paid)
+        proj_net = (tot_rev + d_ret) - (tot_exp + d_take)
 
         comparison.append(
             {
@@ -710,7 +935,7 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
                 "total_revenue_uzs": f"{tot_rev:.2f}",
                 "total_expense_uzs": f"{tot_exp:.2f}",
                 "total_debt_uzs": f"{tot_debt:.2f}",
-                "net_balance_uzs": f"{(tot_rev - tot_exp):.2f}",
+                "net_balance_uzs": f"{proj_net:.2f}",
             }
         )
 
@@ -738,37 +963,49 @@ def get_category_summary(user, category_code: str, project_id: int | None = None
         raise ValidationError({"category_code": "Kategoriya topilmadi."})
 
     incomes_qs = MaterialIncome.objects.filter(is_cancelled=False, material__category=cat)
+    opening_stocks_qs = OpeningStock.objects.filter(is_cancelled=False, material__category=cat)
     expenses_qs = MaterialExpense.objects.filter(is_cancelled=False, material__category=cat)
     transfers_in_qs = MaterialTransfer.objects.filter(is_cancelled=False, material__category=cat)
     transfers_out_qs = MaterialTransfer.objects.filter(is_cancelled=False, material__category=cat)
     stocks_qs = ProjectStock.objects.filter(material__category=cat)
     payments_qs = SupplierPayment.objects.filter(is_cancelled=False, category=cat)
+    opening_debts_qs = OpeningSupplierDebt.objects.filter(is_cancelled=False, category=cat)
 
     if project_ids is not None:
         incomes_qs = incomes_qs.filter(project_id__in=project_ids)
+        opening_stocks_qs = opening_stocks_qs.filter(project_id__in=project_ids)
         expenses_qs = expenses_qs.filter(project_id__in=project_ids)
         transfers_in_qs = transfers_in_qs.filter(to_project_id__in=project_ids)
         transfers_out_qs = transfers_out_qs.filter(from_project_id__in=project_ids)
         stocks_qs = stocks_qs.filter(project_id__in=project_ids)
         payments_qs = payments_qs.filter(project_id__in=project_ids)
+        opening_debts_qs = opening_debts_qs.filter(project_id__in=project_ids)
 
     if operator_user is not None:
         incomes_qs = incomes_qs.filter(created_by=operator_user)
+        opening_stocks_qs = opening_stocks_qs.filter(created_by=operator_user)
         expenses_qs = expenses_qs.filter(created_by=operator_user)
         transfers_in_qs = transfers_in_qs.filter(created_by=operator_user)
         transfers_out_qs = transfers_out_qs.filter(created_by=operator_user)
         payments_qs = payments_qs.filter(created_by=operator_user)
+        opening_debts_qs = opening_debts_qs.filter(created_by=operator_user)
 
-    inc_qty = _sum(incomes_qs, "quantity") + (_sum(transfers_in_qs, "quantity") if project_ids is not None else ZERO)
-    inc_sec = _sum(incomes_qs, "secondary_quantity") + (
-        _sum(transfers_in_qs, "secondary_quantity") if project_ids is not None else ZERO
+    inc_qty = (
+        _sum(incomes_qs, "quantity")
+        + _sum(opening_stocks_qs, "quantity")
+        + (_sum(transfers_in_qs, "quantity") if project_ids is not None else ZERO)
+    )
+    inc_sec = (
+        _sum(incomes_qs, "secondary_quantity")
+        + _sum(opening_stocks_qs, "secondary_quantity")
+        + (_sum(transfers_in_qs, "secondary_quantity") if project_ids is not None else ZERO)
     )
     used_qty = _sum(expenses_qs, "quantity") + (
         _sum(transfers_out_qs, "quantity") if project_ids is not None else ZERO
     )
     rem_qty = _sum(stocks_qs, "quantity_remaining")
     rem_sec = _sum(stocks_qs, "secondary_remaining")
-    total_cost = _sum(incomes_qs, "total_price_uzs")
+    total_cost = _sum(incomes_qs, "total_price_uzs") + _sum(opening_debts_qs, "amount_uzs")
     paid = _sum(payments_qs, "amount_uzs")
 
     return {

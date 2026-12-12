@@ -16,8 +16,12 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.finance.models import (
     ApartmentAllowance,
+    Debtor,
+    DebtorPayment,
+    DirectorCashFlow,
     HousePurchase,
     HousePurchasePayment,
+    OpeningSupplierDebt,
     ProjectExpense,
     ProjectRevenue,
     SupplierPayment,
@@ -41,6 +45,7 @@ from apps.warehouse.models import (
     MaterialExpense,
     MaterialIncome,
     MaterialTransfer,
+    OpeningStock,
     ProjectStock,
     Supplier,
 )
@@ -184,6 +189,11 @@ class SystemSettingsView(APIView):
                     + HousePurchase.objects.count()
                     + HousePurchasePayment.objects.count()
                     + ApartmentAllowance.objects.count()
+                    + DirectorCashFlow.objects.count()
+                    + Debtor.objects.count()
+                    + DebtorPayment.objects.count()
+                    + OpeningSupplierDebt.objects.count()
+                    + OpeningStock.objects.count()
                 ),
             }
         return data
@@ -237,6 +247,10 @@ class ResetTestDataView(APIView):
         for key, model in [
             ("audit_logs", AuditLog),
             ("supplier_payments", SupplierPayment),
+            ("opening_supplier_debts", OpeningSupplierDebt),
+            ("debtor_payments", DebtorPayment),
+            ("debtors", Debtor),
+            ("director_cash_flows", DirectorCashFlow),
             ("house_purchase_payments", HousePurchasePayment),
             ("apartment_allowances", ApartmentAllowance),
             ("house_purchases", HousePurchase),
@@ -246,6 +260,7 @@ class ResetTestDataView(APIView):
             ("material_transfers", MaterialTransfer),
             ("material_expenses", MaterialExpense),
             ("material_incomes", MaterialIncome),
+            ("opening_stocks", OpeningStock),
             ("project_stocks", ProjectStock),
         ]:
             count, _ = model.objects.all().delete()

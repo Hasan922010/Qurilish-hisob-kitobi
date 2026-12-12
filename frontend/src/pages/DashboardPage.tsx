@@ -10,7 +10,9 @@ import {
   Receipt,
   RefreshCw,
   Sigma,
+  UserCheck,
   Users,
+  Wallet,
 } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
 import { useUIStore } from "../store/useUIStore";
@@ -100,6 +102,35 @@ export function DashboardPage() {
       debt: 0,
       route: "/daily-expenses",
       icon: Receipt,
+      l1: "Xarid / Hisob:",
+      l2: "Berilgan:",
+      l3: "Qarz:",
+    },
+    {
+      key: "director_cash",
+      title: "Boshliqlar kassa",
+      meta: "Kassadan olish va qaytarish",
+      cost: totals?.director_taken_uzs ?? 0,
+      paid: totals?.director_returned_uzs ?? 0,
+      debt: Number(totals?.director_held_uzs ?? 0),
+      route: "/director-cash",
+      icon: Wallet,
+      l1: "Kassadan olgan:",
+      l2: "Qaytargan:",
+      l3: "Qo'lida (Qoldiq):",
+    },
+    {
+      key: "debtors",
+      title: "Qarzdorlar (Bizga qarz)",
+      meta: "Daftardagi debitor qarzlar",
+      cost: totals?.debtors_total_uzs ?? 0,
+      paid: totals?.debtors_paid_uzs ?? 0,
+      debt: Number(totals?.debtors_remaining_uzs ?? 0),
+      route: "/opening-balances?tab=debtors",
+      icon: UserCheck,
+      l1: "Jami qarz:",
+      l2: "Qaytarilgan:",
+      l3: "Qolgan qarz:",
     },
   ];
 
@@ -288,19 +319,19 @@ export function DashboardPage() {
 
                 <div className="pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px]">
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-600">Xarid / Hisob:</span>
+                    <span className="text-slate-600">{("l1" in item && item.l1) || "Xarid / Hisob:"}</span>
                     <span className="font-semibold text-slate-900 tabular-nums">
                       {formatMoney(item.cost)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-600">Berilgan:</span>
+                    <span className="text-slate-600">{("l2" in item && item.l2) || "Berilgan:"}</span>
                     <span className="font-semibold text-[#15803D] tabular-nums">
                       {formatMoney(item.paid)}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-600">Qarz:</span>
+                    <span className="text-slate-600">{("l3" in item && item.l3) || "Qarz:"}</span>
                     <span
                       className={`font-semibold tabular-nums ${
                         item.debt > 0 ? "text-[#B91C1C]" : "text-slate-600"

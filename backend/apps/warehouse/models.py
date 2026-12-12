@@ -276,3 +276,59 @@ class ProjectStock(models.Model):
 
     def __str__(self) -> str:
         return f"{self.project.code} | {self.material.name}: {self.quantity_remaining}"
+
+
+class OpeningStock(TrackedModel):
+    """Daftardagi ombor boshlang'ich qoldig'i (kassa va yetkazib beruvchi qarziga ta'sir qilmaydi)."""
+
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="opening_stocks",
+    )
+    material = models.ForeignKey(
+        Material,
+        on_delete=models.PROTECT,
+        related_name="opening_stocks",
+    )
+    quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    secondary_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    input_unit = models.CharField(max_length=40, blank=True, default="")
+    input_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    unit_price_uzs = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    total_value_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["material", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.unit_price_uzs = quantize_money(self.unit_price_uzs)
+        self.total_value_uzs = quantize_money(self.quantity * self.unit_price_uzs)
+        super().save(*args, **kwargs)

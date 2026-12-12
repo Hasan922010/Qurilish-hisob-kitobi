@@ -955,6 +955,13 @@ export function SettingsPage() {
             <div className="pt-2 flex flex-wrap gap-2">
               <button
                 type="button"
+                onClick={() => navigate("/opening-balances")}
+                className="excel-btn-primary"
+              >
+                Boshlang&apos;ich qoldiqlarni kiritish →
+              </button>
+              <button
+                type="button"
                 onClick={() => navigate("/admin-panel")}
                 className="excel-btn-secondary"
               >

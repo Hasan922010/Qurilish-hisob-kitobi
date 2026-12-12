@@ -5,8 +5,12 @@ from rest_framework import serializers
 from apps.base import PaymentMethod
 from apps.finance.models import (
     ApartmentAllowance,
+    Debtor,
+    DebtorPayment,
+    DirectorCashFlow,
     HousePurchase,
     HousePurchasePayment,
+    OpeningSupplierDebt,
     ProjectExpense,
     ProjectRevenue,
     SupplierPayment,
@@ -289,6 +293,160 @@ class ApartmentAllowanceSerializer(serializers.ModelSerializer):
         if not obj.house_purchase:
             return ""
         return f"{obj.house_purchase.owner_name} — {obj.house_purchase.house_address}"
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class DirectorCashFlowSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    direction_display = serializers.CharField(source="get_direction_display", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DirectorCashFlow
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "director_user",
+            "director_name",
+            "direction",
+            "direction_display",
+            "amount",
+            "currency",
+            "exchange_rate",
+            "amount_uzs",
+            "payment_method",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        extra_kwargs = {"director_name": {"required": False, "allow_blank": True}}
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class DebtorSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    paid_uzs = serializers.SerializerMethodField()
+    debt_uzs = serializers.SerializerMethodField()
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Debtor
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "debtor_name",
+            "phone",
+            "reason",
+            "total_debt",
+            "currency",
+            "exchange_rate",
+            "total_debt_uzs",
+            "paid_uzs",
+            "debt_uzs",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["total_debt_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+
+    def _get_paid(self, obj) -> Decimal:
+        annotated = getattr(obj, "paid_uzs_agg", None)
+        if annotated is not None:
+            return annotated
+        return obj.payments.filter(is_cancelled=False).aggregate(
+            total=Coalesce(Sum("amount_uzs"), Decimal("0.00"))
+        )["total"]
+
+    def get_paid_uzs(self, obj):
+        return f"{self._get_paid(obj):.2f}"
+
+    def get_debt_uzs(self, obj):
+        if obj.is_cancelled:
+            return "0.00"
+        return f"{(obj.total_debt_uzs - self._get_paid(obj)):.2f}"
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class DebtorPaymentSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    debtor_name = serializers.CharField(source="debtor.debtor_name", read_only=True)
+    debtor_reason = serializers.CharField(source="debtor.reason", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DebtorPayment
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "debtor",
+            "debtor_name",
+            "debtor_reason",
+            "amount",
+            "currency",
+            "exchange_rate",
+            "amount_uzs",
+            "payment_method",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["project", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class OpeningSupplierDebtSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    category_name = serializers.CharField(source="category.name", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OpeningSupplierDebt
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "supplier",
+            "supplier_name",
+            "category",
+            "category_name",
+            "amount",
+            "currency",
+            "exchange_rate",
+            "amount_uzs",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""

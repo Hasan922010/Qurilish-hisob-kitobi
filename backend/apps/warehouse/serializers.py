@@ -8,6 +8,7 @@ from apps.warehouse.models import (
     MaterialExpense,
     MaterialIncome,
     MaterialTransfer,
+    OpeningStock,
     ProjectStock,
     Supplier,
 )
@@ -289,3 +290,46 @@ class ProjectStockSerializer(serializers.ModelSerializer):
 
 class CancelReasonSerializer(serializers.Serializer):
     cancel_reason = serializers.CharField(min_length=3, max_length=500)
+
+
+class OpeningStockSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    material_unit = serializers.CharField(source="material.unit", read_only=True)
+    material_secondary_unit = serializers.CharField(source="material.secondary_unit", read_only=True)
+    category_code = serializers.CharField(source="material.category.code", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = OpeningStock
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "material",
+            "material_name",
+            "material_unit",
+            "material_secondary_unit",
+            "category_code",
+            "quantity",
+            "secondary_quantity",
+            "input_unit",
+            "input_quantity",
+            "unit_price_uzs",
+            "total_value_uzs",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "cancelled_at",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["total_value_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        extra_kwargs = {"quantity": {"required": False}}
+
+    def validate(self, attrs):
+        return _validate_movement_input(attrs, with_price=False)
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""

@@ -5,9 +5,13 @@ from apps.finance.views import (
     CategorySummaryView,
     DailyExpensesView,
     DashboardSummaryView,
+    DebtorPaymentViewSet,
+    DebtorViewSet,
+    DirectorCashFlowViewSet,
     HousePurchasePaymentViewSet,
     HousePurchaseViewSet,
     MonthlyChartsView,
+    OpeningSupplierDebtViewSet,
     ProjectExpenseViewSet,
     ProjectRevenueViewSet,
     SupplierPaymentViewSet,
@@ -22,6 +26,10 @@ router.register("revenues", ProjectRevenueViewSet, basename="project-revenue")
 router.register("house-purchases", HousePurchaseViewSet, basename="house-purchase")
 router.register("house-purchase-payments", HousePurchasePaymentViewSet, basename="house-purchase-payment")
 router.register("apartment-allowances", ApartmentAllowanceViewSet, basename="apartment-allowance")
+router.register("director-cash", DirectorCashFlowViewSet, basename="director-cash")
+router.register("debtors", DebtorViewSet, basename="debtor")
+router.register("debtor-payments", DebtorPaymentViewSet, basename="debtor-payment")
+router.register("opening-supplier-debts", OpeningSupplierDebtViewSet, basename="opening-supplier-debt")
 
 urlpatterns = [
     path("dashboard/", DashboardSummaryView.as_view(), name="dashboard-summary"),

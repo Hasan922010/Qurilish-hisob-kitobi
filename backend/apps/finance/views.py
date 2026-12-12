@@ -13,8 +13,13 @@ from rest_framework.views import APIView
 from apps.base import Currency, PaymentMethod, execute_batch_create
 from apps.finance.models import (
     ApartmentAllowance,
+    Debtor,
+    DebtorPayment,
+    DirectorCashDirection,
+    DirectorCashFlow,
     HousePurchase,
     HousePurchasePayment,
+    OpeningSupplierDebt,
     ProjectExpense,
     ProjectRevenue,
     SupplierPayment,
@@ -22,19 +27,28 @@ from apps.finance.models import (
 )
 from apps.finance.serializers import (
     ApartmentAllowanceSerializer,
+    DebtorPaymentSerializer,
+    DebtorSerializer,
+    DirectorCashFlowSerializer,
     HousePurchasePaymentSerializer,
     HousePurchaseSerializer,
+    OpeningSupplierDebtSerializer,
     ProjectExpenseSerializer,
     ProjectRevenueSerializer,
     SupplierPaymentSerializer,
     WorkerPayrollSerializer,
 )
 from apps.finance.services import (
+    cancel_debtor,
     cancel_finance_record,
     cancel_house_purchase,
     create_apartment_allowance,
+    create_debtor,
+    create_debtor_payment,
+    create_director_cash_flow,
     create_house_purchase,
     create_house_purchase_payment,
+    create_opening_supplier_debt,
     create_project_expense,
     create_project_revenue,
     create_supplier_payment,
@@ -489,3 +503,242 @@ class MonthlyChartsView(APIView):
         project_id = request.query_params.get("project")
         pid = int(project_id) if project_id and project_id.isdigit() else None
         return Response(get_monthly_summary(request.user, year, project_id=pid))
+
+
+class DirectorCashFlowFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = DirectorCashFlow
+        fields = ["project", "direction", "payment_method", "director_user", "is_cancelled"]
+
+
+class DirectorCashFlowViewSet(viewsets.ModelViewSet):
+    serializer_class = DirectorCashFlowSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = DirectorCashFlowFilter
+    search_fields = ["director_name", "notes"]
+    ordering_fields = ["id", "date", "director_name", "direction", "project__name", "amount_uzs"]
+
+    def get_queryset(self):
+        qs = DirectorCashFlow.objects.select_related("project", "director_user", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        active_qs = queryset.filter(is_cancelled=False)
+        agg = active_qs.aggregate(
+            active_count=Count("id"),
+            taken=Coalesce(Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.TAKE)), Decimal("0.00")),
+            returned=Coalesce(Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.RETURN)), Decimal("0.00")),
+            cash_taken=Coalesce(
+                Sum(
+                    "amount_uzs",
+                    filter=Q(direction=DirectorCashDirection.TAKE, payment_method=PaymentMethod.CASH),
+                ),
+                Decimal("0.00"),
+            ),
+            cash_returned=Coalesce(
+                Sum(
+                    "amount_uzs",
+                    filter=Q(direction=DirectorCashDirection.RETURN, payment_method=PaymentMethod.CASH),
+                ),
+                Decimal("0.00"),
+            ),
+            bank_taken=Coalesce(
+                Sum(
+                    "amount_uzs",
+                    filter=Q(direction=DirectorCashDirection.TAKE, payment_method=PaymentMethod.BANK_TRANSFER),
+                ),
+                Decimal("0.00"),
+            ),
+            bank_returned=Coalesce(
+                Sum(
+                    "amount_uzs",
+                    filter=Q(direction=DirectorCashDirection.RETURN, payment_method=PaymentMethod.BANK_TRANSFER),
+                ),
+                Decimal("0.00"),
+            ),
+        )
+        by_director = [
+            {
+                "director_name": row["director_name"],
+                "taken_uzs": f"{row['taken']:.2f}",
+                "returned_uzs": f"{row['returned']:.2f}",
+                "held_uzs": f"{(row['taken'] - row['returned']):.2f}",
+            }
+            for row in active_qs.values("director_name")
+            .annotate(
+                taken=Coalesce(Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.TAKE)), Decimal("0.00")),
+                returned=Coalesce(
+                    Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.RETURN)), Decimal("0.00")
+                ),
+            )
+            .order_by("director_name")
+        ]
+        totals = {
+            "active_count": agg["active_count"],
+            "taken_uzs": f"{agg['taken']:.2f}",
+            "returned_uzs": f"{agg['returned']:.2f}",
+            "held_uzs": f"{(agg['taken'] - agg['returned']):.2f}",
+            "cash_net_uzs": f"{(agg['cash_taken'] - agg['cash_returned']):.2f}",
+            "bank_net_uzs": f"{(agg['bank_taken'] - agg['bank_returned']):.2f}",
+            "by_director": by_director,
+        }
+        return _list_with_totals(self, queryset, totals)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        obj = create_director_cash_flow(serializer.validated_data, request.user)
+        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        obj = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_finance_record(obj, request.user, s.validated_data["cancel_reason"], "Boshliq kassa")
+        return Response(self.get_serializer(updated).data)
+
+
+class DebtorFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+    only_debt = django_filters.BooleanFilter(method="filter_only_debt")
+
+    class Meta:
+        model = Debtor
+        fields = ["project", "is_cancelled"]
+
+    def filter_only_debt(self, queryset, name, value):
+        if value:
+            return queryset.filter(is_cancelled=False, total_debt_uzs__gt=F("paid_uzs_agg"))
+        return queryset
+
+
+class DebtorViewSet(viewsets.ModelViewSet):
+    serializer_class = DebtorSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = DebtorFilter
+    search_fields = ["debtor_name", "phone", "reason", "notes"]
+    ordering_fields = ["id", "date", "debtor_name", "project__name", "total_debt_uzs", "paid_uzs_agg"]
+
+    def get_queryset(self):
+        qs = (
+            Debtor.objects.select_related("project", "created_by")
+            .annotate(
+                paid_uzs_agg=Coalesce(
+                    Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
+                    Decimal("0.00"),
+                )
+            )
+            .order_by("-date", "-id")
+        )
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        active_qs = queryset.filter(is_cancelled=False)
+        debt_agg = active_qs.aggregate(
+            active_count=Count("id"),
+            total=Coalesce(Sum("total_debt_uzs"), Decimal("0.00")),
+        )
+        paid = DebtorPayment.objects.filter(
+            debtor__in=active_qs.values("id"),
+            is_cancelled=False,
+        ).aggregate(v=Coalesce(Sum("amount_uzs"), Decimal("0.00")))["v"]
+        totals = {
+            "active_count": debt_agg["active_count"],
+            "total_uzs": f"{debt_agg['total']:.2f}",
+            "paid_uzs": f"{paid:.2f}",
+            "remaining_uzs": f"{(debt_agg['total'] - paid):.2f}",
+        }
+        return _list_with_totals(self, queryset, totals)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        obj = create_debtor(serializer.validated_data, request.user)
+        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        obj = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_debtor(obj, request.user, s.validated_data["cancel_reason"])
+        return Response(self.get_serializer(updated).data)
+
+
+class DebtorPaymentFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = DebtorPayment
+        fields = ["project", "debtor", "payment_method", "is_cancelled"]
+
+
+class DebtorPaymentViewSet(viewsets.ModelViewSet):
+    serializer_class = DebtorPaymentSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = DebtorPaymentFilter
+    search_fields = ["debtor__debtor_name", "debtor__reason", "notes"]
+    ordering_fields = ["id", "date", "debtor__debtor_name", "project__name", "amount_uzs"]
+
+    def get_queryset(self):
+        qs = DebtorPayment.objects.select_related("project", "debtor", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        obj = create_debtor_payment(serializer.validated_data, request.user)
+        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        obj = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_finance_record(obj, request.user, s.validated_data["cancel_reason"], "Qarzdor to'lovi")
+        return Response(self.get_serializer(updated).data)
+
+
+class OpeningSupplierDebtFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = OpeningSupplierDebt
+        fields = ["project", "supplier", "category", "is_cancelled"]
+
+
+class OpeningSupplierDebtViewSet(viewsets.ModelViewSet):
+    serializer_class = OpeningSupplierDebtSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = OpeningSupplierDebtFilter
+    search_fields = ["supplier__name", "category__name", "notes"]
+    ordering_fields = ["id", "date", "supplier__name", "project__name", "amount_uzs"]
+
+    def get_queryset(self):
+        qs = OpeningSupplierDebt.objects.select_related("project", "supplier", "category", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        obj = create_opening_supplier_debt(serializer.validated_data, request.user)
+        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        obj = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_finance_record(
+            obj, request.user, s.validated_data["cancel_reason"], "Boshlang'ich yetkazib beruvchi qarzi"
+        )
+        return Response(self.get_serializer(updated).data)

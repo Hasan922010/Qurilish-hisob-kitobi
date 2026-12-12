@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
+  BookOpenCheck,
   Building2,
   CalendarDays,
   FileSpreadsheet,
@@ -15,6 +16,7 @@ import {
   Settings,
   ShieldCheck,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { apiClient } from "../api/client";
@@ -32,6 +34,8 @@ const PRIMARY_NAV = [
   { to: "/payroll", label: "Ishchilar haqi", icon: Users, exact: false },
   { to: "/housing", label: "Uylar va ijara", icon: Home, exact: false },
   { to: "/daily-expenses", label: "Kunlik xarajat", icon: CalendarDays, exact: false },
+  { to: "/director-cash", label: "Boshliqlar kassa", icon: Wallet, exact: false },
+  { to: "/opening-balances", label: "Boshlang'ich qoldiq", icon: BookOpenCheck, exact: false },
   { to: "/monthly-charts", label: "Oylik grafik", icon: BarChart3, exact: false },
 ];
 

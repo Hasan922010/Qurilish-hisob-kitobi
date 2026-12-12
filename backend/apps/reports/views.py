@@ -19,7 +19,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from apps.finance.models import ApartmentAllowance, HousePurchase
+from apps.finance.models import ApartmentAllowance, Debtor, DirectorCashFlow, HousePurchase
 from apps.users.models import SystemSettings
 from apps.finance.services import (
     _resolve_scope,
@@ -256,6 +256,70 @@ def _build_report_rows(request, *, for_pdf: bool = False):
         total_row = ["JAMI", "", "", f"{len(rows)} ta to'lov", "", "", "", t_sum, ""]
         return title, f"kvartira_puli_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [7]
 
+    if report_type == "director_cash":
+        qs = DirectorCashFlow.objects.select_related("project", "created_by").filter(is_cancelled=False).order_by("-date", "-id")
+        if project_ids is not None:
+            qs = qs.filter(project_id__in=project_ids)
+        if operator_user is not None:
+            qs = qs.filter(created_by=operator_user)
+        if date_from:
+            qs = qs.filter(date__gte=date_from)
+        if date_to:
+            qs = qs.filter(date__lte=date_to)
+        if for_pdf and qs.count() > 500:
+            raise ValidationError(
+                {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
+            )
+        title = "Boshliqlar kassa hisob-kitobi"
+        headers = ["#", "Sana", "Loyiha", "Boshliq", "Amal", "To'lov turi", "Summa (UZS)", "Izoh"]
+        rows = []
+        t_taken = Decimal("0.00")
+        t_ret = Decimal("0.00")
+        for idx, d in enumerate(qs.iterator(chunk_size=500), start=1):
+            if d.direction == "TAKE":
+                t_taken += d.amount_uzs
+                act = "Kassadan oldi"
+            else:
+                t_ret += d.amount_uzs
+                act = "Kassaga qaytardi"
+            pm = "Naqd" if d.payment_method == "CASH" else "Shotdan"
+            rows.append([idx, d.date.isoformat(), d.project.name, d.director_name, act, pm, d.amount_uzs, d.notes or ""])
+        total_row = ["QOLDIQ (Oldi - Qaytardi)", "", "", "", f"Oldi: {_fmt_num(t_taken)}", f"Qaytardi: {_fmt_num(t_ret)}", t_taken - t_ret, ""]
+        return title, f"boshliqlar_kassa_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6]
+
+    if report_type == "debtors":
+        qs = (
+            Debtor.objects.select_related("project", "created_by")
+            .filter(is_cancelled=False)
+            .annotate(paid_uzs_agg=Coalesce(Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)), Decimal("0.00")))
+            .order_by("-date", "-id")
+        )
+        if project_ids is not None:
+            qs = qs.filter(project_id__in=project_ids)
+        if operator_user is not None:
+            qs = qs.filter(created_by=operator_user)
+        if date_from:
+            qs = qs.filter(date__gte=date_from)
+        if date_to:
+            qs = qs.filter(date__lte=date_to)
+        if for_pdf and qs.count() > 500:
+            raise ValidationError(
+                {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
+            )
+        title = "Qarzdorlar (Bizga qarz) hisoboti"
+        headers = ["#", "Sana", "Loyiha", "Qarzdor", "Telefon", "Sabab", "Jami qarz (UZS)", "To'langan (UZS)", "Qoldiq (UZS)"]
+        rows = []
+        t_tot = Decimal("0.00")
+        t_paid = Decimal("0.00")
+        for idx, d in enumerate(qs.iterator(chunk_size=500), start=1):
+            paid = d.paid_uzs_agg
+            rem = d.total_debt_uzs - paid
+            t_tot += d.total_debt_uzs
+            t_paid += paid
+            rows.append([idx, d.date.isoformat(), d.project.name, d.debtor_name, d.phone or "-", d.reason or "-", d.total_debt_uzs, paid, rem])
+        total_row = ["JAMI", "", "", f"{len(rows)} ta qarzdor", "", "", t_tot, t_paid, t_tot - t_paid]
+        return title, f"qarzdorlar_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6, 7, 8]
+
     # Default: Dashboard summary (all 16 cards)
     summary = get_dashboard_summary(request.user, project_id=pid)
     title = f"Asosiy Panel Jamlanmasi — {summary['today_date']}"
@@ -292,6 +356,28 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             val = Decimal(card["total_uzs"])
             t_paid += val
             rows.append([idx, card["title"], f"{card['payments_count']} ta to'lov", val, Decimal("0.00"), val])
+        elif kind == "director_cash":
+            rows.append(
+                [
+                    idx,
+                    card["title"],
+                    "Kassaga nisbatan",
+                    Decimal(card["taken_uzs"]),
+                    Decimal(card["returned_uzs"]),
+                    Decimal(card["held_uzs"]),
+                ]
+            )
+        elif kind == "debtors":
+            rows.append(
+                [
+                    idx,
+                    card["title"],
+                    "-",
+                    Decimal(card["paid_uzs"]),
+                    Decimal(card["remaining_uzs"]),
+                    Decimal(card["total_uzs"]),
+                ]
+            )
         elif kind == "finance_total":
             rows.append(
                 [

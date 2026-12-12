@@ -22,6 +22,7 @@ from apps.warehouse.models import (
     MaterialExpense,
     MaterialIncome,
     MaterialTransfer,
+    OpeningStock,
     ProjectStock,
     Supplier,
 )
@@ -32,6 +33,7 @@ from apps.warehouse.serializers import (
     MaterialIncomeSerializer,
     MaterialSerializer,
     MaterialTransferSerializer,
+    OpeningStockSerializer,
     ProjectStockSerializer,
     SupplierSerializer,
 )
@@ -39,10 +41,12 @@ from apps.warehouse.services import (
     cancel_material_expense,
     cancel_material_income,
     cancel_material_transfer,
+    cancel_opening_stock,
     create_material_expense,
     create_material_income,
     create_material_income_batch,
     create_material_transfer,
+    create_opening_stock,
 )
 
 
@@ -287,3 +291,53 @@ class ProjectStockViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self):
         qs = ProjectStock.objects.select_related("project", "material__category").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=False)
+
+
+class OpeningStockFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+    category_code = django_filters.CharFilter(field_name="material__category__code")
+
+    class Meta:
+        model = OpeningStock
+        fields = ["project", "material", "is_cancelled", "category_code"]
+
+
+class OpeningStockViewSet(viewsets.ModelViewSet):
+    serializer_class = OpeningStockSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = OpeningStockFilter
+    search_fields = ["notes", "material__name"]
+    ordering_fields = ["id", "date", "material__name", "project__name", "quantity", "total_value_uzs"]
+
+    def get_queryset(self):
+        qs = OpeningStock.objects.select_related("project", "material__category", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        opening = create_opening_stock(serializer.validated_data, request.user)
+        return Response(self.get_serializer(opening).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        data = request.data
+        return execute_batch_create(
+            self,
+            request,
+            {
+                "project": data.get("project"),
+                "date": data.get("date"),
+                "notes": data.get("notes") or "",
+            },
+            create_opening_stock,
+        )
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        opening = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_opening_stock(opening, request.user, s.validated_data["cancel_reason"])
+        return Response(self.get_serializer(updated).data)

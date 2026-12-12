@@ -1,7 +1,14 @@
 from decimal import Decimal
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 from apps.base import Currency, PaymentMethod, TrackedModel, quantize_money
+
+
+def _quantize_uzs_fields(instance, source_field: str = "amount", target_field: str = "amount_uzs"):
+    rate = Decimal("1.00") if instance.currency == Currency.UZS else instance.exchange_rate
+    instance.exchange_rate = quantize_money(rate)
+    setattr(instance, target_field, quantize_money(getattr(instance, source_field) * instance.exchange_rate))
 
 
 class ExpenseCategory(models.TextChoices):
@@ -16,7 +23,13 @@ class RevenueSourceType(models.TextChoices):
     APARTMENT_SALE = "APARTMENT_SALE", "Kvartira sotish"
     INVESTOR = "INVESTOR", "Investor ulushi"
     LOAN = "LOAN", "Qarz / Kredit"
+    OPENING_BALANCE = "OPENING_BALANCE", "Boshlang'ich qoldiq"
     OTHER = "OTHER", "Boshqa tushum"
+
+
+class DirectorCashDirection(models.TextChoices):
+    TAKE = "TAKE", "Kassadan oldi"
+    RETURN = "RETURN", "Kassaga qaytardi"
 
 
 class SupplierPayment(TrackedModel):
@@ -360,4 +373,194 @@ class ApartmentAllowance(TrackedModel):
         rate = Decimal("1.00") if self.currency == Currency.UZS else self.exchange_rate
         self.exchange_rate = quantize_money(rate)
         self.amount_uzs = quantize_money(self.amount * self.exchange_rate)
+        super().save(*args, **kwargs)
+
+
+class DirectorCashFlow(TrackedModel):
+    """Boshliqlarning kassadan pul olishi va keyin qaytarishi (operatsion xarajat/tushumga kirmaydi)."""
+
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="director_cash_flows",
+    )
+    director_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="director_cash_flows",
+    )
+    director_name = models.CharField(max_length=200, db_index=True)
+    direction = models.CharField(
+        max_length=10,
+        choices=DirectorCashDirection.choices,
+        default=DirectorCashDirection.TAKE,
+        db_index=True,
+    )
+    amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.CASH,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "direction", "is_cancelled"]),
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["payment_method", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        _quantize_uzs_fields(self)
+        super().save(*args, **kwargs)
+
+
+class Debtor(TrackedModel):
+    """Bizga qarzdorlar (daftardagi eski qarzlar va boshqa debitor qarzdorlik)."""
+
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="debtors",
+    )
+    debtor_name = models.CharField(max_length=200, db_index=True)
+    phone = models.CharField(max_length=32, blank=True, default="")
+    reason = models.CharField(max_length=250, blank=True, default="")
+    total_debt = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    total_debt_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "is_cancelled"]),
+            models.Index(fields=["project", "date", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        _quantize_uzs_fields(self, source_field="total_debt", target_field="total_debt_uzs")
+        super().save(*args, **kwargs)
+
+
+class DebtorPayment(TrackedModel):
+    """Qarzdor tomonidan qaytarilgan to'lov (kassani oshiradi, qarzni kamaytiradi)."""
+
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="debtor_payments",
+    )
+    debtor = models.ForeignKey(
+        Debtor,
+        on_delete=models.PROTECT,
+        related_name="payments",
+    )
+    amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    payment_method = models.CharField(
+        max_length=20,
+        choices=PaymentMethod.choices,
+        default=PaymentMethod.CASH,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["debtor", "is_cancelled"]),
+            models.Index(fields=["payment_method", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        _quantize_uzs_fields(self)
+        super().save(*args, **kwargs)
+
+
+class OpeningSupplierDebt(TrackedModel):
+    """Daftardagi yetkazib beruvchilarga tovarsiz boshlang'ich qarz."""
+
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="opening_supplier_debts",
+    )
+    supplier = models.ForeignKey(
+        "warehouse.Supplier",
+        on_delete=models.PROTECT,
+        related_name="opening_debts",
+    )
+    category = models.ForeignKey(
+        "warehouse.MaterialCategory",
+        on_delete=models.PROTECT,
+        related_name="opening_debts",
+    )
+    amount = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.UZS)
+    exchange_rate = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("1.00"),
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    amount_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "category", "is_cancelled"]),
+            models.Index(fields=["project", "date", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        _quantize_uzs_fields(self)
         super().save(*args, **kwargs)

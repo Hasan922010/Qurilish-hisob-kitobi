@@ -4,7 +4,7 @@ export type SmartCalcMode = "cubic" | "weight" | "rebar";
 export function inferSmartCalcMode(categoryCode: string, name: string): SmartCalcMode {
   const n = name.toLowerCase();
   const c = categoryCode.toUpperCase();
-  if (c === "TEMIR" || /armatur|truba|ugalok|shveller|\bd\d{1,2}\b/.test(n)) return "rebar";
+  if (c === "TEMIR" || /armatur|truba|ugolnik|ugalok|shveller|dvutavr|balka|polosa|katanka|kvadrat|\blist\b|\bd\d{1,2}\b/.test(n)) return "rebar";
   if (c === "SEMENT" || /sement|qop|kg|kley|shpak|mix|sim|elektrod/.test(n)) return "weight";
   if (c === "GISHT" || c === "TAXTA" || c === "PLITA" || c === "QUM" || /kub|blok|gisht|taxta|plita|brus/.test(n)) {
     return "cubic";

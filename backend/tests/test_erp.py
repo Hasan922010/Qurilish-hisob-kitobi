@@ -1947,6 +1947,21 @@ class FilterAndTotalsTests(TestCase):
         self.assertEqual(rev.status_code, status.HTTP_200_OK)
         self.assertEqual(rev.data["length_m"], "1000.00")
 
+        # Newly added GOST steel profiles (Ugolnik, Shveller, List) & construction aggregates
+        ugolnik = Material.objects.get(name="Ugolnik 50x50x5 (6m)")
+        ug_calc = self.client.post(
+            "/api/warehouse/materials/calculate/",
+            {"mode": "standard", "material_id": ugolnik.id, "input_unit": "dona (6m)", "quantity": "10"},
+            format="json",
+        )
+        self.assertEqual(ug_calc.status_code, status.HTTP_200_OK)
+        self.assertEqual(ug_calc.data["length_m"], "60.00")
+        self.assertEqual(ug_calc.data["weight_kg"], "226.20")
+        self.assertTrue(Material.objects.filter(name="Shveller 12P (12m)").exists())
+        self.assertTrue(Material.objects.filter(name="Dvutavr 20B1 (12m)").exists())
+        self.assertTrue(Material.objects.filter(name="List po'lat 4mm (1250x2500)").exists())
+        self.assertTrue(Material.objects.filter(name="Daryo qumi (yuvilgan)").exists())
+
         # Custom sheet: 2500x1250x4 mm, steel 7850 kg/m3, 10 sheets -> 981.25 kg
         custom_box = self.client.post(
             "/api/warehouse/materials/calculate/",

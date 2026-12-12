@@ -243,7 +243,7 @@ export function MaterialCalculatorPage() {
             <span>Qurilish materiallari kalkulyatori</span>
           </h1>
           <p className="text-[12px] text-slate-600">
-            Standart materiallar bazasi (A500C armatura, beton, g&apos;isht, profil truba) va nostandart o&apos;lcham formulasi (Og&apos;irlik = Hajm × Zichlik).
+            Standart materiallar bazasi (armatura, ugolnik, shveller, dvutavr, truba, list, beton, g&apos;isht, qum, taxta, plita) va nostandart o&apos;lcham formulasi (Og&apos;irlik = Hajm × Zichlik).
           </p>
         </div>
 
@@ -321,7 +321,7 @@ export function MaterialCalculatorPage() {
                     if (next) setInputUnit(next.unit);
                   }}
                   options={materialOptions}
-                  searchPlaceholder="Armatura, beton, g'isht, truba..."
+                  searchPlaceholder="Armatura, ugolnik, shveller, dvutavr, truba, beton, g'isht..."
                 />
               </div>
 

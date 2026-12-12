@@ -38,6 +38,20 @@ def _tube_t_per_m(a_mm: int, b_mm: int, t_mm: Decimal) -> Decimal:
     return _q(kg_per_m / D_1000, 6)
 
 
+def _steel_linear_item(name: str, kg_per_m: str, length_m: str, note: str) -> dict[str, Any]:
+    kg_m = Decimal(kg_per_m)
+    return {
+        "category_code": "TEMIR",
+        "category_defaults": ("Temir / Armatura", "tonna", "", 2),
+        "name": name,
+        "unit": "metr",
+        "secondary_unit": "tonna",
+        "secondary_per_unit": _q(kg_m / D_1000, 6),
+        "standard_length_m": Decimal(length_m),
+        "specs": f"{note} ({kg_m} kg/m, xlyst {Decimal(length_m):g}m)",
+    }
+
+
 # Standard materials catalog matching project MaterialCategory codes
 STANDARD_MATERIALS: list[dict[str, Any]] = [
     # 1. A500C Armatura diametrlari (d8 - d32)
@@ -76,7 +90,90 @@ STANDARD_MATERIALS: list[dict[str, Any]] = [
             (100, 100, "4"),
         ]
     ],
-    # 3. Beton markalari M200 - M400
+    # 3. Ugolnik (GOST 8509), Shveller (GOST 8240), Dvutavr, Dumaloq truba, Polosa, Kvadrat, Katanka
+    *[
+        _steel_linear_item(name, kg_per_m, length_m, note)
+        for name, kg_per_m, length_m, note in [
+            # Ugolniklar
+            ("Ugolnik 25x25x3 (6m)", "1.12", "6.000", "GOST 8509 burchaklik 25x25x3 mm"),
+            ("Ugolnik 32x32x3 (6m)", "1.46", "6.000", "GOST 8509 burchaklik 32x32x3 mm"),
+            ("Ugolnik 40x40x4 (6m)", "2.42", "6.000", "GOST 8509 burchaklik 40x40x4 mm"),
+            ("Ugolnik 45x45x4 (6m)", "2.73", "6.000", "GOST 8509 burchaklik 45x45x4 mm"),
+            ("Ugolnik 50x50x4 (6m)", "3.05", "6.000", "GOST 8509 burchaklik 50x50x4 mm"),
+            ("Ugolnik 50x50x5 (6m)", "3.77", "6.000", "GOST 8509 burchaklik 50x50x5 mm"),
+            ("Ugolnik 63x63x5 (6m)", "4.81", "6.000", "GOST 8509 burchaklik 63x63x5 mm"),
+            ("Ugolnik 75x75x6 (6m)", "6.89", "6.000", "GOST 8509 burchaklik 75x75x6 mm"),
+            ("Ugolnik 90x90x7 (12m)", "9.61", "12.000", "GOST 8509 burchaklik 90x90x7 mm"),
+            ("Ugolnik 100x100x8 (12m)", "12.20", "12.000", "GOST 8509 burchaklik 100x100x8 mm"),
+            # Shvellerlar
+            ("Shveller 8P (12m)", "7.05", "12.000", "GOST 8240 shveller 8P"),
+            ("Shveller 10P (12m)", "8.59", "12.000", "GOST 8240 shveller 10P"),
+            ("Shveller 12P (12m)", "10.40", "12.000", "GOST 8240 shveller 12P"),
+            ("Shveller 14P (12m)", "12.30", "12.000", "GOST 8240 shveller 14P"),
+            ("Shveller 16P (12m)", "14.20", "12.000", "GOST 8240 shveller 16P"),
+            ("Shveller 18P (12m)", "16.30", "12.000", "GOST 8240 shveller 18P"),
+            ("Shveller 20P (12m)", "18.40", "12.000", "GOST 8240 shveller 20P"),
+            ("Shveller 24P (12m)", "24.00", "12.000", "GOST 8240 shveller 24P"),
+            # Dvutavr (qo'shtavr balka)
+            ("Dvutavr 12B1 (12m)", "11.50", "12.000", "Qo'shtavr balka 12B1"),
+            ("Dvutavr 16B1 (12m)", "15.80", "12.000", "Qo'shtavr balka 16B1"),
+            ("Dvutavr 20B1 (12m)", "21.30", "12.000", "Qo'shtavr balka 20B1"),
+            ("Dvutavr 24M (12m)", "38.30", "12.000", "Qo'shtavr balka 24M"),
+            ("Dvutavr 30B1 (12m)", "32.90", "12.000", "Qo'shtavr balka 30B1"),
+            # Dumaloq trubalar
+            ("Dumaloq truba d20x2.5 (6m)", "1.08", "6.000", "Po'lat dumaloq truba Ø20x2.5 mm"),
+            ("Dumaloq truba d25x2.8 (6m)", "1.53", "6.000", "Po'lat dumaloq truba Ø25x2.8 mm"),
+            ("Dumaloq truba d32x3.0 (6m)", "2.15", "6.000", "Po'lat dumaloq truba Ø32x3.0 mm"),
+            ("Dumaloq truba d40x3.0 (6m)", "2.74", "6.000", "Po'lat dumaloq truba Ø40x3.0 mm"),
+            ("Dumaloq truba d50x3.5 (6m)", "4.01", "6.000", "Po'lat dumaloq truba Ø50x3.5 mm"),
+            ("Dumaloq truba d76x3.5 (6m)", "6.26", "6.000", "Po'lat dumaloq truba Ø76x3.5 mm"),
+            ("Dumaloq truba d108x4.0 (6m)", "10.26", "6.000", "Po'lat dumaloq truba Ø108x4.0 mm"),
+            ("Dumaloq truba d159x4.5 (12m)", "17.15", "12.000", "Po'lat dumaloq truba Ø159x4.5 mm"),
+            # Polosa, Kvadrat prut, Katanka
+            ("Polosa po'lat 25x4 (6m)", "0.785", "6.000", "Po'lat polosa 25x4 mm"),
+            ("Polosa po'lat 40x4 (6m)", "1.256", "6.000", "Po'lat polosa 40x4 mm"),
+            ("Polosa po'lat 50x5 (6m)", "1.963", "6.000", "Po'lat polosa 50x5 mm"),
+            ("Kvadrat prut 10x10 (6m)", "0.785", "6.000", "Kvadrat po'lat 10x10 mm"),
+            ("Kvadrat prut 12x12 (6m)", "1.130", "6.000", "Kvadrat po'lat 12x12 mm"),
+            ("Kvadrat prut 14x14 (6m)", "1.539", "6.000", "Kvadrat po'lat 14x14 mm"),
+            ("Katanka sim d6.5 (11.7m)", "0.260", "11.700", "Katanka sim Ø6.5 mm"),
+        ]
+    ],
+    # 4. List po'lat va Bog'lash simi
+    *[
+        {
+            "category_code": "TEMIR",
+            "category_defaults": ("Temir / Armatura", "tonna", "", 2),
+            "name": f"List po'lat {t_mm}mm ({w_mm}x{l_mm})",
+            "unit": "dona",
+            "secondary_unit": "tonna",
+            "secondary_per_unit": _q(
+                (Decimal(l_mm) * Decimal(w_mm) * Decimal(t_mm) * Decimal("7850")) / Decimal("1000000000000"), 6
+            ),
+            "standard_length_m": _q(Decimal(l_mm) / D_1000, 3),
+            "specs": f"{t_mm}x{w_mm}x{l_mm} mm issiq prokat list ({_q((Decimal(l_mm) * Decimal(w_mm) * Decimal(t_mm) * Decimal('7850')) / Decimal('1000000000'), 2)} kg/dona)",
+        }
+        for t_mm, w_mm, l_mm in [
+            ("2", 1250, 2500),
+            ("3", 1250, 2500),
+            ("4", 1250, 2500),
+            ("5", 1250, 2500),
+            ("6", 1500, 6000),
+            ("8", 1500, 6000),
+            ("10", 1500, 6000),
+        ]
+    ],
+    {
+        "category_code": "TEMIR",
+        "category_defaults": ("Temir / Armatura", "tonna", "", 2),
+        "name": "Bog'lash simi d1.2mm (vyazanka)",
+        "unit": "kg",
+        "secondary_unit": "tonna",
+        "secondary_per_unit": Decimal("0.001000"),
+        "standard_length_m": Decimal("0.000"),
+        "specs": "1.2 mm qizdirilgan bog'lash simi (1000 kg = 1 tonna)",
+    },
+    # 5. Beton markalari M200 - M400
     *[
         {
             "category_code": "BETON",
@@ -96,7 +193,7 @@ STANDARD_MATERIALS: list[dict[str, Any]] = [
             ("M400 (B30)", "2.450000"),
         ]
     ],
-    # 4. G'isht va Gazoblok turlari
+    # 6. G'isht, Gazoblok va Shlakoblok
     {
         "category_code": "GISHT",
         "category_defaults": ("G'isht", "dona", "moshin", 4),
@@ -137,7 +234,27 @@ STANDARD_MATERIALS: list[dict[str, Any]] = [
         "standard_length_m": Decimal("0.600"),
         "specs": "600x300x200 mm (0.036 m3, 21.6 kg/dona)",
     },
-    # 5. Sement va Taxta
+    {
+        "category_code": "GISHT",
+        "category_defaults": ("G'isht", "dona", "moshin", 4),
+        "name": "Gazoblok D600 (600x300x100)",
+        "unit": "dona",
+        "secondary_unit": "tonna",
+        "secondary_per_unit": Decimal("0.010800"),
+        "standard_length_m": Decimal("0.600"),
+        "specs": "600x300x100 mm (0.018 m3, 10.8 kg/dona)",
+    },
+    {
+        "category_code": "GISHT",
+        "category_defaults": ("G'isht", "dona", "moshin", 4),
+        "name": "Shlakoblok (390x190x190)",
+        "unit": "dona",
+        "secondary_unit": "tonna",
+        "secondary_per_unit": Decimal("0.018500"),
+        "standard_length_m": Decimal("0.390"),
+        "specs": "390x190x190 mm (~18.5 kg/dona)",
+    },
+    # 7. Sement, Qum/Shag'al, Taxta/Brus va Plita
     {
         "category_code": "SEMENT",
         "category_defaults": ("Sement", "tonna", "xalta", 5),
@@ -147,6 +264,46 @@ STANDARD_MATERIALS: list[dict[str, Any]] = [
         "secondary_per_unit": Decimal("0.050000"),
         "standard_length_m": Decimal("0.000"),
         "specs": "50 kg qop (20 qop = 1 tonna)",
+    },
+    {
+        "category_code": "SEMENT",
+        "category_defaults": ("Sement", "tonna", "xalta", 5),
+        "name": "Sement M500 (50kg qop)",
+        "unit": "qop",
+        "secondary_unit": "tonna",
+        "secondary_per_unit": Decimal("0.050000"),
+        "standard_length_m": Decimal("0.000"),
+        "specs": "M500 D0 50 kg qop (20 qop = 1 tonna)",
+    },
+    {
+        "category_code": "QUM",
+        "category_defaults": ("Qum", "moshin", "kub", 6),
+        "name": "Daryo qumi (yuvilgan)",
+        "unit": "kub",
+        "secondary_unit": "tonna",
+        "secondary_per_unit": Decimal("1.550000"),
+        "standard_length_m": Decimal("0.000"),
+        "specs": "Yuvilgan daryo qumi (~1550 kg/m3)",
+    },
+    {
+        "category_code": "QUM",
+        "category_defaults": ("Qum", "moshin", "kub", 6),
+        "name": "Shag'al / Sheben 5-20mm",
+        "unit": "kub",
+        "secondary_unit": "tonna",
+        "secondary_per_unit": Decimal("1.450000"),
+        "standard_length_m": Decimal("0.000"),
+        "specs": "Maydalangan shag'al 5-20 mm (~1450 kg/m3)",
+    },
+    {
+        "category_code": "QUM",
+        "category_defaults": ("Qum", "moshin", "kub", 6),
+        "name": "Klinets (mayda shag'al)",
+        "unit": "kub",
+        "secondary_unit": "tonna",
+        "secondary_per_unit": Decimal("1.500000"),
+        "standard_length_m": Decimal("0.000"),
+        "specs": "Klinets 0-5 mm (~1500 kg/m3)",
     },
     {
         "category_code": "TAXTA",
@@ -168,6 +325,54 @@ STANDARD_MATERIALS: list[dict[str, Any]] = [
         "standard_length_m": Decimal("6.000"),
         "specs": "25x150x6000 mm (0.0225 m3/dona, ~12.38 kg)",
     },
+    {
+        "category_code": "TAXTA",
+        "category_defaults": ("Taxta", "dona", "m³", 7),
+        "name": "Brus qarag'ay 100x100x6000",
+        "unit": "dona",
+        "secondary_unit": "m³",
+        "secondary_per_unit": Decimal("0.060000"),
+        "standard_length_m": Decimal("6.000"),
+        "specs": "100x100x6000 mm (0.060 m3/dona, ~33.0 kg)",
+    },
+    {
+        "category_code": "TAXTA",
+        "category_defaults": ("Taxta", "dona", "m³", 7),
+        "name": "Brus qarag'ay 150x150x6000",
+        "unit": "dona",
+        "secondary_unit": "m³",
+        "secondary_per_unit": Decimal("0.135000"),
+        "standard_length_m": Decimal("6.000"),
+        "specs": "150x150x6000 mm (0.135 m3/dona, ~74.25 kg)",
+    },
+    {
+        "category_code": "TAXTA",
+        "category_defaults": ("Taxta", "dona", "m³", 7),
+        "name": "Reyka qarag'ay 40x50x6000",
+        "unit": "dona",
+        "secondary_unit": "m³",
+        "secondary_per_unit": Decimal("0.012000"),
+        "standard_length_m": Decimal("6.000"),
+        "specs": "40x50x6000 mm (0.012 m3/dona, ~6.6 kg)",
+    },
+    *[
+        {
+            "category_code": "PLITA",
+            "category_defaults": ("Plita", "dona", "", 3),
+            "name": name,
+            "unit": "dona",
+            "secondary_unit": "tonna",
+            "secondary_per_unit": Decimal(ton_per_unit),
+            "standard_length_m": Decimal(len_m),
+            "specs": f"Temir-beton yopma plita {len_m}x1.2m ({Decimal(ton_per_unit) * D_1000:g} kg/dona)",
+        }
+        for name, ton_per_unit, len_m in [
+            ("Plita PK 42-12-8 (4.2x1.2m)", "1.450000", "4.200"),
+            ("Plita PK 48-12-8 (4.8x1.2m)", "1.650000", "4.800"),
+            ("Plita PK 60-12-8 (6.0x1.2m)", "2.050000", "6.000"),
+            ("Plita PK 63-12-8 (6.3x1.2m)", "2.150000", "6.300"),
+        ]
+    ],
 ]
 
 

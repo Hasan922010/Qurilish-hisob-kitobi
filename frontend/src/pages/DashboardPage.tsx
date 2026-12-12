@@ -389,6 +389,73 @@ export function DashboardPage() {
         </div>
       </section>
 
+      {/* Brigade Summary Cards */}
+      {(data?.brigade_cards?.length ?? 0) > 0 && (
+        <section className="surface-card">
+          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+            <h2 className="font-bold text-[13px] text-slate-900">
+              Brigadalar hisob-kitobi (UZS)
+            </h2>
+            <button
+              type="button"
+              onClick={() => navigate("/payroll")}
+              className="text-[11.5px] font-semibold text-[#107C41] hover:underline"
+            >
+              Barchasini ko&apos;rish →
+            </button>
+          </div>
+          <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {(data?.brigade_cards ?? []).map((b, idx) => {
+              const debt = Number(b.debt_uzs);
+              const route =
+                b.brigade_id !== null
+                  ? `/payroll?brigade=${b.brigade_id}`
+                  : `/payroll?search=${encodeURIComponent(b.name)}`;
+              return (
+                <button
+                  key={`${b.brigade_id ?? "legacy"}-${idx}`}
+                  type="button"
+                  onClick={() => navigate(route)}
+                  className="text-left rounded-[6px] border border-[#E2E8F0] bg-white p-3 hover:border-[#107C41] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] transition-colors flex flex-col justify-between gap-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-7 h-7 rounded-[5px] bg-[#ECFDF5] text-[#107C41] flex items-center justify-center shrink-0">
+                        <Users className="w-4 h-4" aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[13px] text-slate-900 truncate">{b.name}</div>
+                        <div className="text-[11px] text-slate-600 truncate">
+                          {b.specialty ? `${b.specialty} · ` : ""}
+                          {b.entries_count} ta yozuv
+                        </div>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-1" aria-hidden="true" />
+                  </div>
+                  <div className="pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px]">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-600">Hisoblangan:</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(b.accrued_uzs)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-600">Berilgan:</span>
+                      <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(b.paid_uzs)}</span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-600">Qarz:</span>
+                      <span className={`font-semibold tabular-nums ${debt > 0 ? "text-[#B91C1C]" : "text-slate-600"}`}>
+                        {formatMoney(b.debt_uzs)}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Full-Width Project Comparison Table (0 horizontal clipping on desktop) */}
       <section className="surface-card">
         <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">

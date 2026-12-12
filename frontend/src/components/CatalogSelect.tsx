@@ -8,9 +8,9 @@ import { useUIStore } from "../store/useUIStore";
 import { todayISO } from "../utils/format";
 import { NumericInput } from "./NumericInput";
 import { SearchableSelect, type SelectOption } from "./SearchableSelect";
-import type { ConstructionProject, Material, MaterialCategory, Supplier } from "../types";
+import type { Brigade, ConstructionProject, Material, MaterialCategory, Supplier } from "../types";
 
-export type CatalogKind = "material" | "supplier" | "project" | "category";
+export type CatalogKind = "material" | "supplier" | "project" | "category" | "brigade";
 
 const CATALOG_META: Record<
   CatalogKind,
@@ -39,6 +39,12 @@ const CATALOG_META: Record<
     modalTitle: "Yangi kategoriya qo'shish",
     queryKey: "categories",
     endpoint: "/warehouse/categories/",
+  },
+  brigade: {
+    createLabel: "Yangi brigada qo'shish",
+    modalTitle: "Yangi brigada qo'shish",
+    queryKey: "brigades",
+    endpoint: "/finance/brigades/",
   },
 };
 
@@ -91,6 +97,8 @@ export function QuickCatalogModal({
     start_date: todayISO(),
     phone: "",
     contact_person: "",
+    leader_name: "",
+    specialty: "",
     category: "",
     unit: "dona",
     secondary_unit: "",
@@ -115,6 +123,8 @@ export function QuickCatalogModal({
       start_date: todayISO(),
       phone: "",
       contact_person: "",
+      leader_name: "",
+      specialty: "",
       category: matchedCat ? String(matchedCat.id) : "",
       unit: matchedCat?.unit_label || "dona",
       secondary_unit: matchedCat?.secondary_unit_label || "",
@@ -185,7 +195,7 @@ export function QuickCatalogModal({
         budget_limit: "0",
         status: "ACTIVE",
       };
-    } else {
+    } else if (kind === "category") {
       const code = (form.code.trim() || slugCode(form.name, "CAT")).toUpperCase().replace(/[^A-Z0-9_]/g, "_");
       if (!form.unit.trim()) return setErr("Asosiy birlikni kiriting.");
       payload = {
@@ -195,11 +205,18 @@ export function QuickCatalogModal({
         secondary_unit_label: form.secondary_unit.trim(),
         is_system: false,
       };
+    } else {
+      payload = {
+        name: form.name.trim(),
+        leader_name: form.leader_name.trim(),
+        specialty: form.specialty.trim(),
+        phone: form.phone.trim(),
+      };
     }
 
     setSaving(true);
     try {
-      const res = await apiClient.post<Material | Supplier | ConstructionProject | MaterialCategory>(
+      const res = await apiClient.post<Material | Supplier | ConstructionProject | MaterialCategory | Brigade>(
         meta.endpoint,
         payload
       );
@@ -544,6 +561,66 @@ export function QuickCatalogModal({
             </>
           )}
 
+          {kind === "brigade" && (
+            <>
+              <div>
+                <label htmlFor={`${uid}-name`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Brigada / Usta nomi *
+                </label>
+                <input
+                  id={`${uid}-name`}
+                  type="text"
+                  autoFocus
+                  placeholder="Masalan: Usta Baxtiyor brigadasi"
+                  value={form.name}
+                  onChange={(e) => updateName(e.target.value)}
+                  className="excel-input w-full text-[13px]"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor={`${uid}-spec`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Yo&apos;nalishi / Ishi
+                  </label>
+                  <input
+                    id={`${uid}-spec`}
+                    type="text"
+                    placeholder="Monolit / G'isht terish"
+                    value={form.specialty}
+                    onChange={(e) => setForm((p) => ({ ...p, specialty: e.target.value }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${uid}-phone`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                    Telefon
+                  </label>
+                  <NumericInput
+                    id={`${uid}-phone`}
+                    mode="phone"
+                    placeholder="+998 90 ..."
+                    value={form.phone}
+                    onValueChange={(v) => setForm((p) => ({ ...p, phone: v }))}
+                    className="excel-input w-full text-[13px]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor={`${uid}-leader`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Brigadir F.I.Sh
+                </label>
+                <input
+                  id={`${uid}-leader`}
+                  type="text"
+                  placeholder="Mas'ul usta ismi"
+                  value={form.leader_name}
+                  onChange={(e) => setForm((p) => ({ ...p, leader_name: e.target.value }))}
+                  className="excel-input w-full text-[13px]"
+                />
+              </div>
+            </>
+          )}
+
           <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
             <button type="button" onClick={onClose} className="excel-btn-secondary">
               Bekor qilish
@@ -586,7 +663,7 @@ export function CatalogSelect({
   const role = useAuthStore((s) => s.user?.role);
   const canCreate =
     role === "SUPERADMIN" ||
-    (role === "OPERATOR" && (kind === "material" || kind === "supplier"));
+    (role === "OPERATOR" && (kind === "material" || kind === "supplier" || kind === "brigade"));
 
   const [modalOpen, setModalOpen] = useState(false);
   const [initialName, setInitialName] = useState("");

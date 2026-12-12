@@ -216,14 +216,39 @@ export interface WorkerPayrollTotals {
   bank_paid_uzs: string;
 }
 
+export interface Brigade {
+  id: number;
+  name: string;
+  leader_name: string;
+  phone: string;
+  specialty: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface BrigadeCard {
+  brigade_id: number | null;
+  name: string;
+  leader_name: string;
+  specialty: string;
+  phone: string;
+  entries_count: number;
+  accrued_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+}
+
 export interface WorkerPayrollResponse extends Paginated<WorkerPayroll> {
   totals?: WorkerPayrollTotals;
+  by_brigade?: BrigadeCard[];
 }
 
 export interface WorkerPayroll {
   id: number;
   project: number;
   project_name: string;
+  brigade?: number | null;
+  brigade_name?: string;
   worker_or_brigade_name: string;
   work_description: string;
   accrued_amount_uzs: string;
@@ -637,6 +662,7 @@ export interface OpeningSupplierDebt {
 export interface DashboardResponse {
   cards: DashboardCard[];
   summary_totals: DashboardSummaryTotals;
+  brigade_cards?: BrigadeCard[];
   today_date: string;
   today_expense_uzs: string;
   project_comparison: ProjectComparisonRow[];

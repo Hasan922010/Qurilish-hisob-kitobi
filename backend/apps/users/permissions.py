@@ -61,3 +61,7 @@ class SupplierPermission(CatalogPermission):
 
 class MaterialPermission(CatalogPermission):
     allow_operator_create = True
+
+
+class BrigadePermission(CatalogPermission):
+    allow_operator_create = True

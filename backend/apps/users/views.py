@@ -16,6 +16,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from apps.finance.models import (
     ApartmentAllowance,
+    Brigade,
     Debtor,
     DebtorPayment,
     DirectorCashFlow,
@@ -268,6 +269,7 @@ class ResetTestDataView(APIView):
 
         if scope == "full_clean":
             for key, model in [
+                ("brigades", Brigade),
                 ("materials", Material),
                 ("suppliers", Supplier),
                 ("projects", ConstructionProject),

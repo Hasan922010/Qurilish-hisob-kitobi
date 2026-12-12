@@ -69,6 +69,7 @@ export interface PaymentRow {
 }
 
 export interface PayrollRow {
+  brigade: string;
   worker_or_brigade_name: string;
   work_description: string;
   accrued_amount_uzs: string;

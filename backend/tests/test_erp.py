@@ -2028,6 +2028,77 @@ class FilterAndTotalsTests(TestCase):
             status.HTTP_403_FORBIDDEN,
         )
 
+    def test_brigade_catalog_payroll_filter_and_dashboard_cards(self):
+        op = User.objects.create_user("br_op", password="password123", role=UserRole.OPERATOR)
+        self.client.force_authenticate(user=op)
+
+        # Operator creates 2 brigades directly from catalog endpoint
+        b1 = self.client.post(
+            "/api/finance/brigades/",
+            {"name": "Usta Baxtiyor brigadasi", "specialty": "G'isht terish"},
+            format="json",
+        )
+        self.assertEqual(b1.status_code, status.HTTP_201_CREATED)
+        b2 = self.client.post(
+            "/api/finance/brigades/",
+            {"name": "Monolit Jamoasi", "specialty": "Beton / Armatura"},
+            format="json",
+        )
+        self.assertEqual(b2.status_code, status.HTTP_201_CREATED)
+
+        # Operator records batch payroll linking brigade IDs (worker_or_brigade_name auto-filled)
+        batch = self.client.post(
+            "/api/finance/payroll/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-12",
+                "payment_method": "CASH",
+                "items": [
+                    {
+                        "brigade": b1.data["id"],
+                        "work_description": "1-qavat g'isht",
+                        "accrued_amount_uzs": "10000000.00",
+                        "paid_amount_uzs": "4000000.00",
+                    },
+                    {
+                        "brigade": b2.data["id"],
+                        "work_description": "Rigel beton",
+                        "accrued_amount_uzs": "8000000.00",
+                        "paid_amount_uzs": "8000000.00",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(batch.status_code, status.HTTP_201_CREATED)
+
+        # Dashboard returns brigade_cards with per-brigade totals
+        self.client.force_authenticate(user=self.admin)
+        dash = self.client.get("/api/finance/dashboard/", {"project": self.proj_a.id})
+        self.assertEqual(dash.status_code, status.HTTP_200_OK)
+        cards = dash.data["brigade_cards"]
+        c1 = next(c for c in cards if c["brigade_id"] == b1.data["id"])
+        c2 = next(c for c in cards if c["brigade_id"] == b2.data["id"])
+        self.assertEqual(c1["name"], "Usta Baxtiyor brigadasi")
+        self.assertEqual(c1["accrued_uzs"], "10000000.00")
+        self.assertEqual(c1["paid_uzs"], "4000000.00")
+        self.assertEqual(c1["debt_uzs"], "6000000.00")
+        self.assertEqual(c2["debt_uzs"], "0.00")
+
+        # Filtering /api/finance/payroll/?brigade=<id> isolates that brigade while keeping by_brigade cards
+        filtered = self.client.get("/api/finance/payroll/", {"brigade": b1.data["id"]})
+        self.assertEqual(filtered.status_code, status.HTTP_200_OK)
+        self.assertEqual(filtered.data["count"], 1)
+        self.assertEqual(filtered.data["totals"]["debt_uzs"], "6000000.00")
+        self.assertEqual(len(filtered.data["by_brigade"]), 2)
+
+        # Linked brigade cannot be deleted while active payroll exists
+        self.assertEqual(
+            self.client.delete(f"/api/finance/brigades/{b1.data['id']}/").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+
 
 
 

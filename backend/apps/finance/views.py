@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 from apps.base import AdminCrudTransactionMixin, Currency, PaymentMethod, execute_batch_create, soft_archive_catalog
 from apps.finance.models import (
     ApartmentAllowance,
+    Brigade,
     Debtor,
     DebtorPayment,
     DirectorCashDirection,
@@ -28,6 +29,7 @@ from apps.finance.models import (
 )
 from apps.finance.serializers import (
     ApartmentAllowanceSerializer,
+    BrigadeSerializer,
     DebtorPaymentSerializer,
     DebtorSerializer,
     DirectorCashFlowSerializer,
@@ -55,13 +57,14 @@ from apps.finance.services import (
     create_project_revenue,
     create_supplier_payment,
     create_worker_payroll,
+    get_brigade_summary_cards,
     get_category_summary,
     get_daily_expenses,
     get_dashboard_summary,
     get_monthly_summary,
     update_finance_record,
 )
-from apps.users.permissions import CatalogPermission, TransactionalRecordPermission, scope_queryset
+from apps.users.permissions import BrigadePermission, CatalogPermission, TransactionalRecordPermission, scope_queryset
 from apps.warehouse.serializers import CancelReasonSerializer
 
 
@@ -133,13 +136,34 @@ def _list_with_totals(viewset, queryset, totals: dict):
     return Response({"results": serializer.data, "count": len(serializer.data), "totals": totals})
 
 
+class BrigadeViewSet(viewsets.ModelViewSet):
+    queryset = Brigade.objects.filter(is_cancelled=False)
+    serializer_class = BrigadeSerializer
+    permission_classes = [BrigadePermission]
+    pagination_class = None
+    search_fields = ["name", "leader_name", "specialty", "phone"]
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        brigade = self.get_object()
+        has_links = WorkerPayroll.objects.filter(brigade=brigade, is_cancelled=False).exists()
+        return soft_archive_catalog(
+            brigade,
+            request.user,
+            has_links,
+            "Bu brigadaga bog'langan faol ish haqi yozuvlari mavjud.",
+        )
+
+
 class WorkerPayrollFilter(django_filters.FilterSet):
     date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
     date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
 
     class Meta:
         model = WorkerPayroll
-        fields = ["project", "payment_method", "is_cancelled"]
+        fields = ["project", "brigade", "payment_method", "is_cancelled"]
 
 
 class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
@@ -149,11 +173,11 @@ class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     serializer_class = WorkerPayrollSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = WorkerPayrollFilter
-    search_fields = ["worker_or_brigade_name", "work_description", "notes"]
+    search_fields = ["worker_or_brigade_name", "brigade__name", "work_description", "notes"]
     ordering_fields = ["id", "date", "worker_or_brigade_name", "project__name", "accrued_amount_uzs", "paid_amount_uzs"]
 
     def get_queryset(self):
-        qs = WorkerPayroll.objects.select_related("project", "created_by").all()
+        qs = WorkerPayroll.objects.select_related("project", "brigade", "created_by").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def list(self, request, *args, **kwargs):
@@ -177,7 +201,15 @@ class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
             "cash_paid_uzs": f"{agg['cash_paid']:.2f}",
             "bank_paid_uzs": f"{agg['bank_paid']:.2f}",
         }
-        return _list_with_totals(self, queryset, totals)
+        # Compute per-brigade summary before brigade filter so all brigade cards stay visible while filtered
+        scope_params = request.query_params.copy()
+        scope_params.pop("brigade", None)
+        scope_filter = WorkerPayrollFilter(scope_params, queryset=self.get_queryset().filter(is_cancelled=False))
+        by_brigade = get_brigade_summary_cards(payroll_qs=scope_filter.qs)
+
+        resp = _list_with_totals(self, queryset, totals)
+        resp.data["by_brigade"] = by_brigade
+        return resp
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

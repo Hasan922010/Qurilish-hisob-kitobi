@@ -13,6 +13,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, formatQty, paymentMethodLabel, todayISO } from "../utils/format";
 import type {
+  Brigade,
   ConstructionProject,
   Currency,
   DebtorPayment,
@@ -82,6 +83,10 @@ export function OpeningBalancesPage() {
     queryKey: ["system-settings"],
     queryFn: async () => (await apiClient.get("/auth/settings/")).data,
   });
+  const { data: brigades = [] } = useQuery<Brigade[]>({
+    queryKey: ["brigades"],
+    queryFn: async () => (await apiClient.get("/finance/brigades/")).data,
+  });
 
   const projects = projectsData?.results ?? [];
   const matList = materials ?? [];
@@ -148,6 +153,7 @@ export function OpeningBalancesPage() {
   });
   const [workerDebtForm, setWorkerDebtForm] = useState({
     project: defaultProj,
+    brigade: "",
     worker_or_brigade_name: "",
     work_description: "Daftardagi eski ish haqi qarzi",
     accrued_amount_uzs: "",
@@ -364,6 +370,7 @@ export function OpeningBalancesPage() {
     mutationFn: async () =>
       apiClient.post("/finance/payroll/", {
         project: Number(workerDebtForm.project),
+        brigade: workerDebtForm.brigade ? Number(workerDebtForm.brigade) : null,
         worker_or_brigade_name: workerDebtForm.worker_or_brigade_name.trim(),
         work_description: workerDebtForm.work_description,
         accrued_amount_uzs: workerDebtForm.accrued_amount_uzs,
@@ -374,7 +381,7 @@ export function OpeningBalancesPage() {
       }),
     onSuccess: () => {
       addToast("success", "Ishchi/brigada eski qarzi kiritildi!");
-      setWorkerDebtForm((p) => ({ ...p, worker_or_brigade_name: "", accrued_amount_uzs: "", notes: "" }));
+      setWorkerDebtForm((p) => ({ ...p, brigade: "", worker_or_brigade_name: "", accrued_amount_uzs: "", notes: "" }));
       refreshAll();
     },
     onError: (e) => setErr(extractErrorMessage(e)),
@@ -1466,8 +1473,8 @@ export function OpeningBalancesPage() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   setErr("");
-                  if (!workerDebtForm.project || !workerDebtForm.worker_or_brigade_name.trim()) {
-                    return setErr("Loyiha va ishchi/brigada nomini kiriting.");
+                  if (!workerDebtForm.project || (!workerDebtForm.brigade && !workerDebtForm.worker_or_brigade_name.trim())) {
+                    return setErr("Loyiha va brigadani tanlang.");
                   }
                   if (!(Number(workerDebtForm.accrued_amount_uzs) > 0)) {
                     return setErr("Eski ish haqi qarzi 0 dan katta bo'lishi kerak.");
@@ -1493,15 +1500,28 @@ export function OpeningBalancesPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor="wd-name" className="block text-[11px] font-semibold text-slate-700 mb-1">Ishchi / Brigada *</label>
-                    <input
-                      id="wd-name"
-                      name="worker_name"
-                      required
-                      placeholder="Usta Alisher brigadasi"
-                      value={workerDebtForm.worker_or_brigade_name}
-                      onChange={(e) => setWorkerDebtForm({ ...workerDebtForm, worker_or_brigade_name: e.target.value })}
-                      className="excel-input w-full"
+                    <label htmlFor="wd-brigade" className="block text-[11px] font-semibold text-slate-700 mb-1">Brigada / Ishchi *</label>
+                    <CatalogSelect
+                      kind="brigade"
+                      id="wd-brigade"
+                      ariaLabel="Brigada tanlash"
+                      variant="form"
+                      value={workerDebtForm.brigade}
+                      onChange={(v) => {
+                        const br = brigades.find((b) => String(b.id) === v);
+                        setWorkerDebtForm({
+                          ...workerDebtForm,
+                          brigade: v,
+                          worker_or_brigade_name: br?.name ?? "",
+                        });
+                      }}
+                      options={brigades.map((b) => ({
+                        value: String(b.id),
+                        label: b.specialty ? `${b.name} (${b.specialty})` : b.name,
+                        keywords: `${b.leader_name} ${b.phone}`,
+                      }))}
+                      placeholder="Brigadani tanlang..."
+                      searchPlaceholder="Brigada izlash..."
                     />
                   </div>
                   <div>

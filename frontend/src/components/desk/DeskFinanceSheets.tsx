@@ -4,7 +4,7 @@ import { CatalogSelect } from "../CatalogSelect";
 import { NumericInput } from "../NumericInput";
 import { type SelectOption } from "../SearchableSelect";
 import { formatMoney } from "../../utils/format";
-import type { ExpenseType } from "../../types";
+import type { Brigade, ExpenseType } from "../../types";
 import { calcUzs, ExcelSheetFrame, RowActionButtons } from "./ExcelSheetFrame";
 import {
   OneCHeaderStrip,
@@ -27,6 +27,8 @@ interface DeskFinanceSheetsProps {
   projectOptions: SelectOption[];
   supplierOptions: SelectOption[];
   categoryOptions: SelectOption[];
+  brigades: Brigade[];
+  brigadeOptions: SelectOption[];
   submitAtomicDoc: SubmitAtomicDocFn;
   goToList: () => void;
   paymentDoc: CurrencyDocHeader;
@@ -61,6 +63,8 @@ export function DeskFinanceSheets({
   projectOptions,
   supplierOptions,
   categoryOptions,
+  brigades,
+  brigadeOptions,
   submitAtomicDoc,
   goToList,
   paymentDoc,
@@ -275,13 +279,15 @@ export function DeskFinanceSheets({
           submitAtomicDoc({
             endpoint: "/finance/payroll/batch/",
             rows: payrollRows,
-            isTouched: (r) => Boolean(r.worker_or_brigade_name || r.accrued_amount_uzs || r.paid_amount_uzs),
+            isTouched: (r) => Boolean(r.brigade || r.worker_or_brigade_name || r.accrued_amount_uzs || r.paid_amount_uzs),
             validate: (activeRows) => {
               if (!payrollDoc.project) return "Hujjat sarlavhasi: Loyihani tanlang.";
               if (!payrollDoc.date) return "Hujjat sarlavhasi: Sanani kiriting.";
               for (let i = 0; i < activeRows.length; i++) {
                 const r = activeRows[i];
-                if (!r.worker_or_brigade_name.trim()) return `${i + 1}-qator: Ishchi yoki brigada nomini kiriting.`;
+                if (!r.brigade && !r.worker_or_brigade_name.trim()) {
+                  return `${i + 1}-qator: Brigadani tanlang.`;
+                }
                 if (!(Number(r.accrued_amount_uzs || 0) > 0 || Number(r.paid_amount_uzs || 0) > 0)) {
                   return `${i + 1}-qator: Hisoblangan yoki berilgan pulni kiriting.`;
                 }
@@ -294,6 +300,7 @@ export function DeskFinanceSheets({
               payment_method: payrollDoc.payment_method,
               notes: payrollDoc.notes,
               items: activeRows.map((r) => ({
+                brigade: r.brigade ? Number(r.brigade) : null,
                 worker_or_brigade_name: r.worker_or_brigade_name,
                 work_description: r.work_description,
                 accrued_amount_uzs: r.accrued_amount_uzs || "0.00",
@@ -340,13 +347,20 @@ export function DeskFinanceSheets({
               <tr key={idx}>
                 <td className="excel-row-num">{idx + 1}</td>
                 <td>
-                  <input
-                    aria-label={`Ishchi / Brigada (${idx + 1}-qator)`}
-                    type="text"
-                    placeholder="Usta Baxtiyor brigadasi"
-                    value={row.worker_or_brigade_name}
-                    onChange={(e) => prOps.updateRow(idx, { worker_or_brigade_name: e.target.value })}
-                    className="excel-cell-input"
+                  <CatalogSelect
+                    kind="brigade"
+                    ariaLabel={`Brigada (${idx + 1}-qator)`}
+                    value={row.brigade}
+                    onChange={(v) => {
+                      const br = brigades.find((b) => String(b.id) === v);
+                      prOps.updateRow(idx, {
+                        brigade: v,
+                        worker_or_brigade_name: br?.name ?? "",
+                      });
+                    }}
+                    options={brigadeOptions}
+                    placeholder="Brigadani tanlang..."
+                    searchPlaceholder="Brigada izlash..."
                   />
                 </td>
                 <td>

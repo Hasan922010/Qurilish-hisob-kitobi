@@ -9,6 +9,7 @@ import { useUIStore } from "../../store/useUIStore";
 import { formatMoney, formatMovementQty, paymentMethodLabel } from "../../utils/format";
 import type {
   ApartmentAllowance,
+  Brigade,
   ConstructionProject,
   ExpenseType,
   HousePurchase,
@@ -108,6 +109,11 @@ export function DeskDocumentView({
     queryKey: ["expense-types"],
     queryFn: async () => (await apiClient.get("/finance/expense-types/")).data,
     enabled: editing && viewKey === "payroll:extra",
+  });
+  const { data: brigades = [] } = useQuery<Brigade[]>({
+    queryKey: ["brigades"],
+    queryFn: async () => (await apiClient.get("/finance/brigades/")).data,
+    enabled: editing && viewKey === "payroll:payroll",
   });
 
   const saveMut = useMutation({
@@ -231,6 +237,7 @@ export function DeskDocumentView({
     } else if (viewKey === "payroll:payroll") {
       Object.assign(payload, {
         project: Number(draft.project),
+        brigade: draft.brigade ? Number(draft.brigade) : null,
         worker_or_brigade_name: draft.worker_or_brigade_name,
         work_description: draft.work_description ?? "",
         accrued_amount_uzs: draft.accrued_amount_uzs || "0.00",
@@ -651,7 +658,27 @@ export function DeskDocumentView({
             {viewKey === "payroll:payroll" && (
               <>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Ishchi / Brigada *</label>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Brigada / Ishchi *</label>
+                  <select
+                    aria-label="Brigada tanlash"
+                    value={draft.brigade || ""}
+                    onChange={(e) => {
+                      const br = brigades.find((b) => String(b.id) === e.target.value);
+                      setDraft({
+                        ...draft,
+                        brigade: e.target.value,
+                        worker_or_brigade_name: br ? br.name : draft.worker_or_brigade_name,
+                      });
+                    }}
+                    className="excel-input w-full mb-1 bg-white"
+                  >
+                    <option value="">Ro&apos;yxatdan brigada tanlang...</option>
+                    {brigades.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     aria-label="Ishchi / Brigada"
                     required

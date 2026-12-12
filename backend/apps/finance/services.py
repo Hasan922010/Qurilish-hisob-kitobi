@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce, ExtractMonth
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -10,6 +10,7 @@ from rest_framework.exceptions import ValidationError
 from apps.base import Currency, PaymentMethod, quantize_money, validate_cancel
 from apps.finance.models import (
     ApartmentAllowance,
+    Brigade,
     Debtor,
     DebtorPayment,
     DirectorCashDirection,
@@ -120,6 +121,9 @@ def create_supplier_payment(validated_data: dict, user) -> SupplierPayment:
 
 @transaction.atomic
 def create_worker_payroll(validated_data: dict, user) -> WorkerPayroll:
+    brigade = validated_data.get("brigade")
+    if brigade is not None and not (validated_data.get("worker_or_brigade_name") or "").strip():
+        validated_data["worker_or_brigade_name"] = brigade.name
     currency = validated_data.get("currency", Currency.UZS)
     rate = Decimal("1.00") if currency == Currency.UZS else validated_data.get("exchange_rate", Decimal("1.00"))
     raw_accrued = Decimal(validated_data.get("accrued_amount_uzs", ZERO))
@@ -621,6 +625,11 @@ def update_finance_record(obj, validated_data: dict, user, label: str = ""):
         if not (data.get("director_name", locked.director_name) or "").strip():
             raise ValidationError({"director_name": "Boshliq ismi kiritilishi shart."})
 
+    elif isinstance(locked, WorkerPayroll):
+        brigade = data.get("brigade", locked.brigade)
+        if brigade is not None and "brigade" in data and not data.get("worker_or_brigade_name"):
+            data["worker_or_brigade_name"] = brigade.name
+
     for attr, val in data.items():
         setattr(locked, attr, val)
     locked.save()
@@ -1093,11 +1102,91 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
     return {
         "cards": cards,
         "summary_totals": summary_totals,
+        "brigade_cards": get_brigade_summary_cards(project_ids=project_ids, operator_user=operator_user),
         "today_date": today.isoformat(),
         "today_expense_uzs": daily["totals"]["total_uzs"],
         "project_comparison": comparison,
         "recent_feed": recent_feed,
     }
+
+
+def get_brigade_summary_cards(
+    *,
+    project_ids: list[int] | None = None,
+    operator_user=None,
+    payroll_qs=None,
+    include_empty_brigades: bool = True,
+) -> list[dict]:
+    """Aggregate payroll accrued/paid/debt grouped per Brigade (plus unlinked legacy rows by name)."""
+    if payroll_qs is None:
+        payroll_qs = WorkerPayroll.objects.filter(is_cancelled=False)
+        if project_ids is not None:
+            payroll_qs = payroll_qs.filter(project_id__in=project_ids)
+        if operator_user is not None:
+            payroll_qs = payroll_qs.filter(created_by=operator_user)
+
+    linked_agg = {
+        r["brigade_id"]: r
+        for r in payroll_qs.filter(brigade__isnull=False)
+        .values("brigade_id")
+        .annotate(
+            entries_count=Count("id"),
+            accrued=Coalesce(Sum("accrued_amount_uzs"), ZERO),
+            paid=Coalesce(Sum("paid_amount_uzs"), ZERO),
+        )
+    }
+    unlinked_agg = list(
+        payroll_qs.filter(brigade__isnull=True)
+        .values("worker_or_brigade_name")
+        .annotate(
+            entries_count=Count("id"),
+            accrued=Coalesce(Sum("accrued_amount_uzs"), ZERO),
+            paid=Coalesce(Sum("paid_amount_uzs"), ZERO),
+        )
+        .order_by("worker_or_brigade_name")
+    )
+
+    out: list[dict] = []
+    for br in Brigade.objects.filter(is_cancelled=False).order_by("name", "id"):
+        agg = linked_agg.get(br.id)
+        if not include_empty_brigades and not agg:
+            continue
+        acc = agg["accrued"] if agg else ZERO
+        paid = agg["paid"] if agg else ZERO
+        debt = acc - paid
+        out.append(
+            {
+                "brigade_id": br.id,
+                "name": br.name,
+                "leader_name": br.leader_name,
+                "specialty": br.specialty,
+                "phone": br.phone,
+                "entries_count": agg["entries_count"] if agg else 0,
+                "accrued_uzs": f"{acc:.2f}",
+                "paid_uzs": f"{paid:.2f}",
+                "debt_uzs": f"{debt:.2f}",
+            }
+        )
+
+    for r in unlinked_agg:
+        acc = r["accrued"]
+        paid = r["paid"]
+        out.append(
+            {
+                "brigade_id": None,
+                "name": r["worker_or_brigade_name"],
+                "leader_name": "",
+                "specialty": "Ro'yxatga biriktirilmagan",
+                "phone": "",
+                "entries_count": r["entries_count"],
+                "accrued_uzs": f"{acc:.2f}",
+                "paid_uzs": f"{paid:.2f}",
+                "debt_uzs": f"{(acc - paid):.2f}",
+            }
+        )
+
+    out.sort(key=lambda x: (-Decimal(x["debt_uzs"]), -Decimal(x["accrued_uzs"]), x["name"].lower()))
+    return out
 
 
 def get_category_summary(user, category_code: str, project_id: int | None = None) -> dict:

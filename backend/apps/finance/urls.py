@@ -2,6 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from apps.finance.views import (
     ApartmentAllowanceViewSet,
+    BrigadeViewSet,
     CategorySummaryView,
     DailyExpensesView,
     DashboardSummaryView,
@@ -21,6 +22,7 @@ from apps.finance.views import (
 
 router = DefaultRouter()
 router.register("supplier-payments", SupplierPaymentViewSet, basename="supplier-payment")
+router.register("brigades", BrigadeViewSet, basename="brigade")
 router.register("payroll", WorkerPayrollViewSet, basename="worker-payroll")
 router.register("expense-types", ExpenseTypeViewSet, basename="expense-type")
 router.register("expenses", ProjectExpenseViewSet, basename="project-expense")

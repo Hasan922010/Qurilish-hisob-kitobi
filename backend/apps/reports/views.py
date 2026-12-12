@@ -339,6 +339,9 @@ def _build_report_rows(request, *, for_pdf: bool = False):
         pm_filter = request.query_params.get("payment_method", "").strip()
         if pm_filter in ("CASH", "BANK_TRANSFER"):
             qs = qs.filter(payment_method=pm_filter)
+        brigade_raw = request.query_params.get("brigade", "").strip()
+        if brigade_raw.isdigit():
+            qs = qs.filter(brigade_id=int(brigade_raw))
         search_q = request.query_params.get("search", "").strip()
         if search_q:
             qs = qs.filter(

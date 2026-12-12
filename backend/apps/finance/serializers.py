@@ -6,6 +6,7 @@ from rest_framework import serializers
 from apps.base import PaymentMethod
 from apps.finance.models import (
     ApartmentAllowance,
+    Brigade,
     Debtor,
     DebtorPayment,
     DirectorCashFlow,
@@ -59,8 +60,22 @@ class SupplierPaymentSerializer(serializers.ModelSerializer):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
 
 
+class BrigadeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Brigade
+        fields = ["id", "name", "leader_name", "phone", "specialty", "notes", "created_at"]
+        read_only_fields = ["created_at"]
+
+    def validate_name(self, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError("Brigada nomi bo'sh bo'lmasligi kerak.")
+        return name
+
+
 class WorkerPayrollSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True)
+    brigade_name = serializers.CharField(source="brigade.name", read_only=True, default="")
     debt_uzs = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
 
@@ -70,6 +85,8 @@ class WorkerPayrollSerializer(serializers.ModelSerializer):
             "id",
             "project",
             "project_name",
+            "brigade",
+            "brigade_name",
             "worker_or_brigade_name",
             "work_description",
             "accrued_amount_uzs",
@@ -87,6 +104,20 @@ class WorkerPayrollSerializer(serializers.ModelSerializer):
             "created_by_name",
         ]
         read_only_fields = ["is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        extra_kwargs = {
+            "worker_or_brigade_name": {"required": False, "allow_blank": True},
+        }
+
+    def validate(self, attrs):
+        brigade = attrs.get("brigade", getattr(self.instance, "brigade", None))
+        name = (attrs.get("worker_or_brigade_name") or getattr(self.instance, "worker_or_brigade_name", "") or "").strip()
+        if brigade is not None and (not name or "brigade" in attrs):
+            attrs["worker_or_brigade_name"] = brigade.name
+        elif not name:
+            raise serializers.ValidationError({"worker_or_brigade_name": "Brigada yoki ishchi nomini tanlang."})
+        else:
+            attrs["worker_or_brigade_name"] = name
+        return attrs
 
     def get_debt_uzs(self, obj):
         if obj.is_cancelled:

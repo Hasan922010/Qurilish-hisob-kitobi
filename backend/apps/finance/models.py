@@ -105,11 +105,32 @@ class SupplierPayment(TrackedModel):
         super().save(*args, **kwargs)
 
 
+class Brigade(TrackedModel):
+    name = models.CharField(max_length=200, unique=True, db_index=True)
+    leader_name = models.CharField(max_length=150, blank=True, default="")
+    phone = models.CharField(max_length=32, blank=True, default="")
+    specialty = models.CharField(max_length=150, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class WorkerPayroll(TrackedModel):
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
         related_name="worker_payrolls",
+    )
+    brigade = models.ForeignKey(
+        Brigade,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="payrolls",
     )
     worker_or_brigade_name = models.CharField(max_length=200)
     work_description = models.CharField(max_length=300, blank=True, default="")

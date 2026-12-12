@@ -38,6 +38,7 @@ import { useUIStore } from "../store/useUIStore";
 import { clearDraft, hasDraft, saveDraft } from "../utils/drafts";
 import { todayISO } from "../utils/format";
 import type {
+  Brigade,
   ConstructionProject,
   Currency,
   HousePurchase,
@@ -104,6 +105,10 @@ export function OperatorDeskPage() {
     queryKey: ["system-settings"],
     queryFn: async () => (await apiClient.get("/auth/settings/")).data,
   });
+  const { data: brigades = [] } = useQuery<Brigade[]>({
+    queryKey: ["brigades"],
+    queryFn: async () => (await apiClient.get("/finance/brigades/")).data,
+  });
 
   const projects = projectsData?.results ?? [];
   const suppliers = suppliersData?.results ?? [];
@@ -142,6 +147,15 @@ export function OperatorDeskPage() {
   const categoryOptions = useMemo<SelectOption[]>(
     () => catList.map((c) => ({ value: String(c.id), label: c.name, keywords: c.code })),
     [catList]
+  );
+  const brigadeOptions = useMemo<SelectOption[]>(
+    () =>
+      brigades.map((b) => ({
+        value: String(b.id),
+        label: b.specialty ? `${b.name} (${b.specialty})` : b.name,
+        keywords: `${b.leader_name} ${b.phone} ${b.specialty}`,
+      })),
+    [brigades]
   );
   const houseOptions = useMemo<SelectOption[]>(
     () =>
@@ -207,6 +221,7 @@ export function OperatorDeskPage() {
     notes: "",
   });
   const makePayrollRow = (): PayrollRow => ({
+    brigade: "",
     worker_or_brigade_name: "",
     work_description: "",
     accrued_amount_uzs: "",
@@ -633,7 +648,7 @@ export function OperatorDeskPage() {
       setPaymentRows([{ supplier: s("supplier"), category: s("category"), amount: s("amount") }]);
     } else if (activeViewKey === "payroll:payroll") {
       setPayrollDoc({ project: s("project"), date: today, payment_method: (doc.payment_method as PaymentMethod) || "CASH", notes: s("notes") });
-      setPayrollRows([{ worker_or_brigade_name: s("worker_or_brigade_name"), work_description: s("work_description"), accrued_amount_uzs: s("accrued_amount_uzs"), paid_amount_uzs: s("paid_amount_uzs") }]);
+      setPayrollRows([{ brigade: s("brigade"), worker_or_brigade_name: s("worker_or_brigade_name"), work_description: s("work_description"), accrued_amount_uzs: s("accrued_amount_uzs"), paid_amount_uzs: s("paid_amount_uzs") }]);
     } else if (activeViewKey === "payroll:extra") {
       setExtraDoc({ project: s("project"), date: today, currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s("exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", notes: s("notes") });
       setExtraRows([{ expense_category: s("category") || "EXTRA", title: s("title"), amount: s("amount") }]);
@@ -654,7 +669,7 @@ export function OperatorDeskPage() {
   const readyExpense = expenseRows.filter((r) => r.material && Number(r.quantity) > 0).length;
   const readyTransfer = transferRows.filter((r) => r.material && Number(r.quantity) > 0).length;
   const readyPayment = paymentRows.filter((r) => r.supplier && r.category && Number(r.amount) > 0).length;
-  const readyPayroll = payrollRows.filter((r) => r.worker_or_brigade_name && (Number(r.accrued_amount_uzs) > 0 || Number(r.paid_amount_uzs) > 0)).length;
+  const readyPayroll = payrollRows.filter((r) => (r.brigade || r.worker_or_brigade_name) && (Number(r.accrued_amount_uzs) > 0 || Number(r.paid_amount_uzs) > 0)).length;
   const readyExtra = extraRows.filter((r) => r.title && r.amount).length;
   const readyHouse = houseRows.filter((r) => r.owner_name || r.house_address || r.agreed_price).length;
   const readyHousePay = housePayRows.filter((r) => r.house_purchase || r.amount).length;
@@ -866,6 +881,8 @@ export function OperatorDeskPage() {
           projectOptions={projectOptions}
           supplierOptions={supplierOptions}
           categoryOptions={categoryOptions}
+          brigades={brigades}
+          brigadeOptions={brigadeOptions}
           submitAtomicDoc={submitAtomicDoc}
           goToList={() => goToList()}
           paymentDoc={paymentDoc}

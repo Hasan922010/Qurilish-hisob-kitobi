@@ -16,9 +16,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
+import { MaterialCardsGrid } from "../components/MaterialCardsGrid";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney } from "../utils/format";
-import type { DashboardResponse, FinanceMethodCard, FinanceTotalCard } from "../types";
+import type { DashboardResponse, FinanceMethodCard, FinanceTotalCard, MaterialCard } from "../types";
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -38,6 +39,7 @@ export function DashboardPage() {
   const opshiyCard = cards.find((c): c is FinanceTotalCard => c.kind === "finance_total");
   const cashCard = cards.find((c): c is FinanceMethodCard => c.kind === "finance_cash");
   const bankCard = cards.find((c): c is FinanceMethodCard => c.kind === "finance_bank");
+  const materialCards = cards.filter((c): c is MaterialCard => c.kind === "material");
 
   const totalCostRow =
     Number(totals?.materials_total_cost_uzs ?? 0) +
@@ -415,6 +417,25 @@ export function DashboardPage() {
               );
             })}
           </div>
+        </section>
+      )}
+
+      {/* Construction Materials Summary Cards */}
+      {materialCards.length > 0 && (
+        <section className="surface-card">
+          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+            <h2 className="font-bold text-[13px] text-slate-900">
+              Qurilish mahsulotlari hisob-kitobi (UZS)
+            </h2>
+            <button
+              type="button"
+              onClick={() => navigate("/materials")}
+              className="text-[11.5px] font-semibold text-[#107C41] hover:underline"
+            >
+              Barchasini ko&apos;rish →
+            </button>
+          </div>
+          <MaterialCardsGrid items={materialCards} />
         </section>
       )}
 

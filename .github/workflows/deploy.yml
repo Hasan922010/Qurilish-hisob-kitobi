@@ -1,0 +1,65 @@
+name: Deploy to Server
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-qurilish-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync project & restart Docker Compose
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          SSH_OPTS="-i ~/.ssh/deploy_key -p ${PORT} -o IdentitiesOnly=yes"
+          rsync -az --delete \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='node_modules' \
+            --exclude='.venv' \
+            --exclude='__pycache__' \
+            --exclude='*.pyc' \
+            --exclude='backend/db.sqlite3' \
+            --exclude='backend/staticfiles' \
+            --exclude='frontend/dist' \
+            --exclude='backups' \
+            --exclude='.env' \
+            -e "ssh ${SSH_OPTS}" \
+            ./ "${DEPLOY_USER}@${DEPLOY_HOST}:/opt/qurilish-hisob-kitobi/"
+          ssh ${SSH_OPTS} "${DEPLOY_USER}@${DEPLOY_HOST}" '
+            set -euo pipefail
+            cd /opt/qurilish-hisob-kitobi
+            docker compose up -d --build --remove-orphans
+            st=""
+            for i in $(seq 1 30); do
+              st=$(docker inspect -f "{{.State.Health.Status}}" qurilish-hisob-kitobi-backend-1 2>/dev/null || true)
+              if [ "$st" = "healthy" ]; then
+                break
+              fi
+              sleep 2
+            done
+            test "$st" = "healthy"
+            curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:8082/api/health/ >/dev/null
+            docker image prune -f
+          '

@@ -211,6 +211,7 @@ def cancel_material_income(income: MaterialIncome, user, reason: str) -> Materia
     if income.secondary_quantity:
         stock.secondary_remaining = max(Decimal("0.00"), stock.secondary_remaining - income.secondary_quantity)
     if stock.quantity_remaining == 0:
+        stock.secondary_remaining = Decimal("0.00")
         stock.total_value_uzs = Decimal("0.00")
         stock.average_unit_price_uzs = Decimal("0.00")
     else:
@@ -282,6 +283,7 @@ def create_material_expense(validated_data: dict, user) -> MaterialExpense:
     if secondary_qty:
         stock.secondary_remaining = max(Decimal("0.00"), stock.secondary_remaining - secondary_qty)
     if stock.quantity_remaining == 0:
+        stock.secondary_remaining = Decimal("0.00")
         stock.total_value_uzs = Decimal("0.00")
     else:
         stock.total_value_uzs = max(Decimal("0.00"), quantize_money(stock.total_value_uzs - total_cost_uzs))
@@ -392,6 +394,8 @@ def create_material_transfer(validated_data: dict, user) -> MaterialTransfer:
     from_stock.quantity_remaining = from_stock.quantity_remaining - quantity
     if secondary_qty:
         from_stock.secondary_remaining = max(Decimal("0.00"), from_stock.secondary_remaining - secondary_qty)
+    if from_stock.quantity_remaining == 0:
+        from_stock.secondary_remaining = Decimal("0.00")
     from_stock.total_value_uzs = (
         Decimal("0.00")
         if from_stock.quantity_remaining == 0
@@ -468,6 +472,7 @@ def cancel_material_transfer(transfer: MaterialTransfer, user, reason: str) -> M
     if transfer.secondary_quantity:
         to_stock.secondary_remaining = max(Decimal("0.00"), to_stock.secondary_remaining - transfer.secondary_quantity)
     if to_stock.quantity_remaining == 0:
+        to_stock.secondary_remaining = Decimal("0.00")
         to_stock.total_value_uzs = Decimal("0.00")
         to_stock.average_unit_price_uzs = Decimal("0.00")
     else:

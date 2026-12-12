@@ -5,6 +5,7 @@ import {
   calcRebarMetersPerTon,
   calcRebarTon,
   calcTonFromKg,
+  convertBetweenInputUnits,
   convertInputQtyToBase,
   getAvailableInputUnits,
   inferSmartCalcMode,
@@ -49,5 +50,9 @@ test("materialCalc: cubic, weight, rebar physics and name inference", () => {
   assert.deepEqual(convertInputQtyToBase(rebarMat, "metr", 633), {
     baseQty: 1,
     secondaryQty: 633,
+  });
+  assert.deepEqual(convertBetweenInputUnits(rebarMat, "dona (12m)", "metr", "10", "180000"), {
+    quantity: "120",
+    unitPrice: "15000",
   });
 });

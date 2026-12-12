@@ -115,9 +115,17 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             t_qty += inc.quantity
             t_sum += inc.total_price_uzs
             t_paid += paid
-            qty_str = f"{inc.quantity:.2f} {inc.material.unit}"
+            if inc.input_unit and inc.input_quantity is not None and inc.input_unit != inc.material.unit:
+                qty_str = f"{inc.input_quantity:.2f} {inc.input_unit} ({inc.quantity:.2f} {inc.material.unit})"
+                in_price = inc.input_unit_price if inc.input_unit_price is not None else inc.unit_price
+                price_str = f"{in_price:.2f} {inc.currency}/{inc.input_unit}"
+            else:
+                qty_str = f"{inc.quantity:.2f} {inc.material.unit}"
+                if inc.secondary_quantity and inc.material.secondary_unit:
+                    qty_str += f" ({inc.secondary_quantity:.2f} {inc.material.secondary_unit})"
+                price_str = f"{inc.unit_price:.2f} {inc.currency}"
             if inc.size_spec:
-                qty_str += f" ({inc.size_spec})"
+                qty_str += f" · {inc.size_spec}"
             rows.append(
                 [
                     idx,
@@ -126,7 +134,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
                     inc.supplier.name,
                     inc.material.name,
                     qty_str,
-                    f"{inc.unit_price:.2f} {inc.currency}",
+                    price_str,
                     inc.total_price_uzs,
                     paid,
                     debt,

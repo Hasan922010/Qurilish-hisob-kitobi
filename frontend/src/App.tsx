@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { apiClient } from "./api/client";
 import { Layout } from "./components/Layout";
-import { useAuthStore } from "./store/useAuthStore";
+import { hasSessionHint, useAuthStore } from "./store/useAuthStore";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { MaterialsHubPage } from "./pages/MaterialsHubPage";
@@ -61,6 +61,10 @@ export function App() {
   const setAuthChecked = useAuthStore((s) => s.setAuthChecked);
 
   useEffect(() => {
+    if (!hasSessionHint()) {
+      setAuthChecked(true);
+      return;
+    }
     let active = true;
     apiClient
       .post("/auth/refresh/")

@@ -127,7 +127,10 @@ export function useRealtimeDashboard() {
     return () => {
       closedByEffect = true;
       if (timer) window.clearTimeout(timer);
-      if (socket && socket.readyState === WebSocket.OPEN) {
+      if (
+        socket &&
+        (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)
+      ) {
         socket.close();
       }
       setWsConnected(false);

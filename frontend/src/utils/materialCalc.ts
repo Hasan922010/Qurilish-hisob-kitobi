@@ -141,3 +141,25 @@ export function convertInputQtyToBase(
   }
   return { baseQty, secondaryQty: null };
 }
+
+/** Convert quantity (and optional unit price) proportionally when switching between allowed input units. */
+export function convertBetweenInputUnits(
+  mat: MaterialUnitLike | undefined,
+  prevUnit: string,
+  nextUnit: string,
+  qtyStr: string,
+  priceStr = ""
+): { quantity: string; unitPrice: string } {
+  const opts = getAvailableInputUnits(mat);
+  const prevFactor = opts.find((o) => o.unit === (prevUnit || mat?.unit))?.factorToBase ?? 1;
+  const nextFactor = opts.find((o) => o.unit === nextUnit)?.factorToBase ?? 1;
+  const curQ = Number(qtyStr || 0);
+  const quantity =
+    curQ > 0 ? String(Math.round(((curQ * prevFactor) / nextFactor) * 100) / 100) : qtyStr;
+  const curP = Number(priceStr || 0);
+  const unitPrice =
+    priceStr !== "" && curP > 0
+      ? String(Math.round(((curP / prevFactor) * nextFactor) * 100) / 100)
+      : priceStr;
+  return { quantity, unitPrice };
+}

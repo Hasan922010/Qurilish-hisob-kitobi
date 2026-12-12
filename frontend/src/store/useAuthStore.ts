@@ -12,14 +12,38 @@ interface AuthState {
   logout: () => void;
 }
 
+const SESSION_HINT_KEY = "qurilish_has_session";
+
+export function hasSessionHint(): boolean {
+  try {
+    return localStorage.getItem(SESSION_HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 // Tokens stay in memory only; the 7-day refresh token lives in an HttpOnly cookie.
 export const useAuthStore = create<AuthState>((set) => ({
   accessToken: null,
   user: null,
   authChecked: false,
-  setAuth: (accessToken, user) => set({ accessToken, user, authChecked: true }),
+  setAuth: (accessToken, user) => {
+    try {
+      localStorage.setItem(SESSION_HINT_KEY, "1");
+    } catch {
+      // ignore storage errors
+    }
+    set({ accessToken, user, authChecked: true });
+  },
   setUser: (user) => set({ user }),
   setAccessToken: (accessToken) => set({ accessToken }),
   setAuthChecked: (authChecked) => set({ authChecked }),
-  logout: () => set({ accessToken: null, user: null, authChecked: true }),
+  logout: () => {
+    try {
+      localStorage.removeItem(SESSION_HINT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    set({ accessToken: null, user: null, authChecked: true });
+  },
 }));

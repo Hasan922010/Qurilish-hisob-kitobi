@@ -1347,6 +1347,85 @@ class QurilishERPTests(TestCase):
         )
         self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
 
+        # 5. Material report export renders input_unit & input_unit_price cleanly
+        rep = self.client.get(f"/api/reports/export/excel/?report=material&category={self.cat_beton.code}")
+        self.assertEqual(rep.status_code, status.HTTP_200_OK)
+        self.assertIn("spreadsheetml", rep["Content-Type"])
+
+        # 6. Spending remaining base quantity resets secondary_remaining to 0.00 (no phantom residue)
+        rem_rebar = ProjectStock.objects.get(project=self.proj_a, material_id=rebar_id)
+        spend_all = self.client.post(
+            "/api/warehouse/expenses/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-12",
+                "items": [{"material": rebar_id, "quantity": str(rem_rebar.quantity_remaining)}],
+            },
+            format="json",
+        )
+        self.assertEqual(spend_all.status_code, status.HTTP_201_CREATED)
+        rem_rebar.refresh_from_db()
+        self.assertEqual(rem_rebar.quantity_remaining, Decimal("0.00"))
+        self.assertEqual(rem_rebar.secondary_remaining, Decimal("0.00"))
+
+    def test_overpayment_guards_for_linked_supplier_and_house_payments(self):
+        self._auth(self.operator)
+        # Linked supplier payment cannot exceed invoice total or target cancelled income
+        inc = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "10.00",
+                "unit_price": "500000.00",
+                "paid_amount_uzs": "3000000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(inc.status_code, status.HTTP_201_CREATED)
+        inc_id = inc.data["id"]
+
+        over_sp = self.client.post(
+            "/api/finance/supplier-payments/",
+            {
+                "project": self.proj_a.id,
+                "supplier": self.supplier.id,
+                "material_income": inc_id,
+                "category": self.cat_beton.id,
+                "amount": "2500000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(over_sp.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # House installment payment cannot exceed agreed price
+        house = self.client.post(
+            "/api/finance/house-purchases/",
+            {
+                "project": self.proj_a.id,
+                "owner_name": "Test Owner",
+                "house_address": "1-uy",
+                "agreed_price": "100000000.00",
+                "paid_amount_uzs": "80000000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(house.status_code, status.HTTP_201_CREATED)
+        over_hp = self.client.post(
+            "/api/finance/house-purchase-payments/",
+            {
+                "house_purchase": house.data["id"],
+                "amount": "30000000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(over_hp.status_code, status.HTTP_400_BAD_REQUEST)
+
 
 class WebSocketAuthTests(TransactionTestCase):
     def setUp(self):

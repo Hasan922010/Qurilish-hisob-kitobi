@@ -52,16 +52,43 @@ def _sum(qs, field: str) -> Decimal:
     return qs.aggregate(total=Coalesce(Sum(field), ZERO))["total"]
 
 
+def _sum_cash_bank(qs, field: str) -> tuple[Decimal, Decimal]:
+    agg = qs.aggregate(
+        cash=Coalesce(Sum(field, filter=Q(payment_method=PaymentMethod.CASH)), ZERO),
+        bank=Coalesce(Sum(field, filter=Q(payment_method=PaymentMethod.BANK_TRANSFER)), ZERO),
+    )
+    return agg["cash"], agg["bank"]
+
+
+def _calc_uzs_amount(validated_data: dict) -> Decimal:
+    currency = validated_data.get("currency", Currency.UZS)
+    rate = Decimal("1.00") if currency == Currency.UZS else validated_data.get("exchange_rate", Decimal("1.00"))
+    return quantize_money(Decimal(validated_data["amount"]) * Decimal(rate))
+
+
 @transaction.atomic
 def create_supplier_payment(validated_data: dict, user) -> SupplierPayment:
     income = validated_data.get("material_income")
     if income is not None:
+        income = (
+            MaterialIncome.objects.select_for_update()
+            .select_related("project", "supplier", "material__category")
+            .get(pk=income.pk)
+        )
         if income.is_cancelled:
             raise ValidationError({"material_income": "Bekor qilingan kirimga to'lov bog'lab bo'lmaydi."})
         if income.project_id != validated_data["project"].id:
             raise ValidationError({"project": "To'lov loyihasi kirim loyihasi bilan mos emas."})
         if income.supplier_id != validated_data["supplier"].id:
             raise ValidationError({"supplier": "Yetkazib beruvchi kirim bilan mos emas."})
+        already_paid = _sum(income.payments.filter(is_cancelled=False), "amount_uzs")
+        new_uzs = _calc_uzs_amount(validated_data)
+        if already_paid + new_uzs > income.total_price_uzs:
+            rem = max(ZERO, income.total_price_uzs - already_paid)
+            raise ValidationError(
+                {"amount": f"To'lov kirim qarzidan oshib ketdi. Qolgan qarz: {rem:,.2f} so'm."}
+            )
+        validated_data["material_income"] = income
         validated_data["category"] = income.material.category
 
     payment = SupplierPayment.objects.create(**validated_data, created_by=user)
@@ -201,6 +228,14 @@ def create_house_purchase_payment(validated_data: dict, user) -> HousePurchasePa
         raise ValidationError({"house_purchase": "Bekor qilingan uy kelishuviga to'lov kiritib bo'lmaydi."})
     if user.role == UserRole.OPERATOR and house.created_by_id != user.id:
         raise PermissionDenied("Operator faqat o'zi kiritgan uy kelishuviga to'lov kirita oladi.")
+
+    already_paid = _sum(house.payments.filter(is_cancelled=False), "amount_uzs")
+    new_uzs = _calc_uzs_amount(validated_data)
+    if already_paid + new_uzs > house.agreed_price_uzs:
+        rem = max(ZERO, house.agreed_price_uzs - already_paid)
+        raise ValidationError(
+            {"amount": f"Uy to'lovi kelishilgan summadan oshib ketdi. Qolgan qarz: {rem:,.2f} so'm."}
+        )
 
     validated_data["project"] = house.project
     validated_data["house_purchase"] = house
@@ -519,25 +554,17 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
         "route": "/housing?tab=allowance",
     }
 
-    # Cash & Bank financial summaries
-    cash_expense = (
-        _sum(payments_qs.filter(payment_method=PaymentMethod.CASH), "amount_uzs")
-        + _sum(payroll_qs.filter(payment_method=PaymentMethod.CASH), "paid_amount_uzs")
-        + _sum(expenses_qs.filter(payment_method=PaymentMethod.CASH), "amount_uzs")
-        + _sum(house_payments_qs.filter(payment_method=PaymentMethod.CASH), "amount_uzs")
-        + _sum(allowances_qs.filter(payment_method=PaymentMethod.CASH), "amount_uzs")
-    )
-    cash_revenue = _sum(revenues_qs.filter(payment_method=PaymentMethod.CASH), "amount_uzs")
-    cash_balance = cash_revenue - cash_expense
+    # Cash & Bank financial summaries (1 conditional aggregate per table)
+    pay_c, pay_b = _sum_cash_bank(payments_qs, "amount_uzs")
+    pr_c, pr_b = _sum_cash_bank(payroll_qs, "paid_amount_uzs")
+    ext_c, ext_b = _sum_cash_bank(expenses_qs, "amount_uzs")
+    hp_c, hp_b = _sum_cash_bank(house_payments_qs, "amount_uzs")
+    al_c, al_b = _sum_cash_bank(allowances_qs, "amount_uzs")
+    cash_revenue, bank_revenue = _sum_cash_bank(revenues_qs, "amount_uzs")
 
-    bank_expense = (
-        _sum(payments_qs.filter(payment_method=PaymentMethod.BANK_TRANSFER), "amount_uzs")
-        + _sum(payroll_qs.filter(payment_method=PaymentMethod.BANK_TRANSFER), "paid_amount_uzs")
-        + _sum(expenses_qs.filter(payment_method=PaymentMethod.BANK_TRANSFER), "amount_uzs")
-        + _sum(house_payments_qs.filter(payment_method=PaymentMethod.BANK_TRANSFER), "amount_uzs")
-        + _sum(allowances_qs.filter(payment_method=PaymentMethod.BANK_TRANSFER), "amount_uzs")
-    )
-    bank_revenue = _sum(revenues_qs.filter(payment_method=PaymentMethod.BANK_TRANSFER), "amount_uzs")
+    cash_expense = pay_c + pr_c + ext_c + hp_c + al_c
+    cash_balance = cash_revenue - cash_expense
+    bank_expense = pay_b + pr_b + ext_b + hp_b + al_b
     bank_balance = bank_revenue - bank_expense
 
     total_expense = cash_expense + bank_expense

@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 import django_filters
-from django.db.models import Q, Sum
+from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.base import Currency, execute_batch_create
+from apps.base import Currency, PaymentMethod, execute_batch_create
 from apps.finance.models import (
     ApartmentAllowance,
     HousePurchase,
@@ -120,6 +120,36 @@ class WorkerPayrollViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         qs = WorkerPayroll.objects.select_related("project", "created_by").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        agg = queryset.filter(is_cancelled=False).aggregate(
+            active_count=Count("id"),
+            accrued=Coalesce(Sum("accrued_amount_uzs"), Decimal("0.00")),
+            paid=Coalesce(Sum("paid_amount_uzs"), Decimal("0.00")),
+            cash_paid=Coalesce(
+                Sum("paid_amount_uzs", filter=Q(payment_method=PaymentMethod.CASH)), Decimal("0.00")
+            ),
+            bank_paid=Coalesce(
+                Sum("paid_amount_uzs", filter=Q(payment_method=PaymentMethod.BANK_TRANSFER)), Decimal("0.00")
+            ),
+        )
+        totals = {
+            "active_count": agg["active_count"],
+            "accrued_uzs": f"{agg['accrued']:.2f}",
+            "paid_uzs": f"{agg['paid']:.2f}",
+            "debt_uzs": f"{(agg['accrued'] - agg['paid']):.2f}",
+            "cash_paid_uzs": f"{agg['cash_paid']:.2f}",
+            "bank_paid_uzs": f"{agg['bank_paid']:.2f}",
+        }
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            resp = self.get_paginated_response(serializer.data)
+            resp.data["totals"] = totals
+            return resp
+        serializer = self.get_serializer(queryset, many=True)
+        return Response({"results": serializer.data, "count": len(serializer.data), "totals": totals})
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

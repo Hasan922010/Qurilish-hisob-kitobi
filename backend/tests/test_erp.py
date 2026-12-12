@@ -1153,6 +1153,14 @@ class QurilishERPTests(TestCase):
         ordered_pay = self.client.get("/api/finance/payroll/?ordering=worker_or_brigade_name")
         self.assertEqual(ordered_pay.status_code, status.HTTP_200_OK)
         self.assertEqual(ordered_pay.data["results"][0]["worker_or_brigade_name"], "Alisher")
+        self.assertEqual(ordered_pay.data["totals"]["active_count"], 2)
+        self.assertEqual(Decimal(ordered_pay.data["totals"]["accrued_uzs"]), Decimal("13000000.00"))
+        self.assertEqual(Decimal(ordered_pay.data["totals"]["paid_uzs"]), Decimal("11000000.00"))
+        self.assertEqual(Decimal(ordered_pay.data["totals"]["debt_uzs"]), Decimal("2000000.00"))
+        self.assertEqual(Decimal(ordered_pay.data["totals"]["cash_paid_uzs"]), Decimal("11000000.00"))
+        filtered_bank = self.client.get("/api/finance/payroll/?payment_method=BANK_TRANSFER&date_from=2026-12-11&date_to=2026-12-11")
+        self.assertEqual(filtered_bank.status_code, status.HTTP_200_OK)
+        self.assertEqual(filtered_bank.data["totals"]["active_count"], 0)
 
         ok_rev = self.client.post(
             "/api/finance/revenues/batch/",

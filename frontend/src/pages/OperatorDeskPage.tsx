@@ -358,6 +358,7 @@ export function OperatorDeskPage() {
 
   const rawTab = searchParams.get("tab") as DeskTabKey | null;
   const tab: DeskTabKey = rawTab && TAB_LABELS.some(([k]) => k === rawTab) ? rawTab : "income";
+  const categoryFilter = (searchParams.get("category") || "").trim().toUpperCase();
   const [payrollMode, setPayrollMode] = useState<"payroll" | "extra">("payroll");
   const [housingSub, setHousingSub] = useState<"house_purchase" | "house_payment" | "allowance">(
     "house_purchase"
@@ -551,15 +552,17 @@ export function OperatorDeskPage() {
     () => projects.map((p) => ({ value: String(p.id), label: p.name, keywords: `${p.code} ${p.address}` })),
     [projects]
   );
-  const materialOptions = useMemo<SelectOption[]>(
-    () =>
-      matList.map((m) => ({
-        value: String(m.id),
-        label: `[${m.category_name}] ${m.name} (${m.unit}${m.secondary_unit && Number(m.secondary_per_unit) > 0 ? ` · 1=${Number(m.secondary_per_unit)} ${m.secondary_unit}` : ""})`,
-        keywords: `${m.category_code} ${m.unit} ${m.secondary_unit} ${m.specs}`,
-      })),
-    [matList]
-  );
+  const materialOptions = useMemo<SelectOption[]>(() => {
+    const scoped = categoryFilter
+      ? matList.filter((m) => m.category_code.toUpperCase() === categoryFilter)
+      : matList;
+    const source = scoped.length > 0 ? scoped : matList;
+    return source.map((m) => ({
+      value: String(m.id),
+      label: `[${m.category_name}] ${m.name} (${m.unit}${m.secondary_unit && Number(m.secondary_per_unit) > 0 ? ` · 1=${Number(m.secondary_per_unit)} ${m.secondary_unit}` : ""})`,
+      keywords: `${m.category_code} ${m.unit} ${m.secondary_unit} ${m.specs}`,
+    }));
+  }, [matList, categoryFilter]);
   const supplierOptions = useMemo<SelectOption[]>(
     () =>
       suppliers.map((s) => ({
@@ -802,6 +805,28 @@ export function OperatorDeskPage() {
       }
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!categoryFilter || matList.length === 0) return;
+    const isMatch = (matId: string) => {
+      if (!matId) return true;
+      const m = matList.find((x) => String(x.id) === matId);
+      return Boolean(m && m.category_code.toUpperCase() === categoryFilter);
+    };
+    if (tab === "expense") {
+      setExpenseRows((prev) =>
+        prev.some((r) => !isMatch(r.material))
+          ? prev.map((r) => (isMatch(r.material) ? r : makeExpenseRow()))
+          : prev
+      );
+    } else if (tab === "income") {
+      setIncomeRows((prev) =>
+        prev.some((r) => !isMatch(r.material))
+          ? prev.map((r) => (isMatch(r.material) ? r : makeIncomeRow()))
+          : prev
+      );
+    }
+  }, [categoryFilter, tab, matList]);
 
   useEffect(() => {
     setRestoredNotice(hasDraft(activeDraftKey));
@@ -1146,6 +1171,16 @@ export function OperatorDeskPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {viewMode === "form" && openedDocId === null && categoryFilter && (
+              <button
+                type="button"
+                onClick={() => goToNewForm(tab)}
+                aria-label={`${categoryFilter} kategoriya filtrini tozalash`}
+                className="min-h-[26px] px-2.5 py-1 rounded-[5px] border border-emerald-300 bg-emerald-50 text-[#107C41] text-[11.5px] font-semibold hover:bg-emerald-100"
+              >
+                Kategoriya: {categoryFilter} ×
+              </button>
+            )}
             {restoredNotice && viewMode === "form" && openedDocId === null && (
               <span className="px-2.5 py-1 rounded-[5px] border border-amber-400 bg-amber-50 text-amber-900 text-[11.5px] font-medium">
                 Tugallanmagan qoralama tiklandi

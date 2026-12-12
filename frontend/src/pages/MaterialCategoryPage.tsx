@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, Download, FileText, Plus, Search } from "lucide-react";
+import { ArrowLeft, Ban, Download, FileText, Minus, Plus, Search } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { PaginationBar } from "../components/PaginationBar";
@@ -196,14 +196,24 @@ export function MaterialCategoryPage() {
               ))}
             </select>
             {canWrite && (
-              <button
-                type="button"
-                onClick={() => navigate(`/operator-desk?tab=income&category=${code}&mode=form`)}
-                className="excel-btn-primary"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Yangi kirim</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/operator-desk?tab=income&category=${code}&mode=form`)}
+                  className="excel-btn-primary"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Yangi kirim</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/operator-desk?tab=expense&category=${code}&mode=form`)}
+                  className="excel-btn-secondary text-[#B91C1C] border-red-200 hover:bg-red-50"
+                >
+                  <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Yangi chiqim</span>
+                </button>
+              </>
             )}
             <button
               type="button"

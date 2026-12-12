@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, FolderOpen, Plus, Search } from "lucide-react";
+import { Ban, FolderOpen, Plus, RotateCcw, Search } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
-import { formatMoney, paymentMethodLabel } from "../utils/format";
-import type { Paginated, WorkerPayroll } from "../types";
+import { formatMoney, paymentMethodLabel, shiftDateISO, todayISO } from "../utils/format";
+import type { WorkerPayrollResponse } from "../types";
 
 export function PayrollPage() {
   const navigate = useNavigate();
@@ -17,6 +17,9 @@ export function PayrollPage() {
   const user = useAuthStore((s) => s.user);
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const addToast = useUIStore((s) => s.addToast);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
   const [search, setSearch] = useState("");
   const [ordering, setOrdering] = useState("");
@@ -25,20 +28,53 @@ export function PayrollPage() {
   const [cancelError, setCancelError] = useState("");
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
+  const today = todayISO();
+  const yesterday = shiftDateISO(today, -1);
+  const monthStart = `${today.slice(0, 7)}-01`;
 
   const handleSort = (next: string) => {
     setPage(1);
     setOrdering(next);
   };
 
-  const { data, isLoading } = useQuery<Paginated<WorkerPayroll>>({
-    queryKey: ["worker-payroll", selectedProjectId, showCancelled, search, ordering, page],
+  const applyRange = (from: string, to: string) => {
+    setPage(1);
+    setDateFrom(from);
+    setDateTo(to);
+  };
+
+  const resetFilters = () => {
+    setPage(1);
+    setDateFrom("");
+    setDateTo("");
+    setPaymentMethod("");
+    setSearch("");
+    setShowCancelled(false);
+  };
+
+  const hasFilters = Boolean(dateFrom || dateTo || paymentMethod || search || showCancelled);
+
+  const { data, isLoading } = useQuery<WorkerPayrollResponse>({
+    queryKey: [
+      "worker-payroll",
+      selectedProjectId,
+      dateFrom,
+      dateTo,
+      paymentMethod,
+      showCancelled,
+      search,
+      ordering,
+      page,
+    ],
     queryFn: async () =>
       (
         await apiClient.get("/finance/payroll/", {
           params: {
             page,
             project: selectedProjectId || undefined,
+            date_from: dateFrom || undefined,
+            date_to: dateTo || undefined,
+            payment_method: paymentMethod || undefined,
             search: search.trim() || undefined,
             ordering: ordering || undefined,
             is_cancelled: showCancelled ? undefined : "false",
@@ -61,19 +97,71 @@ export function PayrollPage() {
 
   const rows = data?.results ?? [];
   const active = rows.filter((r) => !r.is_cancelled);
-  const totAccrued = active.reduce((a, b) => a + Number(b.accrued_amount_uzs), 0);
-  const totPaid = active.reduce((a, b) => a + Number(b.paid_amount_uzs), 0);
-  const totDebt = totAccrued - totPaid;
+  const pageAccrued = active.reduce((a, b) => a + Number(b.accrued_amount_uzs), 0);
+  const pagePaid = active.reduce((a, b) => a + Number(b.paid_amount_uzs), 0);
+  const pageDebt = pageAccrued - pagePaid;
+
+  const summaryAccrued = data?.totals ? Number(data.totals.accrued_uzs) : pageAccrued;
+  const summaryPaid = data?.totals ? Number(data.totals.paid_uzs) : pagePaid;
+  const summaryDebt = data?.totals ? Number(data.totals.debt_uzs) : pageDebt;
+  const summaryCash = data?.totals ? Number(data.totals.cash_paid_uzs) : 0;
+  const summaryBank = data?.totals ? Number(data.totals.bank_paid_uzs) : 0;
+  const summaryCount = data?.totals ? data.totals.active_count : active.length;
+
+  const isAllDates = !dateFrom && !dateTo;
+  const isTodayRange = dateFrom === today && dateTo === today;
+  const isYesterdayRange = dateFrom === yesterday && dateTo === yesterday;
+  const isMonthRange = dateFrom === monthStart && dateTo === today;
 
   return (
     <div className="space-y-3">
-      <div className="border border-[#D1D5DB] bg-[#F9FAFB] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-[16px] font-bold text-gray-900">Ishchilar haqi va brigada hisob-kitobi</h1>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-[210px]">
+      {/* Header + Quick Date Filter Toolbar */}
+      <div className="surface-card p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-[16px] font-bold text-gray-900">Ishchilar haqi va brigada hisob-kitobi</h1>
+            <p className="text-[11.5px] text-slate-600">
+              Hisoblangan, berilgan pullar va brigadalar kesimidagi umumiy balans hamda filtrlar
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ["Barchasi", isAllDates, () => applyRange("", "")],
+                ["Bugun", isTodayRange, () => applyRange(today, today)],
+                ["Kecha", isYesterdayRange, () => applyRange(yesterday, yesterday)],
+                ["Shu oy", isMonthRange, () => applyRange(monthStart, today)],
+              ] as [string, boolean, () => void][]
+            ).map(([label, activeBtn, handler]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={handler}
+                className={activeBtn ? "excel-btn-primary px-2.5" : "excel-btn-secondary px-2.5"}
+              >
+                {label}
+              </button>
+            ))}
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() => navigate("/operator-desk?tab=payroll&mode=form")}
+                className="excel-btn-primary"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Yangi yozuv</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Search + Date Range + Payment Method Filters */}
+        <div className="pt-2 border-t border-[#E5E7EB] flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" aria-hidden="true" />
             <input
               id="payroll-search"
+              name="search"
               type="text"
               value={search}
               onChange={(e) => {
@@ -85,6 +173,49 @@ export function PayrollPage() {
               className="excel-input text-[12px] pl-8 py-1 bg-white w-full"
             />
           </div>
+          <div className="flex items-center gap-1">
+            <label htmlFor="payroll-date-from" className="text-[11.5px] text-slate-600">
+              Dan:
+            </label>
+            <input
+              id="payroll-date-from"
+              name="date_from"
+              type="date"
+              value={dateFrom}
+              onChange={(e) => applyRange(e.target.value, dateTo)}
+              aria-label="Boshlanish sanasi"
+              className="excel-input text-[12px] py-1"
+            />
+          </div>
+          <div className="flex items-center gap-1">
+            <label htmlFor="payroll-date-to" className="text-[11.5px] text-slate-600">
+              Gacha:
+            </label>
+            <input
+              id="payroll-date-to"
+              name="date_to"
+              type="date"
+              value={dateTo}
+              onChange={(e) => applyRange(dateFrom, e.target.value)}
+              aria-label="Tugash sanasi"
+              className="excel-input text-[12px] py-1"
+            />
+          </div>
+          <select
+            id="payroll-payment-method"
+            name="payment_method"
+            aria-label="To'lov turi bo'yicha filtr"
+            value={paymentMethod}
+            onChange={(e) => {
+              setPage(1);
+              setPaymentMethod(e.target.value);
+            }}
+            className="excel-input text-[12px] py-1 bg-white"
+          >
+            <option value="">To&apos;lov turi: Barchasi</option>
+            <option value="CASH">Naqd pul</option>
+            <option value="BANK_TRANSFER">Shotdan</option>
+          </select>
           <label htmlFor="payroll-show-cancelled" className="inline-flex items-center gap-1.5 text-[12px]">
             <input
               id="payroll-show-cancelled"
@@ -98,16 +229,60 @@ export function PayrollPage() {
             />
             <span>Bekor qilinganlar</span>
           </label>
-          {canWrite && (
+          {hasFilters && (
             <button
               type="button"
-              onClick={() => navigate("/operator-desk?tab=payroll&mode=form")}
-              className="excel-btn-primary"
+              onClick={resetFilters}
+              className="excel-btn-secondary py-1 text-[12px]"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Yangi yozuv</span>
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Tozalash</span>
             </button>
           )}
+        </div>
+      </div>
+
+      {/* 4 Compact Summary Cards (matching DailyExpensesPage style) */}
+      <div className="surface-card grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
+        <div className="p-3">
+          <div className="text-[11.5px] font-medium text-slate-600">Jami hisoblangan (UZS)</div>
+          <div className="text-[17px] font-bold tabular-nums text-slate-900 mt-0.5">
+            {formatMoney(summaryAccrued)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+            Faol yozuvlar: {summaryCount} ta
+          </div>
+        </div>
+        <div className="p-3">
+          <div className="text-[11.5px] font-medium text-slate-600">Berilgan pul (UZS)</div>
+          <div className="text-[17px] font-bold tabular-nums text-[#15803D] mt-0.5">
+            {formatMoney(summaryPaid)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+            Naqd + Shotdan to&apos;langan
+          </div>
+        </div>
+        <div className="p-3">
+          <div className="text-[11.5px] font-medium text-slate-600">Ishchilardan qarz (UZS)</div>
+          <div className={`text-[17px] font-bold tabular-nums mt-0.5 ${summaryDebt > 0 ? "text-[#B91C1C]" : "text-slate-800"}`}>
+            {formatMoney(summaryDebt)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {summaryDebt > 0 ? "To'lanishi kerak qoldiq" : "Qarzdorlik yo'q"}
+          </div>
+        </div>
+        <div className="p-3">
+          <div className="text-[11.5px] font-medium text-slate-600">To&apos;lov usuli kesimi (UZS)</div>
+          <div className="mt-1 space-y-0.5 text-[12px] tabular-nums">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600">Naqd:</span>
+              <span className="font-semibold text-slate-900">{formatMoney(summaryCash)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600">Shotdan:</span>
+              <span className="font-semibold text-slate-900">{formatMoney(summaryBank)}</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -189,10 +364,10 @@ export function PayrollPage() {
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={6}>JAMI (faol):</td>
-              <td className="num-cell">{formatMoney(totAccrued)}</td>
-              <td className="num-cell text-[#15803D]">{formatMoney(totPaid)}</td>
-              <td className="num-cell text-[#B91C1C]">{formatMoney(totDebt)}</td>
+              <td colSpan={6}>SAHIFA JAMI (faol):</td>
+              <td className="num-cell">{formatMoney(pageAccrued)}</td>
+              <td className="num-cell text-[#15803D]">{formatMoney(pagePaid)}</td>
+              <td className="num-cell text-[#B91C1C]">{formatMoney(pageDebt)}</td>
               <td colSpan={2} />
             </tr>
           </tfoot>

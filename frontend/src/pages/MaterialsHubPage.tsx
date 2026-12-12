@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Package, Plus, Search } from "lucide-react";
+import { ArrowRight, Minus, Package, Plus, Search } from "lucide-react";
 import { apiClient } from "../api/client";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
@@ -62,14 +62,24 @@ export function MaterialsHubPage() {
             </p>
           </div>
           {canWrite && (
-            <button
-              type="button"
-              onClick={() => navigate("/operator-desk?tab=income&mode=form")}
-              className="excel-btn-primary"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Yangi kirim</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => navigate("/operator-desk?tab=income&mode=form")}
+                className="excel-btn-primary"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Yangi kirim</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/operator-desk?tab=expense&mode=form")}
+                className="excel-btn-secondary text-[#B91C1C] border-red-200 hover:bg-red-50"
+              >
+                <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Yangi chiqim</span>
+              </button>
+            </div>
           )}
         </div>
 

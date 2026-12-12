@@ -102,6 +102,16 @@ export function DailyExpensesPage() {
 
           <div className="h-5 w-px bg-[#CBD5E1] mx-0.5 hidden sm:block" />
 
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => navigate("/operator-desk?tab=payroll&payroll_mode=extra&mode=form")}
+              className="excel-btn-primary"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Yangi hujjat</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() =>
@@ -111,9 +121,9 @@ export function DailyExpensesPage() {
                 `kunlik_xarajat_${selectedDate}.xlsx`
               )
             }
-            className="excel-btn-primary"
+            className="excel-btn-secondary"
           >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <Download className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
             <span>Excel</span>
           </button>
           <button
@@ -202,7 +212,7 @@ export function DailyExpensesPage() {
                   {canWrite && (
                     <button
                       type="button"
-                      onClick={() => navigate("/operator-desk?tab=payroll&mode=form")}
+                      onClick={() => navigate("/operator-desk?tab=payroll&payroll_mode=extra&mode=form")}
                       className="excel-btn-primary mt-2"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />

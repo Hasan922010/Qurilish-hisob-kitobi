@@ -206,6 +206,19 @@ export interface SupplierPayment {
   created_by_name: string;
 }
 
+export interface WorkerPayrollTotals {
+  active_count: number;
+  accrued_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+  cash_paid_uzs: string;
+  bank_paid_uzs: string;
+}
+
+export interface WorkerPayrollResponse extends Paginated<WorkerPayroll> {
+  totals?: WorkerPayrollTotals;
+}
+
 export interface WorkerPayroll {
   id: number;
   project: number;

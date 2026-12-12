@@ -5,11 +5,15 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 
 function resolveWsBaseUrl(): string {
-  if (import.meta.env.VITE_WS_URL) {
-    return import.meta.env.VITE_WS_URL.replace(/\/$/, "");
-  }
+  const raw = import.meta.env.VITE_WS_URL?.trim();
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/ws`;
+  if (!raw) {
+    return `${proto}//${window.location.host}/ws`;
+  }
+  if (raw.startsWith("/")) {
+    return `${proto}//${window.location.host}${raw.replace(/\/$/, "")}`;
+  }
+  return raw.replace(/\/$/, "");
 }
 
 const MAX_WS_RETRIES = 10;

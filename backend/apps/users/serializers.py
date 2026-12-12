@@ -39,6 +39,12 @@ class UserSerializer(serializers.ModelSerializer):
         return user
 
     def update(self, instance, validated_data):
+        req = self.context.get("request")
+        if req and req.user.pk == instance.pk:
+            if validated_data.get("is_active") is False:
+                raise serializers.ValidationError({"is_active": "O'z hisobingizni faolsizlantira olmaysiz."})
+            if "role" in validated_data and validated_data["role"] != instance.role:
+                raise serializers.ValidationError({"role": "O'z rolingizni o'zgartira olmaysiz."})
         assigned = validated_data.pop("assigned_projects", None)
         password = validated_data.pop("password", None)
         for attr, val in validated_data.items():

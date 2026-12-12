@@ -4,6 +4,7 @@ from django.db import models
 
 class AuditAction(models.TextChoices):
     CREATE = "CREATE", "Yaratildi"
+    UPDATE = "UPDATE", "Tahrirlandi"
     CANCEL = "CANCEL", "Bekor qilindi"
     TRANSFER = "TRANSFER", "Ko'chirildi"
 

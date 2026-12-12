@@ -1775,4 +1775,100 @@ class FilterAndTotalsTests(TestCase):
         )
         self.assertEqual(exp_bad.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_admin_full_crud_catalogs_and_documents(self):
+        op = User.objects.create_user("crud_op", password="password123", role=UserRole.OPERATOR)
+
+        # 1. Operator cannot PATCH/DELETE transactional documents or DELETE catalogs
+        self.client.force_authenticate(user=op)
+        inc_op = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat.id,
+                "supplier": self.sup.id,
+                "quantity": "10.00",
+                "unit_price": "400000.00",
+                "paid_amount_uzs": "1000000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        self.assertEqual(inc_op.status_code, status.HTTP_201_CREATED)
+        inc_id = inc_op.data["id"]
+        self.assertEqual(
+            self.client.patch(f"/api/warehouse/incomes/{inc_id}/", {"notes": "x"}, format="json").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/warehouse/incomes/{inc_id}/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/warehouse/suppliers/{self.sup.id}/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # 2. Admin can PATCH MaterialIncome & ProjectStock adjusts atomically without drift
+        self.client.force_authenticate(user=self.admin)
+        inc_upd = self.client.patch(
+            f"/api/warehouse/incomes/{inc_id}/",
+            {"quantity": "15.00", "unit_price": "400000.00", "paid_amount_uzs": "2500000.00", "notes": "Tahrirlandi"},
+            format="json",
+        )
+        self.assertEqual(inc_upd.status_code, status.HTTP_200_OK)
+        self.assertEqual(inc_upd.data["total_price_uzs"], "6000000.00")
+        self.assertEqual(inc_upd.data["total_paid_uzs"], "2500000.00")
+        stk = ProjectStock.objects.get(project=self.proj_a, material=self.mat)
+        self.assertEqual(stk.quantity_remaining, Decimal("15.00"))
+
+        # 3. Admin can PATCH Expense, Transfer, Payroll, Debtor & HousePurchase with guards
+        exp = self.client.post(
+            "/api/warehouse/expenses/",
+            {"project": self.proj_a.id, "material": self.mat.id, "quantity": "5.00", "date": "2026-12-12"},
+            format="json",
+        )
+        self.assertEqual(exp.status_code, status.HTTP_201_CREATED)
+        exp_upd = self.client.patch(
+            f"/api/warehouse/expenses/{exp.data['id']}/",
+            {"quantity": "3.00", "block_or_floor": "B-2"},
+            format="json",
+        )
+        self.assertEqual(exp_upd.status_code, status.HTTP_200_OK)
+        stk.refresh_from_db()
+        self.assertEqual(stk.quantity_remaining, Decimal("12.00"))
+
+        # Admin DELETE on transactional doc soft-cancels safely and reverts stock
+        exp_del = self.client.delete(f"/api/warehouse/expenses/{exp.data['id']}/")
+        self.assertEqual(exp_del.status_code, status.HTTP_200_OK)
+        stk.refresh_from_db()
+        self.assertEqual(stk.quantity_remaining, Decimal("15.00"))
+
+        # 4. Catalog Delete blocked while active docs exist, allowed for empty/unused catalog rows
+        empty_proj = self.client.post(
+            "/api/projects/",
+            {"name": "Bo'sh Loyiha", "code": "EMP-1", "start_date": "2026-12-12"},
+            format="json",
+        ).data
+        self.assertEqual(
+            self.client.delete(f"/api/projects/{self.proj_a.id}/").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/projects/{empty_proj['id']}/").status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+
+        # 5. User CRUD: Admin edits operator and cannot deactivate self
+        op_upd = self.client.patch(
+            f"/api/auth/users/{op.id}/",
+            {"full_name": "Yangilangan Operator", "is_active": False},
+            format="json",
+        )
+        self.assertEqual(op_upd.status_code, status.HTTP_200_OK)
+        self.assertFalse(op_upd.data["is_active"])
+        self.assertEqual(
+            self.client.delete(f"/api/auth/users/{self.admin.id}/").status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
 

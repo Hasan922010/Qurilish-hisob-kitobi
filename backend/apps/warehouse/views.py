@@ -8,7 +8,8 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.base import Currency, execute_batch_create
+from apps.base import AdminCrudTransactionMixin, Currency, execute_batch_create, soft_archive_catalog
+from apps.finance.models import OpeningSupplierDebt, SupplierPayment
 
 from apps.users.permissions import (
     CatalogPermission,
@@ -47,6 +48,10 @@ from apps.warehouse.services import (
     create_material_income_batch,
     create_material_transfer,
     create_opening_stock,
+    update_material_expense,
+    update_material_income,
+    update_material_transfer,
+    update_opening_stock,
 )
 
 
@@ -59,12 +64,40 @@ class SupplierViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    def destroy(self, request, *args, **kwargs):
+        sup = self.get_object()
+        has_links = (
+            MaterialIncome.objects.filter(supplier=sup, is_cancelled=False).exists()
+            or SupplierPayment.objects.filter(supplier=sup, is_cancelled=False).exists()
+            or OpeningSupplierDebt.objects.filter(supplier=sup, is_cancelled=False).exists()
+        )
+        return soft_archive_catalog(
+            sup,
+            request.user,
+            has_links,
+            "Bu yetkazib beruvchiga bog'langan faol kirim yoki to'lovlar mavjud.",
+        )
+
 
 class MaterialCategoryViewSet(viewsets.ModelViewSet):
     queryset = MaterialCategory.objects.filter(is_cancelled=False)
     serializer_class = MaterialCategorySerializer
     permission_classes = [CatalogPermission]
     pagination_class = None
+
+    def destroy(self, request, *args, **kwargs):
+        cat = self.get_object()
+        has_links = (
+            Material.objects.filter(category=cat, is_cancelled=False).exists()
+            or SupplierPayment.objects.filter(category=cat, is_cancelled=False).exists()
+            or OpeningSupplierDebt.objects.filter(category=cat, is_cancelled=False).exists()
+        )
+        return soft_archive_catalog(
+            cat,
+            request.user,
+            has_links,
+            "Bu kategoriyada faol mahsulotlar yoki to'lovlar mavjud.",
+        )
 
 
 class MaterialViewSet(viewsets.ModelViewSet):
@@ -78,6 +111,22 @@ class MaterialViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    def destroy(self, request, *args, **kwargs):
+        mat = self.get_object()
+        has_links = (
+            ProjectStock.objects.filter(material=mat, quantity_remaining__gt=0).exists()
+            or MaterialIncome.objects.filter(material=mat, is_cancelled=False).exists()
+            or MaterialExpense.objects.filter(material=mat, is_cancelled=False).exists()
+            or MaterialTransfer.objects.filter(material=mat, is_cancelled=False).exists()
+            or OpeningStock.objects.filter(material=mat, is_cancelled=False).exists()
+        )
+        return soft_archive_catalog(
+            mat,
+            request.user,
+            has_links,
+            "Bu mahsulot bo'yicha faol harakatlar yoki ombor qoldig'i mavjud.",
+        )
+
 
 class MaterialIncomeFilter(django_filters.FilterSet):
     date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
@@ -89,7 +138,9 @@ class MaterialIncomeFilter(django_filters.FilterSet):
         fields = ["project", "material", "supplier", "payment_method", "currency", "is_cancelled", "category_code"]
 
 
-class MaterialIncomeViewSet(viewsets.ModelViewSet):
+class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(update_material_income)
+    _cancel_fn = staticmethod(cancel_material_income)
     serializer_class = MaterialIncomeSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = MaterialIncomeFilter
@@ -183,7 +234,9 @@ class MaterialExpenseFilter(django_filters.FilterSet):
         fields = ["project", "material", "is_cancelled", "category_code"]
 
 
-class MaterialExpenseViewSet(viewsets.ModelViewSet):
+class MaterialExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(update_material_expense)
+    _cancel_fn = staticmethod(cancel_material_expense)
     serializer_class = MaterialExpenseSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = MaterialExpenseFilter
@@ -239,7 +292,9 @@ class MaterialTransferFilter(django_filters.FilterSet):
         return queryset.filter(Q(from_project_id=value) | Q(to_project_id=value))
 
 
-class MaterialTransferViewSet(viewsets.ModelViewSet):
+class MaterialTransferViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(update_material_transfer)
+    _cancel_fn = staticmethod(cancel_material_transfer)
     serializer_class = MaterialTransferSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = MaterialTransferFilter
@@ -303,7 +358,9 @@ class OpeningStockFilter(django_filters.FilterSet):
         fields = ["project", "material", "is_cancelled", "category_code"]
 
 
-class OpeningStockViewSet(viewsets.ModelViewSet):
+class OpeningStockViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(update_opening_stock)
+    _cancel_fn = staticmethod(cancel_opening_stock)
     serializer_class = OpeningStockSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = OpeningStockFilter

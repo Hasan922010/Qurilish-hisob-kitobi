@@ -2,6 +2,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import models, transaction
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -69,6 +70,47 @@ def execute_batch_create(viewset, request, header_defaults: dict, creator_fn) ->
         {"count": len(created), "results": viewset.get_serializer(created, many=True).data},
         status=status.HTTP_201_CREATED,
     )
+
+
+def soft_archive_catalog(
+    obj, user, has_active_links: bool, active_msg: str, reason: str = "Boshqaruvdan o'chirildi"
+) -> Response:
+    """Safely archive an unused catalog row (never hard-deleting PROTECT-linked history)."""
+    if getattr(obj, "is_system", False):
+        raise ValidationError({"detail": "Asosiy tizim yozuvini o'chirib bo'lmaydi."})
+    if has_active_links:
+        raise ValidationError({"detail": active_msg})
+    obj.is_cancelled = True
+    obj.cancelled_at = timezone.now()
+    obj.cancelled_by = user
+    obj.cancel_reason = reason
+    obj.save(update_fields=["is_cancelled", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminCrudTransactionMixin:
+    """Enables SUPERADMIN update (PATCH/PUT) and soft-delete (DELETE -> cancel) cleanly."""
+
+    _update_fn = None
+    _cancel_fn = None
+    _cancel_label = ""
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        updated = self._update_fn(instance, serializer.validated_data, request.user)
+        return Response(self.get_serializer(updated).data)
+
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+        reason = (request.data.get("cancel_reason") if isinstance(request.data, dict) else None) or "Admin tomonidan o'chirildi"
+        if self._cancel_label:
+            updated = self._cancel_fn(obj, request.user, reason, self._cancel_label)
+        else:
+            updated = self._cancel_fn(obj, request.user, reason)
+        return Response(self.get_serializer(updated).data, status=status.HTTP_200_OK)
 
 
 class Currency(models.TextChoices):

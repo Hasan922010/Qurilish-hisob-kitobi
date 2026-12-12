@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.base import Currency, PaymentMethod, execute_batch_create
+from apps.base import AdminCrudTransactionMixin, Currency, PaymentMethod, execute_batch_create, soft_archive_catalog
 from apps.finance.models import (
     ApartmentAllowance,
     Debtor,
@@ -59,6 +59,7 @@ from apps.finance.services import (
     get_daily_expenses,
     get_dashboard_summary,
     get_monthly_summary,
+    update_finance_record,
 )
 from apps.users.permissions import CatalogPermission, TransactionalRecordPermission, scope_queryset
 from apps.warehouse.serializers import CancelReasonSerializer
@@ -74,7 +75,10 @@ class SupplierPaymentFilter(django_filters.FilterSet):
         fields = ["project", "supplier", "category", "payment_method", "is_cancelled", "category_code"]
 
 
-class SupplierPaymentViewSet(viewsets.ModelViewSet):
+class SupplierPaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "To'lov"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Yetkazib beruvchiga to'lov"
     serializer_class = SupplierPaymentSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = SupplierPaymentFilter
@@ -138,7 +142,10 @@ class WorkerPayrollFilter(django_filters.FilterSet):
         fields = ["project", "payment_method", "is_cancelled"]
 
 
-class WorkerPayrollViewSet(viewsets.ModelViewSet):
+class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Ish haqi"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Ish haqi"
     serializer_class = WorkerPayrollSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = WorkerPayrollFilter
@@ -220,8 +227,21 @@ class ExpenseTypeViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    def destroy(self, request, *args, **kwargs):
+        et = self.get_object()
+        has_links = ProjectExpense.objects.filter(category=et.code, is_cancelled=False).exists()
+        return soft_archive_catalog(
+            et,
+            request.user,
+            has_links,
+            "Bu xarajat turi bo'yicha faol xarajat yozuvlari mavjud.",
+        )
 
-class ProjectExpenseViewSet(viewsets.ModelViewSet):
+
+class ProjectExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Xarajat"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Xarajat"
     serializer_class = ProjectExpenseSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = ProjectExpenseFilter
@@ -278,7 +298,10 @@ class ProjectRevenueFilter(django_filters.FilterSet):
         fields = ["project", "source_type", "payment_method", "is_cancelled"]
 
 
-class ProjectRevenueViewSet(viewsets.ModelViewSet):
+class ProjectRevenueViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Tushum"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Tushum / Kirim"
     serializer_class = ProjectRevenueSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = ProjectRevenueFilter
@@ -336,7 +359,9 @@ class HousePurchaseFilter(django_filters.FilterSet):
         return queryset
 
 
-class HousePurchaseViewSet(viewsets.ModelViewSet):
+class HousePurchaseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Sotib olingan uy"))
+    _cancel_fn = staticmethod(cancel_house_purchase)
     serializer_class = HousePurchaseSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = HousePurchaseFilter
@@ -400,7 +425,10 @@ class HousePurchasePaymentFilter(django_filters.FilterSet):
         fields = ["project", "house_purchase", "payment_method", "is_cancelled"]
 
 
-class HousePurchasePaymentViewSet(viewsets.ModelViewSet):
+class HousePurchasePaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Uy to'lovi"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Uy to'lovi"
     serializer_class = HousePurchasePaymentSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = HousePurchasePaymentFilter
@@ -435,7 +463,10 @@ class ApartmentAllowanceFilter(django_filters.FilterSet):
         fields = ["project", "house_purchase", "period_month", "payment_method", "is_cancelled"]
 
 
-class ApartmentAllowanceViewSet(viewsets.ModelViewSet):
+class ApartmentAllowanceViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Kvartira puli"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Kvartira puli"
     serializer_class = ApartmentAllowanceSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = ApartmentAllowanceFilter
@@ -531,7 +562,10 @@ class DirectorCashFlowFilter(django_filters.FilterSet):
         fields = ["project", "direction", "payment_method", "director_user", "is_cancelled"]
 
 
-class DirectorCashFlowViewSet(viewsets.ModelViewSet):
+class DirectorCashFlowViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Boshliq kassa"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Boshliq kassa amali"
     serializer_class = DirectorCashFlowSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = DirectorCashFlowFilter
@@ -635,7 +669,9 @@ class DebtorFilter(django_filters.FilterSet):
         return queryset
 
 
-class DebtorViewSet(viewsets.ModelViewSet):
+class DebtorViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Qarzdor"))
+    _cancel_fn = staticmethod(cancel_debtor)
     serializer_class = DebtorSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = DebtorFilter
@@ -698,7 +734,10 @@ class DebtorPaymentFilter(django_filters.FilterSet):
         fields = ["project", "debtor", "payment_method", "is_cancelled"]
 
 
-class DebtorPaymentViewSet(viewsets.ModelViewSet):
+class DebtorPaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Qarzdor to'lovi"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Qarzdor to'lovi"
     serializer_class = DebtorPaymentSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = DebtorPaymentFilter
@@ -733,7 +772,10 @@ class OpeningSupplierDebtFilter(django_filters.FilterSet):
         fields = ["project", "supplier", "category", "is_cancelled"]
 
 
-class OpeningSupplierDebtViewSet(viewsets.ModelViewSet):
+class OpeningSupplierDebtViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
+    _update_fn = staticmethod(lambda obj, data, user: update_finance_record(obj, data, user, "Boshlang'ich qarz"))
+    _cancel_fn = staticmethod(cancel_finance_record)
+    _cancel_label = "Boshlang'ich yetkazib beruvchi qarzi"
     serializer_class = OpeningSupplierDebtSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = OpeningSupplierDebtFilter

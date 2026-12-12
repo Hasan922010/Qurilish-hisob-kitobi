@@ -24,13 +24,13 @@ class IsSuperAdmin(BasePermission):
 
 
 class TransactionalRecordPermission(BasePermission):
-    """Append-only + cancel/revert RBAC: no DELETE/PUT/PATCH; POST for SUPERADMIN & OPERATOR."""
+    """Append-only + cancel/revert for OPERATOR; full CRUD (PATCH/PUT/DELETE) for SUPERADMIN."""
 
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
         if request.method in ("DELETE", "PUT", "PATCH"):
-            return False
+            return request.user.role == UserRole.SUPERADMIN
         if request.method in SAFE_METHODS:
             return True
         if request.method == "POST":
@@ -39,14 +39,12 @@ class TransactionalRecordPermission(BasePermission):
 
 
 class CatalogPermission(BasePermission):
-    """Suppliers, Materials, Categories: read for all authenticated, write for SUPERADMIN (and OPERATOR for Suppliers)."""
+    """Suppliers, Materials, Categories: read for all authenticated, full CRUD for SUPERADMIN (POST Supplier for OPERATOR)."""
 
     allow_operator_create = False
 
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
-            return False
-        if request.method == "DELETE":
             return False
         if request.method in SAFE_METHODS:
             return True

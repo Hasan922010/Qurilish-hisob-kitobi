@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calculator, Plus } from "lucide-react";
+import { Calculator, Pencil, Plus, Trash2 } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
 import { NumericInput } from "../components/NumericInput";
+import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import {
   calcCubicFromDimsMm,
@@ -27,6 +28,7 @@ import type {
 
 export function AdminPanelPage() {
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((s) => s.user);
   const addToast = useUIStore((s) => s.addToast);
   const [section, setSection] = useState<"projects" | "users" | "suppliers" | "materials" | "expense-types">("projects");
   const [err, setErr] = useState("");
@@ -83,8 +85,10 @@ export function AdminPanelPage() {
     phone: "",
     role: "OPERATOR" as UserRole,
     password: "",
+    is_active: true,
     assigned_projects: [] as number[],
   });
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
 
   const [catForm, setCatForm] = useState({
     code: "",
@@ -92,6 +96,7 @@ export function AdminPanelPage() {
     unit_label: "dona",
     secondary_unit_label: "",
   });
+  const [editingCatId, setEditingCatId] = useState<number | null>(null);
 
   const [matForm, setMatForm] = useState({
     category: "",
@@ -121,6 +126,7 @@ export function AdminPanelPage() {
     contact_person: "",
     notes: "",
   });
+  const [editingSupId, setEditingSupId] = useState<number | null>(null);
 
   const [expTypeForm, setExpTypeForm] = useState({
     code: "",
@@ -168,37 +174,115 @@ export function AdminPanelPage() {
     }
   };
 
+  const deleteProject = async (p: ConstructionProject) => {
+    if (!window.confirm(`"${p.name}" loyihasini o'chirasizmi?`)) return;
+    setErr("");
+    try {
+      await apiClient.delete(`/projects/${p.id}/`);
+      addToast("warning", "Loyiha o'chirildi!");
+      if (editingProjId === p.id) resetProjForm();
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
+
+  const resetUserForm = () => {
+    setEditingUserId(null);
+    setUserForm({
+      username: "",
+      full_name: "",
+      phone: "",
+      role: "OPERATOR",
+      password: "",
+      is_active: true,
+      assigned_projects: [],
+    });
+  };
+
   const createUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
     try {
-      await apiClient.post("/auth/users/", userForm);
-      addToast("success", "Yangi foydalanuvchi yaratildi!");
-      setUserForm({
-        username: "",
-        full_name: "",
-        phone: "",
-        role: "OPERATOR",
-        password: "",
-        assigned_projects: [],
-      });
+      if (editingUserId) {
+        const payload: Record<string, unknown> = {
+          username: userForm.username,
+          full_name: userForm.full_name,
+          phone: userForm.phone,
+          role: userForm.role,
+          is_active: userForm.is_active,
+          assigned_projects: userForm.role === "PROJECT_MANAGER" ? userForm.assigned_projects : [],
+        };
+        if (userForm.password.trim()) {
+          payload.password = userForm.password;
+        }
+        await apiClient.patch(`/auth/users/${editingUserId}/`, payload);
+        addToast("success", "Foydalanuvchi ma'lumotlari yangilandi!");
+      } else {
+        await apiClient.post("/auth/users/", userForm);
+        addToast("success", "Yangi foydalanuvchi yaratildi!");
+      }
+      resetUserForm();
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
     } catch (error) {
       setErr(extractErrorMessage(error));
     }
   };
 
+  const toggleUserActive = async (u: User) => {
+    const actionLabel = u.is_active ? "faolsizlantirish" : "faollashtirish";
+    if (!window.confirm(`"${u.full_name || u.username}" hisobini ${actionLabel}ni tasdiqlaysizmi?`)) return;
+    setErr("");
+    try {
+      await apiClient.patch(`/auth/users/${u.id}/`, { is_active: !u.is_active });
+      addToast("success", u.is_active ? "Foydalanuvchi faolsizlantirildi!" : "Foydalanuvchi faollashtirildi!");
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
+
+  const resetCatForm = () => {
+    setEditingCatId(null);
+    setCatForm({ code: "", name: "", unit_label: "dona", secondary_unit_label: "" });
+  };
+
   const createCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
     try {
-      await apiClient.post("/warehouse/categories/", {
-        ...catForm,
-        code: catForm.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
-        is_system: false,
-      });
-      addToast("success", "Yangi material kategoriyasi qo'shildi!");
-      setCatForm({ code: "", name: "", unit_label: "dona", secondary_unit_label: "" });
+      if (editingCatId) {
+        await apiClient.patch(`/warehouse/categories/${editingCatId}/`, {
+          name: catForm.name,
+          unit_label: catForm.unit_label,
+          secondary_unit_label: catForm.secondary_unit_label,
+        });
+        addToast("success", "Kategoriya yangilandi!");
+      } else {
+        await apiClient.post("/warehouse/categories/", {
+          ...catForm,
+          code: catForm.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_"),
+          is_system: false,
+        });
+        addToast("success", "Yangi material kategoriyasi qo'shildi!");
+      }
+      resetCatForm();
+      queryClient.invalidateQueries({ queryKey: ["categories"] });
+      queryClient.invalidateQueries({ queryKey: ["materials"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
+
+  const deleteCategory = async (c: MaterialCategory) => {
+    if (!window.confirm(`"${c.name}" kategoriyasini o'chirasizmi?`)) return;
+    setErr("");
+    try {
+      await apiClient.delete(`/warehouse/categories/${c.id}/`);
+      addToast("warning", "Kategoriya o'chirildi!");
+      if (editingCatId === c.id) resetCatForm();
       queryClient.invalidateQueries({ queryKey: ["categories"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     } catch (error) {
@@ -300,13 +384,49 @@ export function AdminPanelPage() {
     }
   };
 
+  const deleteMaterial = async (m: Material) => {
+    if (!window.confirm(`"${m.name}" mahsulotini o'chirasizmi?`)) return;
+    setErr("");
+    try {
+      await apiClient.delete(`/warehouse/materials/${m.id}/`);
+      addToast("warning", "Mahsulot o'chirildi!");
+      if (editingMatId === m.id) resetMatForm();
+      queryClient.invalidateQueries({ queryKey: ["materials"] });
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
+
+  const resetSupForm = () => {
+    setEditingSupId(null);
+    setSupForm({ name: "", phone: "", inn: "", contact_person: "", notes: "" });
+  };
+
   const createSupplier = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
     try {
-      await apiClient.post("/warehouse/suppliers/", supForm);
-      addToast("success", "Yangi yetkazib beruvchi qo'shildi!");
-      setSupForm({ name: "", phone: "", inn: "", contact_person: "", notes: "" });
+      if (editingSupId) {
+        await apiClient.patch(`/warehouse/suppliers/${editingSupId}/`, supForm);
+        addToast("success", "Yetkazib beruvchi ma'lumotlari yangilandi!");
+      } else {
+        await apiClient.post("/warehouse/suppliers/", supForm);
+        addToast("success", "Yangi yetkazib beruvchi qo'shildi!");
+      }
+      resetSupForm();
+      queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
+
+  const deleteSupplier = async (s: Supplier) => {
+    if (!window.confirm(`"${s.name}" yetkazib beruvchisini o'chirasizmi?`)) return;
+    setErr("");
+    try {
+      await apiClient.delete(`/warehouse/suppliers/${s.id}/`);
+      addToast("warning", "Yetkazib beruvchi o'chirildi!");
+      if (editingSupId === s.id) resetSupForm();
       queryClient.invalidateQueries({ queryKey: ["suppliers"] });
     } catch (error) {
       setErr(extractErrorMessage(error));
@@ -341,6 +461,19 @@ export function AdminPanelPage() {
       queryClient.invalidateQueries({ queryKey: ["expense-types"] });
       queryClient.invalidateQueries({ queryKey: ["project-expenses"] });
       queryClient.invalidateQueries({ queryKey: ["daily-expenses"] });
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
+
+  const deleteExpenseType = async (et: ExpenseType) => {
+    if (!window.confirm(`"${et.name}" xarajat turini o'chirasizmi?`)) return;
+    setErr("");
+    try {
+      await apiClient.delete(`/finance/expense-types/${et.id}/`);
+      addToast("warning", "Xarajat turi o'chirildi!");
+      if (editingExpTypeId === et.id) resetExpTypeForm();
+      queryClient.invalidateQueries({ queryKey: ["expense-types"] });
     } catch (error) {
       setErr(extractErrorMessage(error));
     }
@@ -541,7 +674,7 @@ export function AdminPanelPage() {
                     </td>
                     <td className="num-cell">{formatMoney(p.budget_limit)}</td>
                     <td>{p.status_display}</td>
-                    <td className="text-right">
+                    <td className="text-right whitespace-nowrap space-x-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -557,9 +690,18 @@ export function AdminPanelPage() {
                             status: p.status,
                           });
                         }}
-                        className="inline-flex items-center min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                       >
-                        Tahrirlash
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <span>Tahrirlash</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteProject(p)}
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#B91C1C] hover:bg-red-50 rounded"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        <span>O&apos;chirish</span>
                       </button>
                     </td>
                   </tr>
@@ -624,17 +766,24 @@ export function AdminPanelPage() {
               type="password"
               autoComplete="new-password"
               aria-label="Yangi parol"
-              required
+              required={!editingUserId}
               minLength={8}
-              placeholder="Parol (kamida 8 belgi) *"
+              placeholder={editingUserId ? "Yangi parol (o'zgartirish ixtiyoriy)" : "Parol (kamida 8 belgi) *"}
               value={userForm.password}
               onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
               className="excel-input"
             />
-            <button type="submit" className="excel-btn-primary justify-center">
-              <Plus className="w-4 h-4" />
-              <span>Foydalanuvchi qo&apos;shish</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button type="submit" className="excel-btn-primary justify-center flex-1">
+                <Plus className="w-4 h-4" />
+                <span>{editingUserId ? "Saqlash" : "Foydalanuvchi qo'shish"}</span>
+              </button>
+              {editingUserId && (
+                <button type="button" onClick={resetUserForm} className="excel-btn-secondary">
+                  Bekor
+                </button>
+              )}
+            </div>
             {userForm.role === "PROJECT_MANAGER" && (
               <div className="md:col-span-3 flex flex-wrap gap-3 pt-1">
                 <span className="text-[12px] font-semibold">Biriktirilgan loyihalar:</span>
@@ -668,6 +817,7 @@ export function AdminPanelPage() {
                   <th>Rol</th>
                   <th>Telefon</th>
                   <th>Holati</th>
+                  <th className="text-right">Amal</th>
                 </tr>
               </thead>
               <tbody>
@@ -678,6 +828,38 @@ export function AdminPanelPage() {
                     <td>{roleLabel(u.role)}</td>
                     <td>{u.phone || "-"}</td>
                     <td>{u.is_active ? "Faol" : "Faol emas"}</td>
+                    <td className="text-right whitespace-nowrap space-x-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingUserId(u.id);
+                          setUserForm({
+                            username: u.username,
+                            full_name: u.full_name || "",
+                            phone: u.phone || "",
+                            role: u.role,
+                            password: "",
+                            is_active: u.is_active,
+                            assigned_projects: u.assigned_projects ?? [],
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <span>Tahrirlash</span>
+                      </button>
+                      {currentUser?.id !== u.id && (
+                        <button
+                          type="button"
+                          onClick={() => toggleUserActive(u)}
+                          className={`inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold rounded ${
+                            u.is_active ? "text-[#B91C1C] hover:bg-red-50" : "text-[#107C41] hover:bg-emerald-50"
+                          }`}
+                        >
+                          <span>{u.is_active ? "O'chirish" : "Yoqish"}</span>
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -694,10 +876,11 @@ export function AdminPanelPage() {
               name="cat_code"
               aria-label="Kategoriya kodi"
               required
+              disabled={Boolean(editingCatId)}
               placeholder="Kod (masalan: KABEL) *"
               value={catForm.code}
               onChange={(e) => setCatForm({ ...catForm, code: e.target.value })}
-              className="excel-input"
+              className="excel-input disabled:bg-slate-100 disabled:text-slate-500"
             />
             <input
               id="admin-cat-name"
@@ -728,11 +911,70 @@ export function AdminPanelPage() {
               onChange={(e) => setCatForm({ ...catForm, secondary_unit_label: e.target.value })}
               className="excel-input"
             />
-            <button type="submit" className="excel-btn-primary justify-center">
-              <Plus className="w-4 h-4" />
-              <span>Kategoriya qo&apos;shish</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button type="submit" className="excel-btn-primary justify-center flex-1">
+                <Plus className="w-4 h-4" />
+                <span>{editingCatId ? "Saqlash" : "Kategoriya qo'shish"}</span>
+              </button>
+              {editingCatId && (
+                <button type="button" onClick={resetCatForm} className="excel-btn-secondary">
+                  Bekor
+                </button>
+              )}
+            </div>
           </form>
+
+          <div className="surface-card overflow-x-auto">
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th>Kod</th>
+                  <th>Kategoriya nomi</th>
+                  <th>Asosiy birlik</th>
+                  <th>Qo&apos;shimcha birlik</th>
+                  <th className="text-right">Amal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {catList.map((c) => (
+                  <tr key={c.id}>
+                    <td className="font-mono text-[12px]">{c.code}</td>
+                    <td className="font-semibold">{c.name}</td>
+                    <td>{c.unit_label}</td>
+                    <td>{c.secondary_unit_label || "—"}</td>
+                    <td className="text-right whitespace-nowrap space-x-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCatId(c.id);
+                          setCatForm({
+                            code: c.code,
+                            name: c.name,
+                            unit_label: c.unit_label,
+                            secondary_unit_label: c.secondary_unit_label || "",
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <span>Tahrirlash</span>
+                      </button>
+                      {!c.is_system && (
+                        <button
+                          type="button"
+                          onClick={() => deleteCategory(c)}
+                          className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#B91C1C] hover:bg-red-50 rounded"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>O&apos;chirish</span>
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           <form onSubmit={createMaterial} className="surface-card p-3 grid grid-cols-1 md:grid-cols-4 gap-2.5 items-end">
             <div>
@@ -1083,7 +1325,7 @@ export function AdminPanelPage() {
                       )}
                     </td>
                     <td className="num-cell">{m.min_stock_alert}</td>
-                    <td className="text-right">
+                    <td className="text-right whitespace-nowrap space-x-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -1099,9 +1341,18 @@ export function AdminPanelPage() {
                             min_stock_alert: m.min_stock_alert,
                           });
                         }}
-                        className="inline-flex items-center min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                       >
-                        Tahrirlash
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <span>Tahrirlash</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteMaterial(m)}
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#B91C1C] hover:bg-red-50 rounded"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        <span>O&apos;chirish</span>
                       </button>
                     </td>
                   </tr>
@@ -1153,10 +1404,17 @@ export function AdminPanelPage() {
               onChange={(e) => setSupForm({ ...supForm, contact_person: e.target.value })}
               className="excel-input"
             />
-            <button type="submit" className="excel-btn-primary justify-center">
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Qo&apos;shish</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button type="submit" className="excel-btn-primary justify-center flex-1">
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>{editingSupId ? "Saqlash" : "Qo'shish"}</span>
+              </button>
+              {editingSupId && (
+                <button type="button" onClick={resetSupForm} className="excel-btn-secondary">
+                  Bekor
+                </button>
+              )}
+            </div>
           </form>
 
           <div className="surface-card overflow-x-auto">
@@ -1167,12 +1425,13 @@ export function AdminPanelPage() {
                   <th>Telefon</th>
                   <th>STIR / INN</th>
                   <th>Mas&apos;ul shaxs</th>
+                  <th className="text-right">Amal</th>
                 </tr>
               </thead>
               <tbody>
                 {suppliers.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="text-center py-5 text-slate-500">
+                    <td colSpan={5} className="text-center py-5 text-slate-500">
                       Hozircha yetkazib beruvchilar kiritilmagan.
                     </td>
                   </tr>
@@ -1183,6 +1442,33 @@ export function AdminPanelPage() {
                       <td className="tabular-nums">{s.phone || "-"}</td>
                       <td className="tabular-nums">{s.inn || "-"}</td>
                       <td>{s.contact_person || "-"}</td>
+                      <td className="text-right whitespace-nowrap space-x-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSupId(s.id);
+                            setSupForm({
+                              name: s.name,
+                              phone: s.phone || "",
+                              inn: s.inn || "",
+                              contact_person: s.contact_person || "",
+                              notes: s.notes || "",
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                          <span>Tahrirlash</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteSupplier(s)}
+                          className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#B91C1C] hover:bg-red-50 rounded"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>O&apos;chirish</span>
+                        </button>
+                      </td>
                     </tr>
                   ))
                 )}
@@ -1258,7 +1544,7 @@ export function AdminPanelPage() {
                     <td className="font-semibold">{et.name}</td>
                     <td className="num-cell">{et.display_order}</td>
                     <td>{et.is_system ? "Asosiy" : "Qo'shimcha"}</td>
-                    <td className="text-right">
+                    <td className="text-right whitespace-nowrap space-x-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -1269,10 +1555,21 @@ export function AdminPanelPage() {
                             display_order: String(et.display_order),
                           });
                         }}
-                        className="inline-flex items-center min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                       >
-                        Tahrirlash
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <span>Tahrirlash</span>
                       </button>
+                      {!et.is_system && (
+                        <button
+                          type="button"
+                          onClick={() => deleteExpenseType(et)}
+                          className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#B91C1C] hover:bg-red-50 rounded"
+                        >
+                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          <span>O&apos;chirish</span>
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

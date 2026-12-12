@@ -345,6 +345,11 @@ class UserViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         user = self.get_object()
+        if user.pk == request.user.pk:
+            return Response(
+                {"detail": "O'z hisobingizni faolsizlantira olmaysiz."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         user.is_active = False
         user.save(update_fields=["is_active"])
         return Response({"detail": "Foydalanuvchi faolsizlantirildi."})

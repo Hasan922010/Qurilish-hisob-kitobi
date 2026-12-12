@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, BookOpenCheck, Download, FileText, Package, Plus, Search, UserCheck, Users, Wallet } from "lucide-react";
+import { Ban, BookOpenCheck, Download, FileText, Package, Pencil, Plus, Search, UserCheck, Users, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { NumericInput } from "../components/NumericInput";
@@ -38,6 +38,11 @@ export function OpeningBalancesPage() {
   const addToast = useUIStore((s) => s.addToast);
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
+  const isSuperAdmin = user?.role === "SUPERADMIN";
+  const [editingStockId, setEditingStockId] = useState<number | null>(null);
+  const [editingCashId, setEditingCashId] = useState<number | null>(null);
+  const [editingDebtorId, setEditingDebtorId] = useState<number | null>(null);
+  const [editingSupDebtId, setEditingSupDebtId] = useState<number | null>(null);
 
   const rawTab = searchParams.get("tab") as OpeningTab | null;
   const tab: OpeningTab =
@@ -235,28 +240,32 @@ export function OpeningBalancesPage() {
     mutationFn: async () => {
       const mat = matList.find((m) => String(m.id) === stockForm.material);
       const isCustom = Boolean(stockForm.input_unit && mat && stockForm.input_unit !== mat.unit);
-      return apiClient.post("/warehouse/opening-stocks/", {
+      const payload = {
         project: Number(stockForm.project),
         material: Number(stockForm.material),
         ...(isCustom
           ? { input_unit: stockForm.input_unit, input_quantity: stockForm.quantity }
-          : { quantity: stockForm.quantity }),
+          : { quantity: stockForm.quantity, input_unit: "", input_quantity: null }),
         unit_price_uzs: stockForm.unit_price_uzs || "0",
         date: stockForm.date,
         notes: stockForm.notes,
-      });
+      };
+      return editingStockId
+        ? apiClient.patch(`/warehouse/opening-stocks/${editingStockId}/`, payload)
+        : apiClient.post("/warehouse/opening-stocks/", payload);
     },
     onSuccess: () => {
-      addToast("success", "Boshlang'ich ombor qoldig'i kiritildi!");
-      setStockForm((p) => ({ ...p, material: "", input_unit: "", quantity: "", unit_price_uzs: "0" }));
+      addToast("success", editingStockId ? "Boshlang'ich ombor qoldig'i yangilandi!" : "Boshlang'ich ombor qoldig'i kiritildi!");
+      setEditingStockId(null);
+      setStockForm((p) => ({ ...p, material: "", input_unit: "", quantity: "", unit_price_uzs: "0", notes: "" }));
       refreshAll();
     },
     onError: (e) => setErr(extractErrorMessage(e)),
   });
 
   const cashMut = useMutation({
-    mutationFn: async () =>
-      apiClient.post("/finance/revenues/", {
+    mutationFn: async () => {
+      const payload = {
         project: Number(cashForm.project),
         source_type: "OPENING_BALANCE",
         payer_name: cashForm.payment_method === "CASH" ? "Boshlang'ich naqd kassa" : "Boshlang'ich bank shot",
@@ -266,18 +275,23 @@ export function OpeningBalancesPage() {
         payment_method: cashForm.payment_method,
         date: cashForm.date,
         notes: cashForm.notes,
-      }),
+      };
+      return editingCashId
+        ? apiClient.patch(`/finance/revenues/${editingCashId}/`, payload)
+        : apiClient.post("/finance/revenues/", payload);
+    },
     onSuccess: () => {
-      addToast("success", "Boshlang'ich kassa qoldig'i qo'shildi!");
-      setCashForm((p) => ({ ...p, amount: "" }));
+      addToast("success", editingCashId ? "Boshlang'ich kassa qoldig'i yangilandi!" : "Boshlang'ich kassa qoldig'i qo'shildi!");
+      setEditingCashId(null);
+      setCashForm((p) => ({ ...p, amount: "", notes: "" }));
       refreshAll();
     },
     onError: (e) => setErr(extractErrorMessage(e)),
   });
 
   const debtorMut = useMutation({
-    mutationFn: async () =>
-      apiClient.post("/finance/debtors/", {
+    mutationFn: async () => {
+      const payload = {
         project: Number(debtorForm.project),
         debtor_name: debtorForm.debtor_name.trim(),
         phone: debtorForm.phone,
@@ -287,9 +301,14 @@ export function OpeningBalancesPage() {
         exchange_rate: debtorForm.currency === "USD" ? debtorForm.exchange_rate : "1.00",
         date: debtorForm.date,
         notes: debtorForm.notes,
-      }),
+      };
+      return editingDebtorId
+        ? apiClient.patch(`/finance/debtors/${editingDebtorId}/`, payload)
+        : apiClient.post("/finance/debtors/", payload);
+    },
     onSuccess: () => {
-      addToast("success", "Qarzdor yozuvi saqlandi!");
+      addToast("success", editingDebtorId ? "Qarzdor yozuvi yangilandi!" : "Qarzdor yozuvi saqlandi!");
+      setEditingDebtorId(null);
       setDebtorForm((p) => ({ ...p, debtor_name: "", phone: "", reason: "", total_debt: "", notes: "" }));
       refreshAll();
     },
@@ -317,8 +336,8 @@ export function OpeningBalancesPage() {
   });
 
   const supDebtMut = useMutation({
-    mutationFn: async () =>
-      apiClient.post("/finance/opening-supplier-debts/", {
+    mutationFn: async () => {
+      const payload = {
         project: Number(supDebtForm.project),
         supplier: Number(supDebtForm.supplier),
         category: Number(supDebtForm.category),
@@ -327,10 +346,15 @@ export function OpeningBalancesPage() {
         exchange_rate: supDebtForm.currency === "USD" ? supDebtForm.exchange_rate : "1.00",
         date: supDebtForm.date,
         notes: supDebtForm.notes,
-      }),
+      };
+      return editingSupDebtId
+        ? apiClient.patch(`/finance/opening-supplier-debts/${editingSupDebtId}/`, payload)
+        : apiClient.post("/finance/opening-supplier-debts/", payload);
+    },
     onSuccess: () => {
-      addToast("success", "Yetkazib beruvchiga eski qarz kiritildi!");
-      setSupDebtForm((p) => ({ ...p, amount: "" }));
+      addToast("success", editingSupDebtId ? "Yetkazib beruvchi qarzi yangilandi!" : "Yetkazib beruvchiga eski qarz kiritildi!");
+      setEditingSupDebtId(null);
+      setSupDebtForm((p) => ({ ...p, amount: "", notes: "" }));
       refreshAll();
     },
     onError: (e) => setErr(extractErrorMessage(e)),
@@ -533,8 +557,20 @@ export function OpeningBalancesPage() {
                 />
                 <button type="submit" disabled={stockMut.isPending} className="excel-btn-primary">
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{stockMut.isPending ? "Saqlanmoqda..." : "Qoldiq qo'shish"}</span>
+                  <span>{stockMut.isPending ? "Saqlanmoqda..." : editingStockId ? "Saqlash" : "Qoldiq qo'shish"}</span>
                 </button>
+                {editingStockId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingStockId(null);
+                      setStockForm((p) => ({ ...p, material: "", input_unit: "", quantity: "", unit_price_uzs: "0", notes: "" }));
+                    }}
+                    className="excel-btn-secondary"
+                  >
+                    Bekor
+                  </button>
+                )}
               </div>
             </form>
           )}
@@ -579,7 +615,28 @@ export function OpeningBalancesPage() {
                       <td className="num-cell font-semibold">{formatMoney(s.total_value_uzs)}</td>
                       <td className="text-[12px] text-slate-600">{s.notes || "-"}</td>
                       {canWrite && (
-                        <td className="text-right">
+                        <td className="text-right whitespace-nowrap space-x-1">
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingStockId(s.id);
+                                setStockForm({
+                                  project: String(s.project),
+                                  material: String(s.material),
+                                  input_unit: s.input_unit || s.material_unit,
+                                  quantity: s.input_quantity || s.quantity,
+                                  unit_price_uzs: s.unit_price_uzs || "0",
+                                  date: s.date,
+                                  notes: s.notes || "",
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                            >
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                              <span>Tahrirlash</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -725,8 +782,20 @@ export function OpeningBalancesPage() {
                 />
                 <button type="submit" disabled={cashMut.isPending} className="excel-btn-primary">
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{cashMut.isPending ? "Saqlanmoqda..." : "Kassaga kiritish"}</span>
+                  <span>{cashMut.isPending ? "Saqlanmoqda..." : editingCashId ? "Saqlash" : "Kassaga kiritish"}</span>
                 </button>
+                {editingCashId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCashId(null);
+                      setCashForm((p) => ({ ...p, amount: "", notes: "" }));
+                    }}
+                    className="excel-btn-secondary"
+                  >
+                    Bekor
+                  </button>
+                )}
               </div>
             </form>
           )}
@@ -762,7 +831,28 @@ export function OpeningBalancesPage() {
                       <td className="num-cell font-semibold text-[#15803D]">{formatMoney(c.amount_uzs)}</td>
                       <td className="text-[12px] text-slate-600">{c.notes || "-"}</td>
                       {canWrite && (
-                        <td className="text-right">
+                        <td className="text-right whitespace-nowrap space-x-1">
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCashId(c.id);
+                                setCashForm({
+                                  project: String(c.project),
+                                  payment_method: c.payment_method,
+                                  currency: c.currency,
+                                  exchange_rate: String(Number(c.exchange_rate || defaultRate)),
+                                  amount: c.amount,
+                                  date: c.date,
+                                  notes: c.notes || "",
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                            >
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                              <span>Tahrirlash</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -958,8 +1048,20 @@ export function OpeningBalancesPage() {
                 />
                 <button type="submit" disabled={debtorMut.isPending} className="excel-btn-primary">
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{debtorMut.isPending ? "Saqlanmoqda..." : "Qarzdor qo'shish"}</span>
+                  <span>{debtorMut.isPending ? "Saqlanmoqda..." : editingDebtorId ? "Saqlash" : "Qarzdor qo'shish"}</span>
                 </button>
+                {editingDebtorId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDebtorId(null);
+                      setDebtorForm((p) => ({ ...p, debtor_name: "", phone: "", reason: "", total_debt: "", notes: "" }));
+                    }}
+                    className="excel-btn-secondary"
+                  >
+                    Bekor
+                  </button>
+                )}
               </div>
             </form>
           )}
@@ -1152,6 +1254,28 @@ export function OpeningBalancesPage() {
                                   To&apos;lov qabul
                                 </button>
                               )}
+                              {isSuperAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingDebtorId(d.id);
+                                    setDebtorForm({
+                                      project: String(d.project),
+                                      debtor_name: d.debtor_name,
+                                      phone: d.phone || "",
+                                      reason: d.reason || "",
+                                      total_debt: d.total_debt,
+                                      currency: d.currency,
+                                      exchange_rate: String(Number(d.exchange_rate || defaultRate)),
+                                      date: d.date,
+                                      notes: d.notes || "",
+                                    });
+                                  }}
+                                  className="px-2 py-0.5 rounded text-[11px] font-medium text-[#107C41] hover:bg-emerald-50"
+                                >
+                                  Tahrirlash
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1318,8 +1442,20 @@ export function OpeningBalancesPage() {
                     className="excel-input flex-1 min-w-0"
                   />
                   <button type="submit" disabled={supDebtMut.isPending} className="excel-btn-primary">
-                    Saqlash
+                    {supDebtMut.isPending ? "Saqlanmoqda..." : editingSupDebtId ? "Yangilash" : "Saqlash"}
                   </button>
+                  {editingSupDebtId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSupDebtId(null);
+                        setSupDebtForm((p) => ({ ...p, amount: "", notes: "" }));
+                      }}
+                      className="excel-btn-secondary"
+                    >
+                      Bekor
+                    </button>
+                  )}
                 </div>
               </form>
 
@@ -1449,7 +1585,28 @@ export function OpeningBalancesPage() {
                       <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(s.amount_uzs)}</td>
                       <td className="text-[12px] text-slate-600">{s.notes || "-"}</td>
                       {canWrite && (
-                        <td className="text-right">
+                        <td className="text-right whitespace-nowrap space-x-1">
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingSupDebtId(s.id);
+                                setSupDebtForm({
+                                  project: String(s.project),
+                                  supplier: String(s.supplier),
+                                  category: String(s.category),
+                                  amount: s.amount,
+                                  currency: s.currency,
+                                  exchange_rate: String(Number(s.exchange_rate || defaultRate)),
+                                  date: s.date,
+                                  notes: s.notes || "",
+                                });
+                              }}
+                              className="px-2 py-0.5 text-[11px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                            >
+                              Tahrirlash
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {

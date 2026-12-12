@@ -48,7 +48,9 @@ class MaterialSerializer(serializers.ModelSerializer):
         ]
 
 
-def _validate_movement_input(attrs: dict, with_price: bool = False) -> dict:
+def _validate_movement_input(attrs: dict, with_price: bool = False, instance=None) -> dict:
+    if instance is not None:
+        return attrs
     input_unit = (attrs.get("input_unit") or "").strip()
     if input_unit:
         if attrs.get("input_quantity") is None and attrs.get("quantity") is None:
@@ -123,7 +125,7 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
         }
 
     def validate(self, attrs):
-        return _validate_movement_input(attrs, with_price=True)
+        return _validate_movement_input(attrs, with_price=True, instance=self.instance)
 
     def get_created_by_name(self, obj):
         if not obj.created_by:
@@ -192,7 +194,7 @@ class MaterialExpenseSerializer(serializers.ModelSerializer):
         extra_kwargs = {"quantity": {"required": False}}
 
     def validate(self, attrs):
-        return _validate_movement_input(attrs, with_price=False)
+        return _validate_movement_input(attrs, with_price=False, instance=self.instance)
 
     def get_created_by_name(self, obj):
         if not obj.created_by:
@@ -245,7 +247,7 @@ class MaterialTransferSerializer(serializers.ModelSerializer):
         extra_kwargs = {"quantity": {"required": False}}
 
     def validate(self, attrs):
-        return _validate_movement_input(attrs, with_price=False)
+        return _validate_movement_input(attrs, with_price=False, instance=self.instance)
 
     def get_created_by_name(self, obj):
         if not obj.created_by:
@@ -329,7 +331,7 @@ class OpeningStockSerializer(serializers.ModelSerializer):
         extra_kwargs = {"quantity": {"required": False}}
 
     def validate(self, attrs):
-        return _validate_movement_input(attrs, with_price=False)
+        return _validate_movement_input(attrs, with_price=False, instance=self.instance)
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""

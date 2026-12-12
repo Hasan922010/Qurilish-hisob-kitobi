@@ -494,6 +494,148 @@ def create_opening_supplier_debt(validated_data: dict, user) -> OpeningSupplierD
     return debt
 
 
+@transaction.atomic
+def update_finance_record(obj, validated_data: dict, user, label: str = ""):
+    """Atomically update a finance record while preserving parent/child debt and overpayment invariants."""
+    cls = obj.__class__
+    locked = cls.objects.select_for_update().select_related("project").get(pk=obj.pk)
+    if locked.is_cancelled:
+        raise ValidationError({"detail": "Bekor qilingan hujjatni tahrirlab bo'lmaydi."})
+
+    data = dict(validated_data)
+
+    if isinstance(locked, SupplierPayment):
+        income = data.get("material_income", locked.material_income)
+        if income is not None:
+            income = MaterialIncome.objects.select_for_update().select_related("material__category").get(pk=income.pk)
+            if income.is_cancelled:
+                raise ValidationError({"material_income": "Bekor qilingan kirim hujjatiga to'lov bog'lab bo'lmaydi."})
+            already_paid = _sum(
+                income.payments.filter(is_cancelled=False).exclude(pk=locked.pk), "amount_uzs"
+            )
+            new_uzs = _calc_uzs_amount(
+                {
+                    "amount": data.get("amount", locked.amount),
+                    "currency": data.get("currency", locked.currency),
+                    "exchange_rate": data.get("exchange_rate", locked.exchange_rate),
+                }
+            )
+            if already_paid + new_uzs > income.total_price_uzs:
+                rem = max(ZERO, income.total_price_uzs - already_paid)
+                raise ValidationError(
+                    {"amount": f"To'lov kirim qarzidan oshib ketdi. Qolgan qarz: {rem:,.2f} so'm."}
+                )
+            data["project"] = income.project
+            data["supplier"] = income.supplier
+            data["category"] = income.material.category
+            data["material_income"] = income
+
+    elif isinstance(locked, HousePurchase):
+        data.pop("paid_amount_uzs", None)
+        data.pop("payment_method", None)
+        new_agreed_uzs = _calc_uzs_amount(
+            {
+                "amount": data.get("agreed_price", locked.agreed_price),
+                "currency": data.get("currency", locked.currency),
+                "exchange_rate": data.get("exchange_rate", locked.exchange_rate),
+            }
+        )
+        paid = _sum(locked.payments.filter(is_cancelled=False), "amount_uzs")
+        if new_agreed_uzs < paid:
+            raise ValidationError(
+                {"agreed_price": f"Kelishilgan narx to'langan summadan ({paid:,.2f} so'm) kam bo'lishi mumkin emas."}
+            )
+
+    elif isinstance(locked, HousePurchasePayment):
+        hp = data.get("house_purchase", locked.house_purchase)
+        hp = HousePurchase.objects.select_for_update().select_related("project").get(pk=hp.pk)
+        if hp.is_cancelled:
+            raise ValidationError({"house_purchase": "Bekor qilingan uy shartnomasiga to'lov biriktirib bo'lmaydi."})
+        other_paid = _sum(hp.payments.filter(is_cancelled=False).exclude(pk=locked.pk), "amount_uzs")
+        new_uzs = _calc_uzs_amount(
+            {
+                "amount": data.get("amount", locked.amount),
+                "currency": data.get("currency", locked.currency),
+                "exchange_rate": data.get("exchange_rate", locked.exchange_rate),
+            }
+        )
+        if other_paid + new_uzs > hp.agreed_price_uzs:
+            rem = max(ZERO, hp.agreed_price_uzs - other_paid)
+            raise ValidationError(
+                {"amount": f"To'lov qoldiq qarzdan oshib ketdi. Qolgan qarz: {rem:,.2f} so'm."}
+            )
+        data["project"] = hp.project
+        data["house_purchase"] = hp
+
+    elif isinstance(locked, ApartmentAllowance):
+        hp = data.get("house_purchase", locked.house_purchase)
+        if hp is not None:
+            if hp.is_cancelled:
+                raise ValidationError({"house_purchase": "Bekor qilingan uy shartnomasiga bog'lab bo'lmaydi."})
+            data["project"] = hp.project
+            if not (data.get("recipient_name", locked.recipient_name) or "").strip():
+                data["recipient_name"] = hp.owner_name
+        elif not (data.get("recipient_name", locked.recipient_name) or "").strip():
+            raise ValidationError({"recipient_name": "Kvartira puli oluvchi shaxs ismini kiriting."})
+
+    elif isinstance(locked, Debtor):
+        new_tot_uzs = _calc_uzs_amount(
+            {
+                "amount": data.get("total_debt", locked.total_debt),
+                "currency": data.get("currency", locked.currency),
+                "exchange_rate": data.get("exchange_rate", locked.exchange_rate),
+            }
+        )
+        paid = _sum(locked.payments.filter(is_cancelled=False), "amount_uzs")
+        if new_tot_uzs < paid:
+            raise ValidationError(
+                {"total_debt": f"Qarz summasi to'langan summadan ({paid:,.2f} so'm) kam bo'lishi mumkin emas."}
+            )
+
+    elif isinstance(locked, DebtorPayment):
+        debtor = data.get("debtor", locked.debtor)
+        debtor = Debtor.objects.select_for_update().select_related("project").get(pk=debtor.pk)
+        if debtor.is_cancelled:
+            raise ValidationError({"debtor": "Bekor qilingan qarzdor yozuviga to'lov kiritib bo'lmaydi."})
+        other_paid = _sum(debtor.payments.filter(is_cancelled=False).exclude(pk=locked.pk), "amount_uzs")
+        new_uzs = _calc_uzs_amount(
+            {
+                "amount": data.get("amount", locked.amount),
+                "currency": data.get("currency", locked.currency),
+                "exchange_rate": data.get("exchange_rate", locked.exchange_rate),
+            }
+        )
+        if other_paid + new_uzs > debtor.total_debt_uzs:
+            rem = max(ZERO, debtor.total_debt_uzs - other_paid)
+            raise ValidationError(
+                {"amount": f"To'lov qoldiq qarzdan oshib ketdi. Qolgan qarz: {rem:,.2f} so'm."}
+            )
+        data["project"] = debtor.project
+        data["debtor"] = debtor
+
+    elif isinstance(locked, DirectorCashFlow):
+        dir_user = data.get("director_user", locked.director_user)
+        if dir_user is not None and not (data.get("director_name", locked.director_name) or "").strip():
+            data["director_name"] = dir_user.full_name or dir_user.username
+        if not (data.get("director_name", locked.director_name) or "").strip():
+            raise ValidationError({"director_name": "Boshliq ismi kiritilishi shart."})
+
+    for attr, val in data.items():
+        setattr(locked, attr, val)
+    locked.save()
+
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.UPDATE,
+        model_name=cls.__name__,
+        object_id=locked.id,
+        project=locked.project,
+        summary=f"Tahrirlandi ({label or cls.__name__} #{locked.id}) — {locked.project.name}",
+        event_type="NEW_TRANSACTION",
+    )
+    return locked
+
+
 def _resolve_scope(user=None, project_id: int | None = None):
     """Returns (project_ids_or_none, operator_user_or_none)."""
     operator_user = None

@@ -1,5 +1,7 @@
 from decimal import Decimal
 from django.db import IntegrityError, transaction
+from django.db.models import Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -593,5 +595,329 @@ def cancel_material_transfer(transfer: MaterialTransfer, user, reason: str) -> M
         extra_project_ids=[transfer.to_project_id],
         summary=summary,
         event_type="CANCELLED_TRANSACTION",
+    )
+    return transfer
+
+
+def _merge_movement_fields(obj, validated_data: dict, defaults: dict) -> dict:
+    merged = {k: validated_data.get(k, getattr(obj, k)) for k in defaults}
+    merged["secondary_quantity"] = None
+    if (
+        "quantity" in validated_data
+        and "input_unit" not in validated_data
+        and "input_quantity" not in validated_data
+    ):
+        merged["input_unit"] = ""
+        merged["input_quantity"] = None
+        if "input_unit_price" in merged:
+            merged["input_unit_price"] = None
+    return merged
+
+
+@transaction.atomic
+def update_opening_stock(opening: OpeningStock, validated_data: dict, user) -> OpeningStock:
+    opening = OpeningStock.objects.select_for_update().select_related("project", "material").get(pk=opening.pk)
+    if opening.is_cancelled:
+        raise ValidationError({"detail": "Bekor qilingan boshlang'ich qoldiqni tahrirlab bo'lmaydi."})
+
+    old_stock = _get_or_create_locked_stock(opening.project_id, opening.material_id)
+    if old_stock.quantity_remaining < opening.quantity:
+        raise ValidationError(
+            {"detail": f"Tahrirlab bo'lmaydi: omborda faqat {old_stock.quantity_remaining} {opening.material.unit} qolgan."}
+        )
+    _apply_stock_out(old_stock, opening.quantity, opening.secondary_quantity, opening.total_value_uzs)
+
+    merged = _merge_movement_fields(
+        opening,
+        validated_data,
+        {
+            "project": None,
+            "material": None,
+            "quantity": None,
+            "input_unit": "",
+            "input_quantity": None,
+            "unit_price_uzs": Decimal("0.00"),
+            "date": None,
+            "notes": "",
+        },
+    )
+    payload = _resolve_movement_data(merged, with_price=False)
+    unit_price = quantize_money(payload.get("unit_price_uzs", Decimal("0.00")) or Decimal("0.00"))
+    if payload.get("input_unit") and payload.get("input_quantity") and payload["input_unit"] != payload["material"].unit:
+        if payload["quantity"] > 0 and unit_price > 0:
+            total_val = quantize_money(payload["input_quantity"] * unit_price)
+            unit_price = quantize_money(total_val / payload["quantity"])
+    payload["unit_price_uzs"] = unit_price
+
+    for attr, val in payload.items():
+        setattr(opening, attr, val)
+    opening.save()
+
+    new_stock = _get_or_create_locked_stock(opening.project_id, opening.material_id)
+    _apply_stock_in(new_stock, opening.quantity, opening.secondary_quantity, opening.total_value_uzs)
+
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.UPDATE,
+        model_name="OpeningStock",
+        object_id=opening.id,
+        project=opening.project,
+        summary=f"Tahrirlandi (Boshlang'ich ombor) — {opening.project.name}: {opening.material.name} ({opening.quantity} {opening.material.unit})",
+        event_type="NEW_TRANSACTION",
+    )
+    return opening
+
+
+@transaction.atomic
+def update_material_income(income: MaterialIncome, validated_data: dict, user) -> MaterialIncome:
+    income = MaterialIncome.objects.select_for_update().select_related("project", "material", "supplier").get(pk=income.pk)
+    if income.is_cancelled:
+        raise ValidationError({"detail": "Bekor qilingan kirim hujjatini tahrirlab bo'lmaydi."})
+
+    old_stock = _get_or_create_locked_stock(income.project_id, income.material_id)
+    if old_stock.quantity_remaining < income.quantity:
+        raise ValidationError(
+            {"detail": f"Tahrirlab bo'lmaydi: omborda faqat {old_stock.quantity_remaining} {income.material.unit} qolgan."}
+        )
+    _apply_stock_out(old_stock, income.quantity, income.secondary_quantity, income.total_price_uzs)
+
+    merged = _merge_movement_fields(
+        income,
+        validated_data,
+        {
+            "project": None,
+            "material": None,
+            "supplier": None,
+            "quantity": None,
+            "unit_price": None,
+            "currency": Currency.UZS,
+            "exchange_rate": Decimal("1.00"),
+            "input_unit": "",
+            "input_quantity": None,
+            "input_unit_price": None,
+            "size_spec": "",
+            "paid_amount_uzs": Decimal("0.00"),
+            "payment_method": None,
+            "invoice_number": "",
+            "date": None,
+            "notes": "",
+        },
+    )
+    payload = _resolve_movement_data(merged, with_price=True)
+    currency = payload.get("currency", Currency.UZS)
+    rate = Decimal("1.00") if currency == Currency.UZS else payload.get("exchange_rate", Decimal("1.00"))
+    new_total_price_uzs = _calc_income_total_uzs(payload, rate)
+    new_paid = quantize_money(payload.get("paid_amount_uzs", Decimal("0.00")))
+
+    auto_note = f"Kirim #{income.id} bilan birga to'lov"
+    auto_pay = SupplierPayment.objects.filter(
+        material_income=income, is_cancelled=False, notes=auto_note
+    ).first()
+    extra_qs = SupplierPayment.objects.filter(material_income=income, is_cancelled=False)
+    if auto_pay is not None:
+        extra_qs = extra_qs.exclude(pk=auto_pay.pk)
+    extra_paid = extra_qs.aggregate(s=Coalesce(Sum("amount_uzs"), Decimal("0.00")))["s"]
+
+    if new_paid + extra_paid > new_total_price_uzs:
+        raise ValidationError(
+            {"paid_amount_uzs": "To'langan summa jami kirim summasidan katta bo'lishi mumkin emas."}
+        )
+
+    for attr, val in payload.items():
+        setattr(income, attr, val)
+    income.total_price_uzs = new_total_price_uzs
+    income.save()
+
+    if auto_pay is not None:
+        if new_paid > 0:
+            auto_pay.project = income.project
+            auto_pay.supplier = income.supplier
+            auto_pay.category = income.material.category
+            auto_pay.amount = new_paid
+            auto_pay.currency = Currency.UZS
+            auto_pay.exchange_rate = Decimal("1.00")
+            auto_pay.payment_method = income.payment_method
+            auto_pay.date = income.date
+            auto_pay.save()
+        else:
+            auto_pay.is_cancelled = True
+            auto_pay.cancelled_at = timezone.now()
+            auto_pay.cancelled_by = user
+            auto_pay.cancel_reason = f"Kirim #{income.id} tahrirlandi"
+            auto_pay.save(update_fields=["is_cancelled", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
+    elif new_paid > 0:
+        SupplierPayment.objects.create(
+            project=income.project,
+            supplier=income.supplier,
+            material_income=income,
+            category=income.material.category,
+            amount=new_paid,
+            currency=Currency.UZS,
+            exchange_rate=Decimal("1.00"),
+            payment_method=income.payment_method,
+            date=income.date,
+            notes=auto_note,
+            created_by=user,
+        )
+
+    new_stock = _get_or_create_locked_stock(income.project_id, income.material_id)
+    _apply_stock_in(new_stock, income.quantity, income.secondary_quantity, income.total_price_uzs)
+
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.UPDATE,
+        model_name="MaterialIncome",
+        object_id=income.id,
+        project=income.project,
+        summary=f"Tahrirlandi (Kirim #{income.id}) — {income.project.name}: {income.material.name} ({income.quantity} {income.material.unit})",
+        event_type="NEW_TRANSACTION",
+    )
+    return income
+
+
+@transaction.atomic
+def update_material_expense(expense: MaterialExpense, validated_data: dict, user) -> MaterialExpense:
+    expense = MaterialExpense.objects.select_for_update().select_related("project", "material").get(pk=expense.pk)
+    if expense.is_cancelled:
+        raise ValidationError({"detail": "Bekor qilingan sarf hujjatini tahrirlab bo'lmaydi."})
+
+    old_stock = _get_or_create_locked_stock(expense.project_id, expense.material_id)
+    _apply_stock_in(old_stock, expense.quantity, expense.secondary_quantity, expense.total_cost_uzs)
+
+    merged = _merge_movement_fields(
+        expense,
+        validated_data,
+        {
+            "project": None,
+            "material": None,
+            "quantity": None,
+            "input_unit": "",
+            "input_quantity": None,
+            "block_or_floor": "",
+            "date": None,
+            "notes": "",
+        },
+    )
+    payload = _resolve_movement_data(merged, with_price=False)
+    new_project = payload["project"]
+    new_material = payload["material"]
+    new_qty = payload["quantity"]
+    new_sec = payload["secondary_quantity"]
+
+    new_stock = _get_or_create_locked_stock(new_project.id, new_material.id)
+    if new_stock.quantity_remaining < new_qty:
+        raise ValidationError(
+            {
+                "quantity": (
+                    f"Omborda yetarli qoldiq yo'q. Mavjud: {new_stock.quantity_remaining} {new_material.unit}, "
+                    f"so'ralgan: {new_qty} {new_material.unit}."
+                )
+            }
+        )
+
+    unit_cost = new_stock.average_unit_price_uzs
+    total_cost_uzs = quantize_money(new_qty * unit_cost)
+    _apply_stock_out(new_stock, new_qty, new_sec, total_cost_uzs)
+
+    for attr, val in payload.items():
+        setattr(expense, attr, val)
+    expense.unit_cost_snapshot = unit_cost
+    expense.total_cost_uzs = total_cost_uzs
+    expense.save()
+
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.UPDATE,
+        model_name="MaterialExpense",
+        object_id=expense.id,
+        project=expense.project,
+        summary=f"Tahrirlandi (Sarf #{expense.id}) — {expense.project.name}: {expense.material.name} ({expense.quantity} {expense.material.unit})",
+        event_type="NEW_TRANSACTION",
+    )
+    return expense
+
+
+@transaction.atomic
+def update_material_transfer(transfer: MaterialTransfer, validated_data: dict, user) -> MaterialTransfer:
+    transfer = (
+        MaterialTransfer.objects.select_for_update()
+        .select_related("from_project", "to_project", "material")
+        .get(pk=transfer.pk)
+    )
+    if transfer.is_cancelled:
+        raise ValidationError({"detail": "Bekor qilingan ko'chirish hujjatini tahrirlab bo'lmaydi."})
+
+    # Reverse old transfer
+    first_pid, second_pid = sorted([transfer.from_project_id, transfer.to_project_id])
+    first_stock = _get_or_create_locked_stock(first_pid, transfer.material_id)
+    second_stock = _get_or_create_locked_stock(second_pid, transfer.material_id)
+    old_from = first_stock if first_stock.project_id == transfer.from_project_id else second_stock
+    old_to = second_stock if first_stock.project_id == transfer.from_project_id else first_stock
+
+    if old_to.quantity_remaining < transfer.quantity:
+        raise ValidationError(
+            {
+                "detail": (
+                    f"Ko'chirishni tahrirlab bo'lmaydi: {transfer.to_project.name} omborida "
+                    f"faqat {old_to.quantity_remaining} {transfer.material.unit} qolgan."
+                )
+            }
+        )
+    old_val = quantize_money(transfer.quantity * transfer.unit_cost_snapshot)
+    _apply_stock_out(old_to, transfer.quantity, transfer.secondary_quantity, old_val)
+    _apply_stock_in(old_from, transfer.quantity, transfer.secondary_quantity, old_val)
+
+    merged = _merge_movement_fields(
+        transfer,
+        validated_data,
+        {
+            "from_project": None,
+            "to_project": None,
+            "material": None,
+            "quantity": None,
+            "input_unit": "",
+            "input_quantity": None,
+            "date": None,
+            "notes": "",
+        },
+    )
+    payload = _resolve_movement_data(merged, with_price=False)
+    from_project = payload["from_project"]
+    to_project = payload["to_project"]
+    material = payload["material"]
+    qty = payload["quantity"]
+    sec_qty = payload["secondary_quantity"]
+    if from_project.id == to_project.id:
+        raise ValidationError({"to_project": "Manba va qabul qiluvchi loyiha bir xil bo'lishi mumkin emas."})
+
+    n1, n2 = sorted([from_project.id, to_project.id])
+    ns1 = _get_or_create_locked_stock(n1, material.id)
+    ns2 = _get_or_create_locked_stock(n2, material.id)
+    new_from = ns1 if ns1.project_id == from_project.id else ns2
+    new_to = ns2 if ns1.project_id == from_project.id else ns1
+
+    if new_from.quantity_remaining < qty:
+        raise ValidationError(
+            {"quantity": f"{from_project.name} omborida yetarli qoldiq yo'q. Mavjud: {new_from.quantity_remaining} {material.unit}."}
+        )
+    unit_cost = new_from.average_unit_price_uzs
+    new_val = quantize_money(qty * unit_cost)
+    _apply_stock_out(new_from, qty, sec_qty, new_val)
+    _apply_stock_in(new_to, qty, sec_qty, new_val)
+
+    for attr, val in payload.items():
+        setattr(transfer, attr, val)
+    transfer.unit_cost_snapshot = unit_cost
+    transfer.save()
+
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.UPDATE,
+        model_name="MaterialTransfer",
+        object_id=transfer.id,
+        project=transfer.from_project,
+        extra_project_ids=[transfer.to_project_id],
+        summary=f"Tahrirlandi (Ko'chirish #{transfer.id}): {transfer.material.name} ({transfer.quantity} {transfer.material.unit})",
+        event_type="NEW_TRANSACTION",
     )
     return transfer

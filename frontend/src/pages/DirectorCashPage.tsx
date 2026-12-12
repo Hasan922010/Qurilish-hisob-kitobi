@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowUpRight, Ban, Download, FileText, Plus, RotateCcw, Search, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Ban, Download, FileText, Pencil, Plus, RotateCcw, Search, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { NumericInput } from "../components/NumericInput";
@@ -41,6 +41,7 @@ export function DirectorCashPage() {
   const setPage = (next: number) => setPageState({ project: selectedProjectId, page: next });
 
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [cancelTarget, setCancelTarget] = useState<{ id: number; label: string } | null>(null);
   const [cancelErr, setCancelErr] = useState("");
   const [formErr, setFormErr] = useState("");
@@ -113,8 +114,8 @@ export function DirectorCashPage() {
   });
 
   const createMut = useMutation({
-    mutationFn: async () =>
-      apiClient.post("/finance/director-cash/", {
+    mutationFn: async () => {
+      const payload = {
         project: Number(form.project),
         director_name: form.director_name.trim(),
         direction: form.direction,
@@ -124,15 +125,22 @@ export function DirectorCashPage() {
         payment_method: form.payment_method,
         date: form.date,
         notes: form.notes,
-      }),
+      };
+      return editingId
+        ? apiClient.patch(`/finance/director-cash/${editingId}/`, payload)
+        : apiClient.post("/finance/director-cash/", payload);
+    },
     onSuccess: () => {
       addToast(
         "success",
-        form.direction === "TAKE"
+        editingId
+          ? "Boshliq kassa yozuvi yangilandi!"
+          : form.direction === "TAKE"
           ? "Boshliq kassadan pul olgani saqlandi!"
           : "Boshliq kassaga pul qaytargani saqlandi!"
       );
       setFormErr("");
+      setEditingId(null);
       setForm((prev) => ({ ...prev, amount: "", notes: "" }));
       setShowForm(false);
       queryClient.invalidateQueries();
@@ -244,6 +252,7 @@ export function DirectorCashPage() {
               type="button"
               onClick={() => {
                 setFormErr("");
+                setEditingId(null);
                 setShowForm((s) => !s);
               }}
               className="excel-btn-primary"
@@ -303,7 +312,9 @@ export function DirectorCashPage() {
           className="surface-card p-4 space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0]">
-            <h2 className="font-bold text-[14px] text-slate-900">Boshliq kassa harakatini kiritish</h2>
+            <h2 className="font-bold text-[14px] text-slate-900">
+              {editingId ? `Boshliq kassa #${editingId} tahrirlash` : "Boshliq kassa harakatini kiritish"}
+            </h2>
             <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-0.5" role="group" aria-label="Amal turi">
               <button
                 type="button"
@@ -678,22 +689,49 @@ export function DirectorCashPage() {
                   </td>
                   <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
                   {canWrite && (
-                    <td className="text-right whitespace-nowrap">
+                    <td className="text-right whitespace-nowrap space-x-1">
                       {!r.is_cancelled ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCancelErr("");
-                            setCancelTarget({
-                              id: r.id,
-                              label: `Boshliq kassa #${r.id} — ${r.director_name} (${formatMoney(r.amount_uzs)} UZS)`,
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
-                        >
-                          <Ban className="w-3 h-3" aria-hidden="true" />
-                          <span>Bekor</span>
-                        </button>
+                        <>
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFormErr("");
+                                setEditingId(r.id);
+                                setForm({
+                                  project: String(r.project),
+                                  director_name: r.director_name,
+                                  direction: r.direction,
+                                  amount: r.amount,
+                                  currency: r.currency,
+                                  exchange_rate: String(Number(r.exchange_rate || defaultRate)),
+                                  payment_method: r.payment_method,
+                                  date: r.date,
+                                  notes: r.notes || "",
+                                });
+                                setShowForm(true);
+                              }}
+                              className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                            >
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                              <span>Tahrirlash</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelErr("");
+                              setCancelTarget({
+                                id: r.id,
+                                label: `Boshliq kassa #${r.id} — ${r.director_name} (${formatMoney(r.amount_uzs)} UZS)`,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
+                          >
+                            <Ban className="w-3 h-3" aria-hidden="true" />
+                            <span>Bekor</span>
+                          </button>
+                        </>
                       ) : (
                         <span className="text-[11px] text-slate-500">{r.cancel_reason}</span>
                       )}

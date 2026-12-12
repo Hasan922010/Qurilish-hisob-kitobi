@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Building2, LogIn } from "lucide-react";
+import { LogIn } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
 import { useAuthStore } from "../store/useAuthStore";
 import type { User } from "../types";
@@ -34,8 +34,15 @@ export function LoginPage() {
   return (
     <main className="min-h-screen bg-[#F3F4F6] flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-white border border-[#D1D5DB]">
-        <div className="bg-[#107C41] text-white px-5 py-4 flex items-center gap-2.5 border-b border-[#0B5C2F]">
-          <Building2 className="w-6 h-6 shrink-0" />
+        <div className="bg-[#107C41] text-white px-5 py-4 flex items-center gap-3 border-b border-[#0B5C2F]">
+          <img
+            src="/logo.svg"
+            alt=""
+            aria-hidden="true"
+            width={40}
+            height={40}
+            className="w-10 h-10 rounded-[8px] shrink-0 ring-1 ring-white/25"
+          />
           <div>
             <h1 className="font-bold text-[16px] leading-tight">BinoHisob — QurilishERP</h1>
             <p className="text-[11px] text-white">Real-Time Hisob-Kitob va Moliyaviy Nazorat</p>

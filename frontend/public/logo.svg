@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bh-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#169C53"/>
+      <stop offset="100%" stop-color="#0B5C2F"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bh-bg)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" stroke="#A7F3D0" stroke-opacity="0.35"/>
+  <!-- Tall tower + side wing (construction) -->
+  <path d="M16 49V20l14-7v36H16z" fill="#FFFFFF"/>
+  <path d="M30 23l16 7v19H30V23z" fill="#DCFCE7"/>
+  <!-- Architectural window / ledger grid -->
+  <rect x="20" y="23" width="6" height="4" rx="1" fill="#107C41"/>
+  <rect x="20" y="30" width="6" height="4" rx="1" fill="#107C41"/>
+  <rect x="20" y="37" width="6" height="4" rx="1" fill="#107C41"/>
+  <rect x="35" y="31" width="6" height="4" rx="1" fill="#0B5C2F" fill-opacity="0.85"/>
+  <rect x="35" y="38" width="6" height="4" rx="1" fill="#0B5C2F" fill-opacity="0.85"/>
+  <!-- Foundation baseline -->
+  <rect x="12" y="48" width="40" height="3.5" rx="1.75" fill="#FFFFFF"/>
+</svg>

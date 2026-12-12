@@ -1,4 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" fill="#107C41"/>
-  <path d="M7 25V9l9-4 9 4v16h-6v-6h-6v6H7zm6-11h6v-3h-6v3z" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bh-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#169C53"/>
+      <stop offset="100%" stop-color="#0B5C2F"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bh-bg)"/>
+  <path d="M16 49V20l14-7v36H16z" fill="#FFFFFF"/>
+  <path d="M30 23l16 7v19H30V23z" fill="#DCFCE7"/>
+  <rect x="20" y="23" width="6" height="4" rx="1" fill="#107C41"/>
+  <rect x="20" y="30" width="6" height="4" rx="1" fill="#107C41"/>
+  <rect x="20" y="37" width="6" height="4" rx="1" fill="#107C41"/>
+  <rect x="35" y="31" width="6" height="4" rx="1" fill="#0B5C2F" fill-opacity="0.85"/>
+  <rect x="35" y="38" width="6" height="4" rx="1" fill="#0B5C2F" fill-opacity="0.85"/>
+  <rect x="12" y="48" width="40" height="3.5" rx="1.75" fill="#FFFFFF"/>
 </svg>

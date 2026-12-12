@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
   BookOpenCheck,
-  Building2,
   CalendarDays,
   FileSpreadsheet,
   Home,
@@ -107,8 +106,15 @@ export function Layout() {
     <div className="flex flex-col h-full bg-white border-r border-[#E2E8F0] w-56 select-none">
       {/* Brand header */}
       <div className="h-12 px-3 bg-[#107C41] text-white flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <Building2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-2 min-w-0">
+          <img
+            src="/logo.svg"
+            alt=""
+            aria-hidden="true"
+            width={28}
+            height={28}
+            className="w-7 h-7 rounded-[6px] shrink-0 ring-1 ring-white/25"
+          />
           <div className="leading-tight min-w-0">
             <div className="font-bold text-[14px] tracking-tight truncate">{companyName}</div>
             <div className="text-[11px] text-white truncate">{companySubtitle}</div>

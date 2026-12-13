@@ -32,6 +32,7 @@ from apps.realtime.models import AuditAction, AuditLog
 from apps.users.models import UserRole
 from apps.warehouse.calculator import extract_plita_length_m
 from apps.warehouse.models import (
+    Material,
     MaterialCategory,
     MaterialExpense,
     MaterialIncome,
@@ -934,7 +935,11 @@ def get_dashboard_cards(
 
     categories = list(MaterialCategory.objects.filter(is_cancelled=False).order_by("display_order", "id"))
     material_cards: list[dict] = []
+    food_cat = None
     for cat in categories:
+        if cat.code == "FOOD":
+            food_cat = cat
+            continue
         code = cat.code
         inc = income_by_cat.get(code, {})
         opn = opening_by_cat.get(code, {})
@@ -974,6 +979,31 @@ def get_dashboard_cards(
                 "route": f"/materials/{code}",
             }
         )
+
+    f_inc = income_by_cat.get("FOOD", {})
+    f_opn = opening_by_cat.get("FOOD", {})
+    f_tr = transfer_in_by_cat.get("FOOD", {})
+    f_stk = stock_by_cat.get("FOOD", {})
+    food_total_qty = f_inc.get("qty", ZERO) + f_opn.get("qty", ZERO) + f_tr.get("qty", ZERO)
+    food_used_qty = used_by_cat.get("FOOD", ZERO) + transfer_out_by_cat.get("FOOD", ZERO)
+    food_total_cost = f_inc.get("total_cost", ZERO) + opening_sup_debt_by_cat.get("FOOD", ZERO) - return_debt_by_cat.get("FOOD", ZERO)
+    food_paid = paid_by_cat.get("FOOD", ZERO)
+    food_debt = food_total_cost - food_paid
+    food_products_count = Material.objects.filter(category__code="FOOD", is_cancelled=False).count()
+    food_card = {
+        "code": "OZIQ_OVQAT",
+        "kind": "food",
+        "title": "Oziq-ovqat",
+        "products_count": food_products_count,
+        "unit_label": food_cat.unit_label if food_cat else "kg",
+        "total_quantity": f"{food_total_qty:.2f}",
+        "used_quantity": f"{food_used_qty:.2f}",
+        "remaining_quantity": f"{f_stk.get('rem_qty', ZERO):.2f}",
+        "total_cost_uzs": f"{food_total_cost:.2f}",
+        "paid_uzs": f"{food_paid:.2f}",
+        "debt_uzs": f"{food_debt:.2f}",
+        "route": "/food",
+    }
 
     # Extra expenses card
     extra_expense_total = _sum(expenses_qs, "amount_uzs")
@@ -1140,6 +1170,7 @@ def get_dashboard_cards(
 
     return [
         *material_cards,
+        food_card,
         extra_card,
         payroll_card,
         house_purchase_card,
@@ -1170,6 +1201,11 @@ def get_dashboard_summary(
     mat_cost = sum((Decimal(c["total_cost_uzs"]) for c in mat_cards), ZERO)
     mat_paid = sum((Decimal(c["paid_uzs"]) for c in mat_cards), ZERO)
     mat_debt = sum((Decimal(c["debt_uzs"]) for c in mat_cards), ZERO)
+    food_card = next((c for c in cards if c["kind"] == "food"), None)
+    food_products_count = int(food_card["products_count"]) if food_card else 0
+    food_cost = Decimal(food_card["total_cost_uzs"]) if food_card else ZERO
+    food_paid = Decimal(food_card["paid_uzs"]) if food_card else ZERO
+    food_debt = Decimal(food_card["debt_uzs"]) if food_card else ZERO
     pay_card = next((c for c in cards if c["kind"] == "payroll"), None)
     ext_card = next((c for c in cards if c["kind"] == "extra_expense"), None)
     house_card = next((c for c in cards if c["kind"] == "house_purchase"), None)
@@ -1191,6 +1227,10 @@ def get_dashboard_summary(
         "materials_total_cost_uzs": f"{mat_cost:.2f}",
         "materials_paid_uzs": f"{mat_paid:.2f}",
         "materials_debt_uzs": f"{mat_debt:.2f}",
+        "food_products_count": food_products_count,
+        "food_total_cost_uzs": f"{food_cost:.2f}",
+        "food_paid_uzs": f"{food_paid:.2f}",
+        "food_debt_uzs": f"{food_debt:.2f}",
         "payroll_accrued_uzs": f"{pay_acc:.2f}",
         "payroll_paid_uzs": f"{pay_paid:.2f}",
         "payroll_debt_uzs": f"{pay_debt:.2f}",
@@ -1206,7 +1246,7 @@ def get_dashboard_summary(
         "debtors_total_uzs": deb_card["total_uzs"] if deb_card else "0.00",
         "debtors_paid_uzs": deb_card["paid_uzs"] if deb_card else "0.00",
         "debtors_remaining_uzs": deb_card["remaining_uzs"] if deb_card else "0.00",
-        "total_debt_uzs": f"{(mat_debt + pay_debt + houses_debt):.2f}",
+        "total_debt_uzs": f"{(mat_debt + food_debt + pay_debt + houses_debt):.2f}",
     }
 
     today = timezone.localdate()
@@ -1496,6 +1536,77 @@ def get_category_summary(user, category_code: str, project_id: int | None = None
     )
     paid = _sum(payments_qs, "amount_uzs")
 
+    # Per-product breakdown within this category (4 batched ORM queries)
+    inc_by_m = {
+        r["material_id"]: (r["qty"], r["sec"], r["cost"])
+        for r in incomes_qs.values("material_id").annotate(
+            qty=Coalesce(Sum("quantity"), ZERO),
+            sec=Coalesce(Sum("secondary_quantity"), ZERO),
+            cost=Coalesce(Sum("total_price_uzs"), ZERO),
+        )
+    }
+    opn_by_m = {
+        r["material_id"]: (r["qty"], r["sec"], r["val"])
+        for r in opening_stocks_qs.values("material_id").annotate(
+            qty=Coalesce(Sum("quantity"), ZERO),
+            sec=Coalesce(Sum("secondary_quantity"), ZERO),
+            val=Coalesce(Sum("total_value_uzs"), ZERO),
+        )
+    }
+    exp_by_m = {
+        r["material_id"]: r["qty"]
+        for r in expenses_qs.values("material_id").annotate(qty=Coalesce(Sum("quantity"), ZERO))
+    }
+    stk_by_m = {
+        r["material_id"]: (r["rem_qty"], r["rem_sec"], r["val"])
+        for r in stocks_qs.values("material_id").annotate(
+            rem_qty=Coalesce(Sum("quantity_remaining"), ZERO),
+            rem_sec=Coalesce(Sum("secondary_remaining"), ZERO),
+            val=Coalesce(Sum("total_value_uzs"), ZERO),
+        )
+    }
+    tr_in_by_m = (
+        {
+            r["material_id"]: (r["qty"], r["sec"])
+            for r in transfers_in_qs.values("material_id").annotate(
+                qty=Coalesce(Sum("quantity"), ZERO), sec=Coalesce(Sum("secondary_quantity"), ZERO)
+            )
+        }
+        if project_ids is not None
+        else {}
+    )
+    tr_out_by_m = (
+        {
+            r["material_id"]: r["qty"]
+            for r in transfers_out_qs.values("material_id").annotate(qty=Coalesce(Sum("quantity"), ZERO))
+        }
+        if project_ids is not None
+        else {}
+    )
+    products_out = []
+    for mat in Material.objects.filter(category=cat, is_cancelled=False).order_by("name"):
+        iq, isec, icost = inc_by_m.get(mat.id, (ZERO, ZERO, ZERO))
+        oq, osec, _ = opn_by_m.get(mat.id, (ZERO, ZERO, ZERO))
+        tiq, tisec = tr_in_by_m.get(mat.id, (ZERO, ZERO))
+        eq = exp_by_m.get(mat.id, ZERO) + tr_out_by_m.get(mat.id, ZERO)
+        rq, rsec, rval = stk_by_m.get(mat.id, (ZERO, ZERO, ZERO))
+        products_out.append(
+            {
+                "id": mat.id,
+                "name": mat.name,
+                "unit": mat.unit,
+                "secondary_unit": mat.secondary_unit,
+                "specs": mat.specs,
+                "brought_quantity": f"{(iq + oq + tiq):.2f}",
+                "brought_secondary": f"{(isec + osec + tisec):.2f}",
+                "used_quantity": f"{eq:.2f}",
+                "remaining_quantity": f"{rq:.2f}",
+                "remaining_secondary": f"{rsec:.2f}",
+                "total_cost_uzs": f"{icost:.2f}",
+                "remaining_value_uzs": f"{rval:.2f}",
+            }
+        )
+
     plita_extra = {}
     if cat.code == "PLITA":
         pm = _compute_plita_meters(
@@ -1529,6 +1640,7 @@ def get_category_summary(user, category_code: str, project_id: int | None = None
         "total_cost_uzs": f"{total_cost:.2f}",
         "paid_uzs": f"{paid:.2f}",
         "debt_uzs": f"{(total_cost - paid):.2f}",
+        "products": products_out,
         **plita_extra,
     }
 

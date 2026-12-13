@@ -14,6 +14,7 @@ import {
   Sigma,
   UserCheck,
   Users,
+  UtensilsCrossed,
   Wallet,
 } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
@@ -81,12 +82,14 @@ export function DashboardPage() {
 
   const totalCostRow =
     Number(totals?.materials_total_cost_uzs ?? 0) +
+    Number(totals?.food_total_cost_uzs ?? 0) +
     Number(totals?.payroll_accrued_uzs ?? 0) +
     Number(totals?.extra_expense_uzs ?? 0) +
     Number(totals?.houses_agreed_uzs ?? 0) +
     Number(totals?.apartment_allowance_uzs ?? 0);
   const totalPaidRow =
     Number(totals?.materials_paid_uzs ?? 0) +
+    Number(totals?.food_paid_uzs ?? 0) +
     Number(totals?.payroll_paid_uzs ?? 0) +
     Number(totals?.extra_expense_uzs ?? 0) +
     Number(totals?.houses_paid_uzs ?? 0) +
@@ -103,6 +106,16 @@ export function DashboardPage() {
       debt: Number(totals?.materials_debt_uzs ?? 0),
       route: "/materials",
       icon: Package,
+    },
+    {
+      key: "food",
+      title: "Oziq-ovqat (Kirim / Chiqim)",
+      meta: `${totals?.food_products_count ?? 0} ta mahsulot`,
+      cost: totals?.food_total_cost_uzs ?? 0,
+      paid: totals?.food_paid_uzs ?? 0,
+      debt: Number(totals?.food_debt_uzs ?? 0),
+      route: "/food",
+      icon: UtensilsCrossed,
     },
     {
       key: "payroll",
@@ -315,6 +328,14 @@ export function DashboardPage() {
                   {formatMoney(totals?.materials_debt_uzs)}
                 </span>
               </div>
+              {Number(totals?.food_debt_uzs ?? 0) > 0 && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-600">Oziq-ovqat qarzi:</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">
+                    {formatMoney(totals?.food_debt_uzs)}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between gap-2">
                 <span className="text-slate-600">Ishchi haqi qarzi:</span>
                 <span className="font-semibold text-slate-900 tabular-nums">

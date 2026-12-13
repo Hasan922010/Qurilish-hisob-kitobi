@@ -232,8 +232,8 @@ class QurilishERPTests(TestCase):
         self._auth(self.prorab)
         ok_dash = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}")
         self.assertEqual(ok_dash.status_code, status.HTTP_200_OK)
-        # 1 dynamic MaterialCategory (BETON) + 9 finance/payroll/extra/housing/director/debtors cards = 10
-        self.assertEqual(len(ok_dash.data["cards"]), 10)
+        # 1 dynamic MaterialCategory (BETON) + 1 FOOD card + 9 finance/payroll/extra/housing/director/debtors cards = 11
+        self.assertEqual(len(ok_dash.data["cards"]), 11)
         beton_card = ok_dash.data["cards"][0]
         self.assertEqual(beton_card["code"], "BETON")
         self.assertEqual(beton_card["paid_uzs"], "5000000.00")
@@ -637,7 +637,7 @@ class QurilishERPTests(TestCase):
         User.objects.all().delete()
 
         call_command("init_production", username="rootadmin", password="StrongRealPassword!99")
-        self.assertEqual(MaterialCategory.objects.count(), 11)
+        self.assertEqual(MaterialCategory.objects.count(), 12)
         self.assertEqual(User.objects.count(), 1)
         admin_user = User.objects.get(username="rootadmin")
         self.assertEqual(admin_user.role, UserRole.SUPERADMIN)
@@ -649,7 +649,7 @@ class QurilishERPTests(TestCase):
         # Running init_production again is idempotent and preserves existing password
         call_command("init_production", username="rootadmin", password="ShouldNotOverwrite!11")
         admin_user.refresh_from_db()
-        self.assertEqual(MaterialCategory.objects.count(), 11)
+        self.assertEqual(MaterialCategory.objects.count(), 12)
         self.assertEqual(User.objects.count(), 1)
         self.assertTrue(admin_user.check_password("StrongRealPassword!99"))
 
@@ -2997,6 +2997,75 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertIn("tab=houses", gs_hp.data["results"][0]["route"])
         self.assertEqual(gs_al.status_code, status.HTTP_200_OK)
         self.assertIn("tab=rent", gs_al.data["results"][0]["route"])
+
+    def test_dashboard_report_excludes_cash_bank_rows_and_food_per_product_cards(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        self._auth(self.superadmin)
+        food_cat = MaterialCategory.objects.get(code="FOOD")
+        meat = Material.objects.create(category=food_cat, name="Mol go'shti", unit="kg")
+        flour = Material.objects.create(category=food_cat, name="Un 1-nav", unit="kg")
+
+        # Income + Expense for Meat, Income only for Flour
+        self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": meat.id,
+                "supplier": self.supplier.id,
+                "quantity": "20.00",
+                "unit_price": "95000.00",
+                "date": "2026-12-13",
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/warehouse/expenses/",
+            {"project": self.proj_a.id, "material": meat.id, "quantity": "6.00", "date": "2026-12-13"},
+            format="json",
+        )
+        self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": flour.id,
+                "supplier": self.supplier.id,
+                "quantity": "50.00",
+                "unit_price": "8000.00",
+                "date": "2026-12-13",
+            },
+            format="json",
+        )
+
+        # Dashboard separates FOOD into its own card and keeps materials_count for construction only (BETON + ARMATURA = 2)
+        dash = self.client.get("/api/finance/dashboard/").data
+        self.assertEqual(dash["summary_totals"]["materials_count"], 2)
+        self.assertEqual(dash["summary_totals"]["food_products_count"], 2)
+        self.assertEqual(Decimal(dash["summary_totals"]["food_total_cost_uzs"]), Decimal("2300000.00"))
+        food_card = next(c for c in dash["cards"] if c["kind"] == "food")
+        self.assertEqual(food_card["route"], "/food")
+
+        # Category summary returns separate per-product accounting cards for FOOD
+        cat_sum = self.client.get("/api/finance/category-summary/FOOD/").data
+        prods = {p["name"]: p for p in cat_sum["products"]}
+        self.assertEqual(prods["Mol go'shti"]["brought_quantity"], "20.00")
+        self.assertEqual(prods["Mol go'shti"]["used_quantity"], "6.00")
+        self.assertEqual(prods["Mol go'shti"]["remaining_quantity"], "14.00")
+        self.assertEqual(prods["Mol go'shti"]["total_cost_uzs"], "1900000.00")
+        self.assertEqual(prods["Un 1-nav"]["brought_quantity"], "50.00")
+        self.assertEqual(prods["Un 1-nav"]["remaining_quantity"], "50.00")
+
+        # Dashboard Excel report omits Naqd puli & Shotdan o'tkazilgan pul rows, includes Oziq-ovqat
+        xls_res = self.client.get("/api/reports/export/excel/?report=dashboard")
+        self.assertEqual(xls_res.status_code, status.HTTP_200_OK)
+        wb = load_workbook(BytesIO(xls_res.content))
+        ws = wb.active
+        titles = [row[1] for row in ws.iter_rows(values_only=True) if row and len(row) > 1]
+        self.assertIn("Oziq-ovqat", titles)
+        self.assertNotIn("Naqd puli", titles)
+        self.assertNotIn("Shotdan o'tkazilgan pul", titles)
+
 
 
 

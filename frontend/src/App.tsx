@@ -135,7 +135,9 @@ export function App() {
           >
             <Route index element={<DashboardPage />} />
             <Route path="materials" element={<LazyRoute><MaterialsHubPage /></LazyRoute>} />
+            <Route path="materials/FOOD" element={<Navigate to="/food" replace />} />
             <Route path="materials/:code" element={<LazyRoute><MaterialCategoryPage /></LazyRoute>} />
+            <Route path="food" element={<LazyRoute><MaterialCategoryPage lockedCode="FOOD" /></LazyRoute>} />
             <Route path="calculator" element={<LazyRoute><MaterialCalculatorPage /></LazyRoute>} />
             <Route path="monthly-charts" element={<LazyRoute><MonthlyChartsPage /></LazyRoute>} />
             <Route path="daily-expenses" element={<LazyRoute><DailyExpensesPage /></LazyRoute>} />

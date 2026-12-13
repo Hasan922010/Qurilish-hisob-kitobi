@@ -20,6 +20,7 @@ BASE_CATEGORIES = [
     ("QOSHIMCHA_MAT", "Qo'shimcha materiallar (1)", "dona", "", 9),
     ("QOSHIMCHA_MAT_2", "Qo'shimcha materiallar (2)", "dona", "", 10),
     ("QURILISH_MAX", "Qurilish mahsulotlari", "dona", "", 11),
+    ("FOOD", "Oziq-ovqat", "kg", "dona", 12),
 ]
 
 

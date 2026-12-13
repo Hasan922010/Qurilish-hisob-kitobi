@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, ClipboardCheck, Download, FileText, Minus, Plus, RotateCcw, Search } from "lucide-react";
+import { ArrowLeft, Ban, ClipboardCheck, Download, FileText, Minus, Package, Plus, RotateCcw, Search, UtensilsCrossed } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { QuickCatalogModal } from "../components/CatalogSelect";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
@@ -31,8 +32,10 @@ import type {
 
 type SubTab = "incomes" | "expenses" | "transfers" | "payments" | "returns" | "audits";
 
-export function MaterialCategoryPage() {
-  const { code = "BETON" } = useParams();
+export function MaterialCategoryPage({ lockedCode }: { lockedCode?: string } = {}) {
+  const { code: paramCode = "BETON" } = useParams();
+  const code = lockedCode ?? paramCode;
+  const isFood = code === "FOOD";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
@@ -46,6 +49,8 @@ export function MaterialCategoryPage() {
   const matExportParams = { report: "material", category: code, project: selectedProjectId, date_from: dateFrom, date_to: dateTo };
   const matSuffix = periodFileSuffix(period);
   const [supplierId, setSupplierId] = useState("");
+  const [selectedMaterialId, setSelectedMaterialId] = useState<string>("");
+  const [createMatOpen, setCreateMatOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
   const [ordering, setOrdering] = useState("");
@@ -131,6 +136,7 @@ export function MaterialCategoryPage() {
   const baseParams = {
     page,
     category_code: code,
+    material: selectedMaterialId || undefined,
     project: selectedProjectId || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
@@ -140,7 +146,7 @@ export function MaterialCategoryPage() {
   };
 
   const { data: incomesData, isLoading: loadingIncomes } = useQuery<Paginated<MaterialIncome>>({
-    queryKey: ["material-incomes", code, selectedProjectId, dateFrom, dateTo, supplierId, search, ordering, showCancelled, page],
+    queryKey: ["material-incomes", code, selectedMaterialId, selectedProjectId, dateFrom, dateTo, supplierId, search, ordering, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/warehouse/incomes/", {
@@ -151,19 +157,20 @@ export function MaterialCategoryPage() {
   });
 
   const { data: expensesData } = useQuery<Paginated<MaterialExpense>>({
-    queryKey: ["material-expenses", code, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
+    queryKey: ["material-expenses", code, selectedMaterialId, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
     queryFn: async () => (await apiClient.get("/warehouse/expenses/", { params: baseParams })).data,
     enabled: tab === "expenses",
   });
 
   const { data: transfersData } = useQuery<Paginated<MaterialTransfer>>({
-    queryKey: ["material-transfers", code, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
+    queryKey: ["material-transfers", code, selectedMaterialId, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/warehouse/transfers/", {
           params: {
             page,
             category_code: code,
+            material: selectedMaterialId || undefined,
             project: selectedProjectId || undefined,
             date_from: dateFrom || undefined,
             date_to: dateTo || undefined,
@@ -291,17 +298,21 @@ export function MaterialCategoryPage() {
       <div className="surface-card p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => navigate("/materials")}
-              className="excel-btn-secondary"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Qurilish mahsulotlari</span>
-            </button>
+            {!lockedCode && (
+              <button
+                type="button"
+                onClick={() => navigate("/materials")}
+                className="excel-btn-secondary"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Qurilish mahsulotlari</span>
+              </button>
+            )}
             <div>
               <h1 className="text-[16px] font-bold text-gray-900">
-                {summary?.category.name ?? code} — Ombor va Hisob-Kitob Jadvali
+                {isFood
+                  ? "Oziq-ovqat — Kirim, Chiqim va Mahsulotlar Hisob-Kitobi"
+                  : `${summary?.category.name ?? code} — Ombor va Hisob-Kitob Jadvali`}
               </h1>
               <p className="text-[11px] text-gray-600">
                 O&apos;lchov birligi: <strong>{summary?.category.unit_label || "-"}</strong>
@@ -310,22 +321,37 @@ export function MaterialCategoryPage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <select
-              id="mat-category-switcher"
-              name="category_switcher"
-              aria-label="Boshqa material kategoriyasiga o'tish"
-              value={code}
-              onChange={(e) => navigate(`/materials/${e.target.value}`)}
-              className="excel-input text-[12px]"
-            >
-              {(categories ?? []).map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            {!lockedCode && (
+              <select
+                id="mat-category-switcher"
+                name="category_switcher"
+                aria-label="Boshqa material kategoriyasiga o'tish"
+                value={code}
+                onChange={(e) => {
+                  setSelectedMaterialId("");
+                  navigate(`/materials/${e.target.value}`);
+                }}
+                className="excel-input text-[12px]"
+              >
+                {(categories ?? [])
+                  .filter((c) => c.code !== "FOOD")
+                  .map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            )}
             {canWrite && (
               <>
+                <button
+                  type="button"
+                  onClick={() => setCreateMatOpen(true)}
+                  className="excel-btn-secondary"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
+                  <span>{isFood ? "Yangi mahsulot" : "Yangi tur"}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => navigate(`/operator-desk?tab=income&category=${code}&mode=form`)}
@@ -494,6 +520,112 @@ export function MaterialCategoryPage() {
           <div className="text-[10.5px] text-slate-500 mt-0.5">Alohida to&apos;lovlar bilan</div>
         </div>
       </div>
+
+      {/* Per-Product Cards (Oziq-ovqat: every product shown as its own accounting card) */}
+      {isFood && (
+        <section className="surface-card">
+          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold text-[13px] text-slate-900">
+              Oziq-ovqat mahsulotlari bo&apos;yicha hisob-kitob ({summary?.products?.length ?? 0} ta mahsulot)
+            </h2>
+            <div className="flex items-center gap-2 text-[11px] text-slate-600">
+              {selectedMaterialId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMaterialId("");
+                    setPage(1);
+                  }}
+                  className="text-[#107C41] font-semibold hover:underline"
+                >
+                  Filtrni tozalash (Barcha mahsulotlar)
+                </button>
+              )}
+              <span>Jadvalni filtrlash uchun mahsulot kartasini bosing</span>
+            </div>
+          </div>
+          {!summary?.products || summary.products.length === 0 ? (
+            <div className="p-6 text-center text-[12.5px] text-slate-600 space-y-2">
+              <p>Hozircha oziq-ovqat mahsulotlari kiritilmagan.</p>
+              {canWrite && (
+                <button type="button" onClick={() => setCreateMatOpen(true)} className="excel-btn-primary">
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Birinchi oziq-ovqat mahsulotini qo&apos;shish</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {summary.products.map((prod) => {
+                const isSelected = selectedMaterialId === String(prod.id);
+                const ProductIcon = isFood ? UtensilsCrossed : Package;
+                return (
+                  <button
+                    key={prod.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setPage(1);
+                      setSelectedMaterialId((prev) => (prev === String(prod.id) ? "" : String(prod.id)));
+                    }}
+                    className={`text-left rounded-[6px] border p-3 transition-colors flex flex-col justify-between gap-2 ${
+                      isSelected
+                        ? "border-[#107C41] bg-[#ECFDF5]/60 ring-2 ring-[#107C41]"
+                        : "border-[#E2E8F0] bg-white hover:border-[#107C41]"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-[5px] bg-[#ECFDF5] text-[#107C41] flex items-center justify-center shrink-0">
+                          <ProductIcon className="w-4 h-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[13px] text-slate-900 truncate">{prod.name}</div>
+                          <div className="text-[11px] text-slate-600 truncate">
+                            Birlik: {prod.unit}
+                            {prod.specs ? ` · ${prod.specs}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#107C41] text-white text-[10px] font-semibold">
+                          Tanlangan
+                        </span>
+                      )}
+                    </div>
+                    <div className="pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px]">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-600">Kirim (Olib kelingan):</span>
+                        <span className="font-semibold text-slate-900 tabular-nums">
+                          {formatQty(prod.brought_quantity)} {prod.unit}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-600">Chiqim (Sarf):</span>
+                        <span className="font-semibold text-[#B91C1C] tabular-nums">
+                          {formatQty(prod.used_quantity)} {prod.unit}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-600">Omborda qoldiq:</span>
+                        <span className="font-bold text-[#107C41] tabular-nums">
+                          {formatQty(prod.remaining_quantity)} {prod.unit}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-600">Jami xarid summasi:</span>
+                        <span className="font-semibold text-slate-900 tabular-nums">
+                          {formatMoney(prod.total_cost_uzs)}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Excel Sub-Tabs */}
       <div className="flex flex-wrap border-b border-[#D1D5DB] gap-1" role="tablist" aria-label="Material bo'limlari">
@@ -1303,6 +1435,16 @@ export function MaterialCategoryPage() {
           if (cancelTarget) {
             cancelMutation.mutate({ endpoint: cancelTarget.endpoint, reason });
           }
+        }}
+      />
+
+      <QuickCatalogModal
+        open={createMatOpen}
+        kind="material"
+        defaultCategoryCode={code}
+        onClose={() => setCreateMatOpen(false)}
+        onCreated={() => {
+          queryClient.invalidateQueries();
         }}
       />
     </div>

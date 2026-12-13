@@ -436,7 +436,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
     t_debt = Decimal("0.00")
     for idx, card in enumerate(summary["cards"], start=1):
         kind = card["kind"]
-        if kind == "material":
+        if kind in ("material", "food"):
             qty = f"{card['total_quantity']} {card['unit_label']} (Qoldiq: {card['remaining_quantity']})"
             paid = Decimal(card["paid_uzs"])
             debt = Decimal(card["debt_uzs"])
@@ -485,6 +485,8 @@ def _build_report_rows(request, *, for_pdf: bool = False):
                     Decimal(card["total_uzs"]),
                 ]
             )
+        elif kind in ("finance_cash", "finance_bank"):
+            continue
         elif kind == "finance_total":
             rows.append(
                 [

@@ -445,6 +445,21 @@ export interface MaterialCard {
   route: string;
 }
 
+export interface FoodCard {
+  code: "OZIQ_OVQAT";
+  kind: "food";
+  title: string;
+  products_count: number;
+  unit_label: string;
+  total_quantity: string;
+  used_quantity: string;
+  remaining_quantity: string;
+  total_cost_uzs: string;
+  paid_uzs: string;
+  debt_uzs: string;
+  route: string;
+}
+
 export interface ExtraExpenseCard {
   code: "QOSHIMCHA_XARAJAT";
   kind: "extra_expense";
@@ -525,6 +540,7 @@ export interface DebtorsCard {
 
 export type DashboardCard =
   | MaterialCard
+  | FoodCard
   | ExtraExpenseCard
   | PayrollCard
   | HousePurchaseCard
@@ -551,6 +567,10 @@ export interface DashboardSummaryTotals {
   materials_total_cost_uzs: string;
   materials_paid_uzs: string;
   materials_debt_uzs: string;
+  food_products_count?: number;
+  food_total_cost_uzs?: string;
+  food_paid_uzs?: string;
+  food_debt_uzs?: string;
   payroll_accrued_uzs: string;
   payroll_paid_uzs: string;
   payroll_debt_uzs: string;
@@ -706,6 +726,21 @@ export interface DashboardResponse {
   project_comparison: ProjectComparisonRow[];
 }
 
+export interface CategoryProductCard {
+  id: number;
+  name: string;
+  unit: string;
+  secondary_unit: string;
+  specs: string;
+  brought_quantity: string;
+  brought_secondary: string;
+  used_quantity: string;
+  remaining_quantity: string;
+  remaining_secondary: string;
+  total_cost_uzs: string;
+  remaining_value_uzs: string;
+}
+
 export interface CategorySummaryResponse {
   category: {
     id: number;
@@ -725,6 +760,7 @@ export interface CategorySummaryResponse {
   total_cost_uzs: string;
   paid_uzs: string;
   debt_uzs: string;
+  products?: CategoryProductCard[];
 }
 
 export interface DailyExpenseItem {

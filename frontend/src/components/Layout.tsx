@@ -19,6 +19,7 @@ import {
   Settings,
   ShieldCheck,
   Users,
+  UtensilsCrossed,
   Wallet,
   X,
 } from "lucide-react";
@@ -56,6 +57,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Ombor va Materiallar",
     items: [
       { to: "/materials", label: "Qurilish mahsulotlari", icon: Package },
+      { to: "/food", label: "Oziq-ovqat", icon: UtensilsCrossed },
       { to: "/calculator", label: "Kalkulyator", icon: Calculator },
     ],
   },
@@ -90,6 +92,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/": "Asosiy panel",
   "/operator-desk": "1C Kirim / Chiqim",
   "/materials": "Qurilish mahsulotlari",
+  "/food": "Oziq-ovqat",
   "/calculator": "Kalkulyator",
   "/daily-expenses": "Kunlik xarajat",
   "/director-cash": "Boshliqlar kassa",
@@ -220,10 +223,10 @@ export function Layout() {
     for (const cat of categories) {
       items.push({
         id: `cat:${cat.code}`,
-        group: "Material",
+        group: cat.code === "FOOD" ? "Oziq-ovqat" : "Material",
         label: cat.name,
         keywords: cat.code,
-        onSelect: () => navigate(`/materials/${cat.code}`),
+        onSelect: () => navigate(cat.code === "FOOD" ? "/food" : `/materials/${cat.code}`),
       });
     }
     for (const proj of projects) {

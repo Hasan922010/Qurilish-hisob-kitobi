@@ -109,6 +109,19 @@ DOC_TYPE_PREFIXES = {
     DocumentType.ALLOWANCE: "KP",
 }
 
+DOC_REL_MAP = {
+    DocumentType.INCOME: "incomes",
+    DocumentType.EXPENSE: "expenses",
+    DocumentType.TRANSFER: "transfers",
+    DocumentType.PAYMENT: "supplier_payments",
+    DocumentType.PAYROLL: "payrolls",
+    DocumentType.EXTRA: "project_expenses",
+    DocumentType.REVENUE: "project_revenues",
+    DocumentType.HOUSE_PURCHASE: "house_purchases",
+    DocumentType.HOUSE_PAYMENT: "house_payments",
+    DocumentType.ALLOWANCE: "apartment_allowances",
+}
+
 
 class DocumentGroup(TrackedModel):
     """1C hujjat sarlavhasi (ko'p qatorli hujjat, qoralama/o'tkazish va ketma-ket raqamlash)."""

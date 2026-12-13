@@ -41,4 +41,8 @@ test("shiftPeriod steps cleanly across days, weeks, months, and years", () => {
   const yr = buildPeriod("year", "2026-06-01");
   assert.equal(shiftPeriod(yr, -1).dateFrom, "2025-01-01");
   assert.equal(periodFileSuffix(wk), "2026-12-07_2026-12-13");
+
+  // Switching down from year containing today picks today as day/week anchor
+  const today = "2026-12-13";
+  assert.deepEqual(buildPeriod("day", today), { mode: "day", dateFrom: "2026-12-13", dateTo: "2026-12-13" });
 });

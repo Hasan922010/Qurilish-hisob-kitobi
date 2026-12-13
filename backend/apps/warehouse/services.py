@@ -370,7 +370,13 @@ def create_material_expense(validated_data: dict, user) -> MaterialExpense:
         )
 
     unit_cost = stock.average_unit_price_uzs
-    total_cost_uzs = quantize_money(quantity * unit_cost)
+    # On full depletion, consume the exact remaining valuation so OSV closes cleanly to 0.00
+    if stock.quantity_remaining == quantity:
+        total_cost_uzs = stock.total_value_uzs
+        if stock.secondary_remaining > 0 and secondary_qty is not None:
+            secondary_qty = stock.secondary_remaining
+    else:
+        total_cost_uzs = min(stock.total_value_uzs, quantize_money(quantity * unit_cost))
 
     expense = MaterialExpense.objects.create(
         **payload,
@@ -379,15 +385,7 @@ def create_material_expense(validated_data: dict, user) -> MaterialExpense:
         created_by=user,
     )
 
-    stock.quantity_remaining = stock.quantity_remaining - quantity
-    if secondary_qty:
-        stock.secondary_remaining = max(Decimal("0.00"), stock.secondary_remaining - secondary_qty)
-    if stock.quantity_remaining == 0:
-        stock.secondary_remaining = Decimal("0.00")
-        stock.total_value_uzs = Decimal("0.00")
-    else:
-        stock.total_value_uzs = max(Decimal("0.00"), quantize_money(stock.total_value_uzs - total_cost_uzs))
-    stock.save()
+    _apply_stock_out(stock, quantity, secondary_qty, total_cost_uzs)
 
     low_alert = None
     if material.min_stock_alert > 0 and stock.quantity_remaining <= material.min_stock_alert:

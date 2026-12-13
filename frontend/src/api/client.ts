@@ -99,7 +99,7 @@ export async function downloadReport(
     document.body.appendChild(a);
     a.click();
     a.remove();
-    window.URL.revokeObjectURL(url);
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
   } catch (err) {
     let msg = extractErrorMessage(err);
     if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {

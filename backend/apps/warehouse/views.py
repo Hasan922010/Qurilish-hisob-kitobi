@@ -561,15 +561,21 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = DocumentGroup.objects.select_related("project", "secondary_project", "created_by")
+        req = getattr(self, "request", None)
+        doc_type = (req.query_params.get("doc_type") or "").strip().upper() if req else ""
         if self.action == "list":
-            req = getattr(self, "request", None)
-            doc_type = (req.query_params.get("doc_type") or "").strip().upper() if req else ""
             if doc_type in self._DOC_PREFETCH_MAP:
                 qs = qs.prefetch_related(*self._DOC_PREFETCH_MAP[doc_type])
             else:
                 all_prefetches = tuple(p for prefs in self._DOC_PREFETCH_MAP.values() for p in prefs)
                 qs = qs.prefetch_related(*all_prefetches)
-        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+        user = self.request.user
+        from apps.users.models import UserRole
+
+        if user.is_authenticated and user.role == UserRole.PROJECT_MANAGER and doc_type == "TRANSFER":
+            allowed_ids = list(user.assigned_projects.values_list("id", flat=True))
+            return qs.filter(Q(project_id__in=allowed_ids) | Q(secondary_project_id__in=allowed_ids))
+        return scope_queryset(qs, user, project_field="project", operator_own_only=True)
 
     _CHILD_SELECT_MAP = {
         "INCOME": ("project", "material__category", "supplier", "created_by", "doc_group"),
@@ -591,8 +597,10 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
 
         ser_cls, rel_name, _, _ = CHILD_MODEL_CONFIG.get(group.doc_type, (None, None, None, None))
         children_data = []
-        if ser_cls and rel_name and group.status == "POSTED":
-            children = getattr(group, rel_name).filter(is_cancelled=False)
+        if ser_cls and rel_name and (group.status == "POSTED" or group.is_cancelled):
+            children = getattr(group, rel_name).all()
+            if not group.is_cancelled:
+                children = children.filter(is_cancelled=False)
             selects = self._CHILD_SELECT_MAP.get(group.doc_type)
             if selects:
                 children = children.select_related(*selects)

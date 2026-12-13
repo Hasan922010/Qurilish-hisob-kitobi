@@ -3,6 +3,7 @@ from django.db.models import Sum
 from django.db.models.functions import Coalesce
 from rest_framework import serializers
 from apps.warehouse.models import (
+    DOC_REL_MAP,
     DocumentGroup,
     InventoryAudit,
     Material,
@@ -409,18 +410,17 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
-    _REL_MAP = {
-        "INCOME": "incomes",
-        "EXPENSE": "expenses",
-        "TRANSFER": "transfers",
-        "PAYMENT": "supplier_payments",
-        "PAYROLL": "payrolls",
-        "EXTRA": "project_expenses",
-        "REVENUE": "project_revenues",
-        "HOUSE_PURCHASE": "house_purchases",
-        "HOUSE_PAYMENT": "house_payments",
-        "ALLOWANCE": "apartment_allowances",
-    }
+    _REL_MAP = DOC_REL_MAP
+
+    def validate_rows_payload(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Qatorlar ro'yxat ko'rinishida bo'lishi kerak.")
+        if len(value) > 500:
+            raise serializers.ValidationError("Bitta hujjatda maksimal 500 ta qator bo'lishi mumkin.")
+        for row in value:
+            if not isinstance(row, dict):
+                raise serializers.ValidationError("Har bir qator obyekt ko'rinishida bo'lishi kerak.")
+        return value
 
     def _active_children(self, obj):
         rel = self._REL_MAP.get(obj.doc_type)

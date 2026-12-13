@@ -32,20 +32,69 @@ def extract_plita_length_m(
     material_name: str = "",
 ) -> Decimal:
     """Resolve one Plita piece length in meters from size_spec ('600x120', '6000x1200', '6.0x1.2m', 'PK 60-12') or standard_length_m."""
-    for idx, text in enumerate((size_spec or "", material_name or "")):
-        m = re.search(r"(\d+(?:[.,]\d+)?)", text)
-        if m:
-            raw = Decimal(m.group(1).replace(",", "."))
+    spec_text = (size_spec or "").strip()
+    if not spec_text and fallback_len is not None and Decimal(fallback_len) > D_ZERO:
+        return Decimal(fallback_len)
+
+    def _scale_num(raw: Decimal) -> Decimal:
+        if raw >= D_1000:
+            return _q(raw / D_1000, 3)
+        if raw >= Decimal("100"):
+            return _q(raw / Decimal("100"), 3)
+        if raw > Decimal("25"):
+            return _q(raw / Decimal("10"), 3)
+        if raw > D_ZERO:
+            return _q(raw, 3)
+        return D_ZERO
+
+    for idx, text in enumerate((spec_text, material_name or "")):
+        if idx == 1 and fallback_len is not None and Decimal(fallback_len) > D_ZERO:
+            return Decimal(fallback_len)
+        if not text:
+            continue
+        # 1. Explicit dimension pairs (e.g. 800x6000, 600x120, 4.8x1.2m): use longest side
+        pair = re.search(
+            r"(\d+(?:[.,]\d+)?)\s*[xх*×]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|sm|metr|m)?",
+            text,
+            re.IGNORECASE,
+        )
+        if pair:
+            a = Decimal(pair.group(1).replace(",", "."))
+            b = Decimal(pair.group(2).replace(",", "."))
+            unit = (pair.group(3) or "").lower()
+            longest = max(a, b)
+            if unit == "mm":
+                return _q(longest / D_1000, 3)
+            if unit in ("cm", "sm"):
+                return _q(longest / Decimal("100"), 3)
+            if unit in ("m", "metr"):
+                return _q(longest, 3)
+            return _scale_num(longest)
+        # 2. Explicit unit suffix on single value (e.g. '1800mm', '4.2m')
+        u_match = re.search(r"(\d+(?:[.,]\d+)?)\s*(mm|cm|sm|metr|m)\b", text, re.IGNORECASE)
+        if u_match:
+            val = Decimal(u_match.group(1).replace(",", "."))
+            unit = u_match.group(2).lower()
+            if unit == "mm":
+                return _q(val / D_1000, 3)
+            if unit in ("cm", "sm"):
+                return _q(val / Decimal("100"), 3)
+            return _q(val, 3)
+        # 3. Slab series prefix (e.g. 'PK 18-12', 'PK 60-12' -> decimeters when 2 digits)
+        pk_match = re.search(r"(?:PK|PB|ПК|ПБ)\s*[-№]?\s*(\d{2,4})", text, re.IGNORECASE)
+        if pk_match:
+            raw = Decimal(pk_match.group(1))
             if raw >= D_1000:
                 return _q(raw / D_1000, 3)
             if raw >= Decimal("100"):
                 return _q(raw / Decimal("100"), 3)
-            if raw > Decimal("25"):
-                return _q(raw / Decimal("10"), 3)
-            if raw > D_ZERO:
-                return _q(raw, 3)
-        if idx == 0 and fallback_len is not None and Decimal(fallback_len) > D_ZERO:
-            return Decimal(fallback_len)
+            return _q(raw / Decimal("10"), 3)
+        # 4. Generic numeric fallback
+        m = re.search(r"(\d+(?:[.,]\d+)?)", text)
+        if m:
+            scaled = _scale_num(Decimal(m.group(1).replace(",", ".")))
+            if scaled > D_ZERO:
+                return scaled
     return Decimal(fallback_len) if fallback_len and Decimal(fallback_len) > D_ZERO else D_ZERO
 
 

@@ -84,6 +84,7 @@ class LoginView(TokenObtainPairView):
 
 class RefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
+    throttle_scope = "login"
 
     def post(self, request, *args, **kwargs):
         raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME) or request.data.get("refresh")
@@ -337,7 +338,7 @@ class LoadDemoDataView(APIView):
                 {"detail": "Bazadagi mavjud test yozuvlarni avval tozalang, so'ngra namuna (demo) yuklang."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        call_command("seed_data")
+        call_command("seed_data", random_passwords=not settings.DEBUG)
         return Response(
             {"detail": "Namuna (demo) ma'lumotlar sinov uchun yuklandi!"},
             status=status.HTTP_200_OK,

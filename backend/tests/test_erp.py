@@ -1452,20 +1452,30 @@ class WebSocketAuthTests(TransactionTestCase):
         raw_jwt = str(AccessToken.for_user(self.operator))
 
         async def _run():
+            orig = [(b"origin", b"http://localhost")]
+            # 0. Disallowed Origin rejected by AllowedHostsOriginValidator
+            bad_origin = WebsocketCommunicator(
+                asgi_app,
+                f"/ws/dashboard/?ticket={op_ticket}",
+                headers=[(b"origin", b"https://evil.example")],
+            )
+            connected, _ = await bad_origin.connect()
+            self.assertFalse(connected)
+
             # 1. Anonymous rejected with 4001
-            anon = WebsocketCommunicator(asgi_app, "/ws/dashboard/")
+            anon = WebsocketCommunicator(asgi_app, "/ws/dashboard/", headers=orig)
             connected, code = await anon.connect()
             self.assertFalse(connected)
             self.assertEqual(code, 4001)
 
             # 2. Raw JWT in ?token= is rejected (must use opaque ?ticket=)
-            raw_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?token={raw_jwt}")
+            raw_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?token={raw_jwt}", headers=orig)
             connected, code = await raw_comm.connect()
             self.assertFalse(connected)
             self.assertEqual(code, 4001)
 
             # 3. Operator single-use ticket connects and joins private operator_<id> group
-            op_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?ticket={op_ticket}")
+            op_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?ticket={op_ticket}", headers=orig)
             connected, _ = await op_comm.connect()
             self.assertTrue(connected)
             msg = await op_comm.receive_json_from()
@@ -1473,13 +1483,15 @@ class WebSocketAuthTests(TransactionTestCase):
             await op_comm.disconnect()
 
             # 4. Reusing the same ticket is rejected (single-use)
-            reuse_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?ticket={op_ticket}")
+            reuse_comm = WebsocketCommunicator(asgi_app, f"/ws/dashboard/?ticket={op_ticket}", headers=orig)
             connected, code = await reuse_comm.connect()
             self.assertFalse(connected)
             self.assertEqual(code, 4001)
 
             # 5. Prorab rejected from unassigned project with 4003
-            pm_bad = WebsocketCommunicator(asgi_app, f"/ws/projects/{self.proj_b.id}/?ticket={pm_ticket}")
+            pm_bad = WebsocketCommunicator(
+                asgi_app, f"/ws/projects/{self.proj_b.id}/?ticket={pm_ticket}", headers=orig
+            )
             connected, code = await pm_bad.connect()
             self.assertFalse(connected)
             self.assertEqual(code, 4003)
@@ -2723,6 +2735,109 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         m250_row = next((r for r in osv_rows if r[2] == "Beton M250"), None)
         self.assertIsNotNone(m250_row)
         self.assertEqual(m250_row[6], Decimal("4.00"))
+
+    def test_security_reconciliation_plita_and_cyrillic_pdf_fixes(self):
+        from apps.finance.services import get_dashboard_summary
+        from apps.warehouse.calculator import extract_plita_length_m
+        from apps.warehouse.document_service import sync_document_group
+        from apps.warehouse.models import DocumentGroup, MaterialCategory, MaterialReturn, ReturnRefundMethod
+
+        # 1. extract_plita_length_m handles short PK series (PK 18-12 -> 1.8m) and width-first mm (800x6000 -> 6.0m)
+        self.assertEqual(extract_plita_length_m("PK 18-12", None, ""), Decimal("1.800"))
+        self.assertEqual(extract_plita_length_m("800x6000", None, ""), Decimal("6.000"))
+        self.assertEqual(extract_plita_length_m("600x120", None, ""), Decimal("6.000"))
+        self.assertEqual(extract_plita_length_m("", Decimal("4.800"), "Plita PK 48-12-8"), Decimal("4.800"))
+
+        # 2. Operator isolation and project consistency in sync_document_group(extra_rows)
+        self._auth(self.operator)
+        res = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-11",
+                "currency": "UZS",
+                "payment_method": "CASH",
+                "items": [
+                    {
+                        "material": self.mat_beton.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "5.00",
+                        "unit_price": "400000.00",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        grp = DocumentGroup.objects.get(pk=res.data["doc_group"])
+        other_op = User.objects.create_user("op_sec", password="password123", role=UserRole.OPERATOR)
+        with self.assertRaises(Exception):
+            sync_document_group(
+                grp,
+                extra_rows=[{"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "1", "unit_price": "100"}],
+                user=other_op,
+            )
+        # Attempted project override inside header_payload must still bind child row to group.project (proj_a)
+        proj_other = ConstructionProject.objects.create(name="Boshqa", code="OTH-1", start_date=date(2026, 1, 1))
+        sync_document_group(
+            grp,
+            header_data={"project": proj_other.id},
+            extra_rows=[{"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "1.00", "unit_price": "400000.00"}],
+            user=self.operator,
+        )
+        self.assertEqual(grp.incomes.filter(project=proj_other).count(), 0)
+        self.assertEqual(grp.incomes.filter(project=self.proj_a).count(), 2)
+
+        # 3. Cancelled DocumentGroup retrieve() still returns its cancelled child rows matching rows_count
+        self._auth(self.superadmin)
+        self.client.post(f"/api/warehouse/documents/{grp.id}/cancel/", {"cancel_reason": "Tekshiruv"}, format="json")
+        det_cancelled = self.client.get(f"/api/warehouse/documents/{grp.id}/")
+        self.assertEqual(det_cancelled.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(det_cancelled.data["children"]), 2)
+
+        # 4. Dashboard summary_totals vs project_comparison debt parity after DEBT_REDUCTION return
+        cat_plita, _ = MaterialCategory.objects.get_or_create(code="PLITA", defaults={"name": "Plita"})
+        self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "10.00",
+                "unit_price": "500000.00",
+                "date": "2026-12-12",
+            },
+            format="json",
+        )
+        MaterialReturn.objects.create(
+            project=self.proj_a,
+            material=self.mat_beton,
+            supplier=self.supplier,
+            quantity=Decimal("2.00"),
+            unit_price_uzs=Decimal("500000.00"),
+            refund_method=ReturnRefundMethod.DEBT_REDUCTION,
+            date="2026-12-12",
+            created_by=self.superadmin,
+        )
+        dash = get_dashboard_summary(self.superadmin)
+        comp_debt_sum = sum(Decimal(p["total_debt_uzs"]) for p in dash["project_comparison"])
+        self.assertEqual(comp_debt_sum, Decimal(dash["summary_totals"]["total_debt_uzs"]))
+
+        # 5. PdfExportView handles Cyrillic Uzbek characters cleanly
+        from apps.finance.models import ProjectExpense
+
+        ProjectExpense.objects.create(
+            project=self.proj_a,
+            category="FOOD",
+            title="Қурилиш Ўзбек Ғишт Ҳисоби",
+            amount=Decimal("50000.00"),
+            date="2026-12-13",
+            created_by=self.superadmin,
+        )
+        pdf_res = self.client.get("/api/reports/export/pdf/?report=daily&date=2026-12-13")
+        self.assertEqual(pdf_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(pdf_res["Content-Type"], "application/pdf")
+
 
 
 

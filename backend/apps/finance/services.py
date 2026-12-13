@@ -1124,7 +1124,7 @@ def get_dashboard_cards(
         "kind": "finance_cash",
         "title": "Naqd puli",
         "expense_uzs": f"{cash_expense:.2f}",
-        "revenue_uzs": f"{cash_revenue + dp_c:.2f}",
+        "revenue_uzs": f"{cash_revenue + dp_c + ret_refund_c:.2f}",
         "balance_uzs": f"{cash_balance:.2f}",
         "route": "/daily-expenses",
     }
@@ -1133,7 +1133,7 @@ def get_dashboard_cards(
         "kind": "finance_bank",
         "title": "Shotdan o'tkazilgan pul",
         "expense_uzs": f"{bank_expense:.2f}",
-        "revenue_uzs": f"{bank_revenue + dp_b:.2f}",
+        "revenue_uzs": f"{bank_revenue + dp_b + ret_refund_b:.2f}",
         "balance_uzs": f"{bank_balance:.2f}",
         "route": "/daily-expenses",
     }
@@ -1230,6 +1230,34 @@ def get_dashboard_summary(
 
     incomes_by_p = _grouped(MaterialIncome, "total_price_uzs")
     open_sup_by_p = _grouped(OpeningSupplierDebt, "amount_uzs")
+    ret_qs = _apply_date_range(
+        MaterialReturn.objects.filter(
+            project_id__in=pids,
+            is_cancelled=False,
+            refund_method=ReturnRefundMethod.DEBT_REDUCTION,
+        ),
+        date_from,
+        date_to,
+    )
+    if operator_user is not None:
+        ret_qs = ret_qs.filter(created_by=operator_user)
+    returns_debt_by_p = {
+        r["project_id"]: r["s"] for r in ret_qs.values("project_id").annotate(s=Coalesce(Sum("total_uzs"), ZERO))
+    }
+    ret_cash_by_p = {
+        r["project_id"]: r["s"]
+        for r in _apply_date_range(
+            MaterialReturn.objects.filter(
+                project_id__in=pids,
+                is_cancelled=False,
+                refund_method__in=[ReturnRefundMethod.CASH_REFUND, ReturnRefundMethod.BANK_REFUND],
+            ).filter(**({"created_by": operator_user} if operator_user is not None else {})),
+            date_from,
+            date_to,
+        )
+        .values("project_id")
+        .annotate(s=Coalesce(Sum("total_uzs"), ZERO))
+    }
     payments_by_p = _grouped(SupplierPayment, "amount_uzs")
     expenses_by_p = _grouped(ProjectExpense, "amount_uzs")
     revenues_by_p = _grouped(ProjectRevenue, "amount_uzs")
@@ -1264,7 +1292,7 @@ def get_dashboard_summary(
 
     comparison = []
     for proj in projects_list:
-        mat_cost = incomes_by_p.get(proj.id, ZERO) + open_sup_by_p.get(proj.id, ZERO)
+        mat_cost = incomes_by_p.get(proj.id, ZERO) + open_sup_by_p.get(proj.id, ZERO) - returns_debt_by_p.get(proj.id, ZERO)
         mat_paid = payments_by_p.get(proj.id, ZERO)
         pay_accrued, pay_paid = payroll_by_p.get(proj.id, (ZERO, ZERO))
         ext_exp = expenses_by_p.get(proj.id, ZERO)
@@ -1273,7 +1301,7 @@ def get_dashboard_summary(
         allow_paid = allowances_by_p.get(proj.id, ZERO)
         d_take, d_ret = dcf_by_p.get(proj.id, (ZERO, ZERO))
         tot_exp = mat_paid + pay_paid + ext_exp + h_paid + allow_paid
-        tot_rev = revenues_by_p.get(proj.id, ZERO) + debtor_paid_by_p.get(proj.id, ZERO)
+        tot_rev = revenues_by_p.get(proj.id, ZERO) + debtor_paid_by_p.get(proj.id, ZERO) + ret_cash_by_p.get(proj.id, ZERO)
         tot_debt = (mat_cost - mat_paid) + (pay_accrued - pay_paid) + (h_agreed - h_paid)
         proj_net = (tot_rev + d_ret) - (tot_exp + d_take)
 

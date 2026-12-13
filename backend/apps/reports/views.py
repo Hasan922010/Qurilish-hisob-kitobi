@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 import io
+import os
 import re
 from xml.sax.saxutils import escape as xml_escape
 
@@ -13,7 +14,9 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -563,6 +566,19 @@ class ExcelExportView(APIView):
         return resp
 
 
+def _get_pdf_fonts() -> tuple[str, str]:
+    reg_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    bold_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    if os.path.exists(reg_path):
+        if "DejaVuSans" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("DejaVuSans", reg_path))
+        if os.path.exists(bold_path) and "DejaVuSans-Bold" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("DejaVuSans-Bold", bold_path))
+        bold_name = "DejaVuSans-Bold" if "DejaVuSans-Bold" in pdfmetrics.getRegisteredFontNames() else "DejaVuSans"
+        return "DejaVuSans", bold_name
+    return "Helvetica", "Helvetica-Bold"
+
+
 class PdfExportView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_scope = "report_export"
@@ -572,30 +588,41 @@ class PdfExportView(APIView):
         company = SystemSettings.get_solo().company_name
         full_title = f"{company} — {title}" if company else title
         pdf_name = filename.replace(".xlsx", ".pdf")
+        font_reg, font_bold = _get_pdf_fonts()
         buf = io.BytesIO()
         doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=20, rightMargin=20, topMargin=24, bottomMargin=24)
         styles = getSampleStyleSheet()
-        elements = [Paragraph(f"<b>{xml_escape(full_title)}</b>", styles["Heading2"]), Spacer(1, 8)]
+        title_style = ParagraphStyle("PdfTitle", parent=styles["Heading2"], fontName=font_bold)
+        cell_style = ParagraphStyle("PdfCell", parent=styles["Normal"], fontName=font_reg, fontSize=8, leading=10)
+        head_style = ParagraphStyle("PdfHead", parent=cell_style, fontName=font_bold, textColor=colors.white)
+        elements = [Paragraph(f"<b>{xml_escape(full_title)}</b>", title_style), Spacer(1, 8)]
 
-        formatted_rows = [headers]
+        def _cell(val, is_head=False):
+            if isinstance(val, Decimal):
+                return _fmt_num(val)
+            txt = xml_escape(str(val))
+            return Paragraph(txt, head_style if is_head else cell_style)
+
+        tot_style = ParagraphStyle("PdfTotal", parent=cell_style, fontName=font_bold)
+        formatted_rows = [[_cell(h, is_head=True) for h in headers]]
         for r in rows:
-            formatted_rows.append(
-                [_fmt_num(v) if isinstance(v, Decimal) else str(v) for v in r]
-            )
+            formatted_rows.append([_cell(v) for v in r])
         formatted_rows.append(
-            [_fmt_num(v) if isinstance(v, Decimal) else str(v) for v in total_row]
+            [_fmt_num(v) if isinstance(v, Decimal) else Paragraph(xml_escape(str(v)), tot_style) for v in total_row]
         )
 
         table = Table(formatted_rows, repeatRows=1)
         table_style = [
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#107C41")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTNAME", (0, 0), (-1, -1), font_reg),
+            ("FONTNAME", (0, 0), (-1, 0), font_bold),
             ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#D1D5DB")),
             ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F9FAFB")]),
             ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F3F4F6")),
-            ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+            ("FONTNAME", (0, -1), (-1, -1), font_bold),
         ]
         for col_idx in money_cols:
             table_style.append(("ALIGN", (col_idx, 1), (col_idx, -1), "RIGHT"))

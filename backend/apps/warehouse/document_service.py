@@ -1,6 +1,6 @@
 from decimal import Decimal
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -202,6 +202,10 @@ def generate_doc_number(doc_type: str, doc_date) -> str:
     prefix = DOC_TYPE_PREFIXES.get(doc_type, "DOC")
     year = doc_date.year if hasattr(doc_date, "year") else int(str(doc_date)[:4])
     stem = f"{prefix}-{year}-"
+    # Serialize first-of-stem & concurrent sequence allocation on PostgreSQL (rows may not exist yet)
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [stem])
     existing = (
         DocumentGroup.objects.select_for_update()
         .filter(doc_number__startswith=stem)
@@ -556,12 +560,14 @@ def sync_document_group(
 
     # POSTED + append-only: preserve existing rows and attach extra rows to the SAME DocumentGroup
     if extra_rows is not None and len(extra_rows) > 0:
+        if user.role == UserRole.OPERATOR and group.created_by_id != user.id:
+            raise PermissionDenied("Operator faqat o'zi yaratgan hujjatga qator qo'sha oladi.")
         ser_cls, rel_name, _, _ = CHILD_MODEL_CONFIG[group.doc_type]
         if group.doc_type == DocumentType.TRANSFER:
-            merged_header.setdefault("from_project", group.project_id)
-            merged_header.setdefault("to_project", group.secondary_project_id)
+            merged_header["from_project"] = group.project_id
+            merged_header["to_project"] = group.secondary_project_id
         else:
-            merged_header.setdefault("project", group.project_id)
+            merged_header["project"] = group.project_id
 
         defaults = HEADER_CREATE_DEFAULTS[group.doc_type](merged_header)
         validated_extra = []
@@ -588,10 +594,11 @@ def sync_document_group(
             cls.objects.filter(pk__in=[r.pk for r in created]).update(doc_group=group)
 
         active_children = list(getattr(group, rel_name).filter(is_cancelled=False).order_by("id"))
+        group.date = next_date
         group.header_payload = _sanitize_json(merged_header)
         group.rows_payload = _sanitize_json([_child_to_row_dict(group.doc_type, c) for c in active_children])
         group.notes = merged_header.get("notes") or group.notes
-        group.save(update_fields=["header_payload", "rows_payload", "notes", "updated_at"])
+        group.save(update_fields=["date", "header_payload", "rows_payload", "notes", "updated_at"])
 
         record_audit_and_broadcast(
             user=user,

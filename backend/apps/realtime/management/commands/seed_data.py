@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 import random
+import secrets
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -62,6 +63,13 @@ MATERIALS = [
 class Command(BaseCommand):
     help = "QurilishERP uchun boshlang'ich loyihalar, materiallar, 30 kunlik operatsiyalar va test foydalanuvchilarni yuklaydi."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--random-passwords",
+            action="store_true",
+            help="Use random passwords instead of fixed demo passwords for generated sample accounts.",
+        )
+
     @transaction.atomic
     def handle(self, *args, **options):
         today = timezone.localdate()
@@ -110,7 +118,8 @@ class Command(BaseCommand):
                 },
             )
             if created:
-                user.set_password(pwd)
+                final_pwd = secrets.token_urlsafe(16) if options.get("random_passwords") else pwd
+                user.set_password(final_pwd)
                 user.save()
             if assigned:
                 user.assigned_projects.set(assigned)

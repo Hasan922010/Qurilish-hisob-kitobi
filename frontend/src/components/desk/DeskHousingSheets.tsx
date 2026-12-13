@@ -115,8 +115,8 @@ export function DeskHousingSheets({
               if (!(Number(r.agreed_price) > 0)) return `${n}-qator: Kelishilgan narxni kiriting.`;
               return null;
             },
-            async (r) => {
-              await apiClient.post("/finance/house-purchases/", {
+            async (r, editId) => {
+              const payload = {
                 project: Number(r.project),
                 owner_name: r.owner_name,
                 owner_phone: r.owner_phone,
@@ -129,7 +129,9 @@ export function DeskHousingSheets({
                 payment_method: r.payment_method,
                 date: r.date,
                 notes: r.notes,
-              });
+              };
+              if (editId) await apiClient.patch(`/finance/house-purchases/${editId}/`, payload);
+              else await apiClient.post("/finance/house-purchases/", payload);
             },
             setHouseRows,
             "sheet_house",
@@ -342,8 +344,8 @@ export function DeskHousingSheets({
               if (!(Number(r.amount) > 0)) return `${n}-qator: To'lov summasini kiriting.`;
               return null;
             },
-            async (r) => {
-              await apiClient.post("/finance/house-purchase-payments/", {
+            async (r, editId) => {
+              const payload = {
                 house_purchase: Number(r.house_purchase),
                 amount: r.amount,
                 currency: r.currency,
@@ -351,7 +353,9 @@ export function DeskHousingSheets({
                 payment_method: r.payment_method,
                 date: r.date,
                 notes: r.notes,
-              });
+              };
+              if (editId) await apiClient.patch(`/finance/house-purchase-payments/${editId}/`, payload);
+              else await apiClient.post("/finance/house-purchase-payments/", payload);
             },
             setHousePayRows,
             "sheet_house_pay",
@@ -513,8 +517,8 @@ export function DeskHousingSheets({
             if (!(Number(r.amount) > 0)) return `${n}-qator: Summani kiriting.`;
             return null;
           },
-          async (r) => {
-            await apiClient.post("/finance/apartment-allowances/", {
+          async (r, editId) => {
+            const payload = {
               project: Number(r.project),
               house_purchase: r.house_purchase ? Number(r.house_purchase) : null,
               recipient_name: r.recipient_name,
@@ -526,7 +530,9 @@ export function DeskHousingSheets({
               payment_method: r.payment_method,
               date: r.date,
               notes: r.notes,
-            });
+            };
+            if (editId) await apiClient.patch(`/finance/apartment-allowances/${editId}/`, payload);
+            else await apiClient.post("/finance/apartment-allowances/", payload);
           },
           setAllowanceRows,
           "sheet_allowance",

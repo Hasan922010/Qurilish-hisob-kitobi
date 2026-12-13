@@ -160,7 +160,7 @@ export type SubmitBatchFn = <T>(
   rows: T[],
   isTouched: (r: T) => boolean,
   validateRow: (r: T, rowNum: number) => string | null,
-  postRow: (r: T) => Promise<void>,
+  postRow: (r: T, editId?: number | null) => Promise<void>,
   setter: React.Dispatch<React.SetStateAction<T[]>>,
   draftKey: string,
   makeBlank: () => T,

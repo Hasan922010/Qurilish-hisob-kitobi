@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, CopyPlus, List, Plus } from "lucide-react";
+import { Ban, CopyPlus, FileDown, List, Plus, Printer, RotateCcw, Send } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { type SelectOption } from "../components/SearchableSelect";
-import { DESK_ENDPOINT_MAP } from "../components/desk/DeskDocumentView";
+import { DocPrintModal, type DocPrintPayload } from "../components/desk/DocPrintModal";
 import { DeskFinanceSheets } from "../components/desk/DeskFinanceSheets";
 import { DeskHousingSheets } from "../components/desk/DeskHousingSheets";
 import { DeskRecentSheet, type DeskTabKey } from "../components/desk/DeskRecentSheet";
@@ -14,6 +14,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { calcUzs } from "../components/desk/ExcelSheetFrame";
 import {
   DEFAULT_RATE,
+  DESK_ENDPOINT_MAP,
   loadDocDraft,
   loadRowsDraft,
   type AllowanceRow,
@@ -43,6 +44,7 @@ import type {
   Brigade,
   ConstructionProject,
   Currency,
+  DocumentGroup,
   HousePurchase,
   Material,
   MaterialCategory,
@@ -75,6 +77,7 @@ export function OperatorDeskPage() {
   const skipDraftResetRef = useRef(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelErr, setCancelErr] = useState("");
+  const [printPayload, setPrintPayload] = useState<DocPrintPayload | null>(null);
 
   const rawTab = searchParams.get("tab") as DeskTabKey | null;
   const tab: DeskTabKey = rawTab && TAB_LABELS.some(([k]) => k === rawTab) ? rawTab : "income";
@@ -294,10 +297,14 @@ export function OperatorDeskPage() {
   const [housePayRows, setHousePayRows] = useState<HousePaymentRow[]>(() => loadRowsDraft("sheet_house_pay", makeHousePayRow).rows);
   const [allowanceRows, setAllowanceRows] = useState<AllowanceRow[]>(() => loadRowsDraft("sheet_allowance", makeAllowanceRow).rows);
 
+  const canEditExisting = isSuperAdmin || Boolean(sysSettings?.allow_operator_edit);
   const qDoc = searchParams.get("doc");
+  const qDocGroup = searchParams.get("doc_group");
+  const openedDocGroupId = qDocGroup && /^\d+$/.test(qDocGroup) ? Number(qDocGroup) : null;
   const openedDocId = qDoc && /^\d+$/.test(qDoc) ? Number(qDoc) : null;
+  const isAnyOpened = openedDocId !== null || openedDocGroupId !== null;
   const viewMode: "list" | "form" =
-    openedDocId !== null ||
+    isAnyOpened ||
     searchParams.get("mode") === "form" ||
     Boolean(searchParams.get("category")) ||
     Boolean(searchParams.get("house"))
@@ -311,6 +318,17 @@ export function OperatorDeskPage() {
       ? `housing:${housingSub}`
       : tab;
 
+  const VIEW_DOC_TYPE: Partial<Record<string, DocumentGroup["doc_type"]>> = {
+    income: "INCOME",
+    expense: "EXPENSE",
+    transfer: "TRANSFER",
+    payment: "PAYMENT",
+    "payroll:payroll": "PAYROLL",
+    "payroll:extra": "EXTRA",
+    revenue: "REVENUE",
+  };
+  const currentDocType = VIEW_DOC_TYPE[activeViewKey];
+
   const docEndpoint = DESK_ENDPOINT_MAP[activeViewKey];
   const {
     data: openedDoc,
@@ -323,16 +341,51 @@ export function OperatorDeskPage() {
     enabled: Boolean(openedDocId !== null && docEndpoint),
   });
 
+  const {
+    data: openedGroup,
+    isLoading: openedGroupLoading,
+    isError: openedGroupIsError,
+    error: openedGroupError,
+  } = useQuery<DocumentGroup>({
+    queryKey: ["desk-doc-group", openedDocGroupId],
+    queryFn: async () => (await apiClient.get(`/warehouse/documents/${openedDocGroupId}/`)).data,
+    enabled: Boolean(openedDocGroupId !== null),
+  });
+
   const cancelOpenedDocMut = useMutation({
     mutationFn: async (reason: string) =>
-      apiClient.post(`${docEndpoint}${openedDocId}/cancel/`, { cancel_reason: reason }),
+      openedDocGroupId !== null
+        ? apiClient.post(`/warehouse/documents/${openedDocGroupId}/cancel/`, { cancel_reason: reason })
+        : apiClient.post(`${docEndpoint}${openedDocId}/cancel/`, { cancel_reason: reason }),
     onSuccess: () => {
       addToast("warning", "Hujjat bekor qilindi va hisob-kitob yangilandi.");
       setCancelOpen(false);
       setCancelErr("");
       queryClient.invalidateQueries();
+      if (openedDocGroupId !== null) goToList();
     },
     onError: (err) => setCancelErr(extractErrorMessage(err)),
+  });
+
+  const postGroupMut = useMutation({
+    mutationFn: async (groupId: number) => apiClient.post(`/warehouse/documents/${groupId}/post/`, {}),
+    onSuccess: (res) => {
+      addToast("success", `Hujjat ${res.data.doc_number} o'tkazildi!`);
+      queryClient.invalidateQueries();
+      goToList();
+    },
+    onError: (err) => setError(extractErrorMessage(err)),
+  });
+
+  const unpostGroupMut = useMutation({
+    mutationFn: async (groupId: number) =>
+      apiClient.post(`/warehouse/documents/${groupId}/unpost/`, { reason: "Qayta tahrirlash uchun qoralamaga qaytarildi" }),
+    onSuccess: () => {
+      addToast("warning", "O'tkazish bekor qilindi — hujjat Qoralama holatiga qaytdi. Endi barcha qatorlarni tahrirlashingiz mumkin.");
+      hydratedDocKeyRef.current = "";
+      queryClient.invalidateQueries();
+    },
+    onError: (err) => setError(extractErrorMessage(err)),
   });
 
   const goToList = (nextTab: DeskTabKey = tab) => {
@@ -349,9 +402,20 @@ export function OperatorDeskPage() {
     setSearchParams(p);
   };
 
-  const goToDoc = (id: number) => {
-    const p: Record<string, string> = { tab, doc: String(id) };
+  const goToDoc = (id: number, docGroupId?: number | null) => {
+    const p: Record<string, string> = { tab };
+    if (docGroupId) {
+      p.doc_group = String(docGroupId);
+    } else {
+      p.doc = String(id);
+    }
     if (tab === "housing") p.sub = housingSub;
+    if (tab === "payroll") p.payroll_mode = payrollMode;
+    setSearchParams(p);
+  };
+
+  const goToGroupDoc = (groupId: number) => {
+    const p: Record<string, string> = { tab, doc_group: String(groupId) };
     if (tab === "payroll") p.payroll_mode = payrollMode;
     setSearchParams(p);
   };
@@ -466,36 +530,36 @@ export function OperatorDeskPage() {
     updateHeader: (patch) =>
       setHeader((prev) => {
         const nextHeader = { ...prev, ...patch };
-        if (openedDocId === null) saveDraft(draftKey, { header: nextHeader, rows });
+        if (!isAnyOpened) saveDraft(draftKey, { header: nextHeader, rows });
         return nextHeader;
       }),
     updateRow: (idx, patch) =>
       setRows((prev) => {
         const nextRows = prev.map((r, i) => (i === idx ? { ...r, ...patch } : r));
-        if (openedDocId === null) saveDraft(draftKey, { header, rows: nextRows });
+        if (!isAnyOpened) saveDraft(draftKey, { header, rows: nextRows });
         return nextRows;
       }),
     addRows: (count = 1) =>
       setRows((prev) => {
         const nextRows = [...prev, ...Array.from({ length: count }, () => makeBlankRow())];
-        if (openedDocId === null) saveDraft(draftKey, { header, rows: nextRows });
+        if (!isAnyOpened) saveDraft(draftKey, { header, rows: nextRows });
         return nextRows;
       }),
     duplicateRow: (idx) =>
       setRows((prev) => {
         const nextRows = [...prev.slice(0, idx + 1), { ...prev[idx] }, ...prev.slice(idx + 1)];
-        if (openedDocId === null) saveDraft(draftKey, { header, rows: nextRows });
+        if (!isAnyOpened) saveDraft(draftKey, { header, rows: nextRows });
         return nextRows;
       }),
     removeRow: (idx) =>
       setRows((prev) => {
         if (prev.length <= 1) return prev;
         const nextRows = prev.filter((_, i) => i !== idx);
-        if (openedDocId === null) saveDraft(draftKey, { header, rows: nextRows });
+        if (!isAnyOpened) saveDraft(draftKey, { header, rows: nextRows });
         return nextRows;
       }),
     clear: () => {
-      if (openedDocId === null) clearDraft(draftKey);
+      if (!isAnyOpened) clearDraft(draftKey);
       setRestoredNotice(false);
       setHeader(makeBlankHeader());
       setRows([makeBlankRow()]);
@@ -582,6 +646,46 @@ export function OperatorDeskPage() {
       return;
     }
 
+    if (openedDocGroupId !== null && openedGroup) {
+      if (openedGroup.is_cancelled) {
+        setError("Bekor qilingan hujjatni tahrirlab bo'lmaydi. 'Asosida yaratish' tugmasini bosing.");
+        return;
+      }
+      const fullPayload = buildPayload(toProcess) as { items: Record<string, unknown>[]; [k: string]: unknown };
+      const { items, ...headerFields } = fullPayload;
+      setSaving(true);
+      try {
+        if (openedGroup.status === "DRAFT") {
+          await apiClient.patch(`/warehouse/documents/${openedDocGroupId}/`, {
+            doc_type: openedGroup.doc_type,
+            date: headerFields.date ?? openedGroup.date,
+            header_payload: { ...headerFields, project: headerFields.project ?? headerFields.from_project, secondary_project: headerFields.to_project },
+            rows_payload: items,
+          });
+          const res = await apiClient.post<DocumentGroup>(`/warehouse/documents/${openedDocGroupId}/post/`, {});
+          addToast("success", `Qoralama ${res.data.doc_number} yangilandi va o'tkazildi!`);
+          queryClient.invalidateQueries();
+          goToList();
+        } else {
+          const existingCount = (openedGroup.children?.length ?? openedGroup.rows_payload?.length ?? 0);
+          const extraItems = items.slice(existingCount);
+          if (extraItems.length === 0) {
+            setError("O'tkazilgan ko'p qatorli hujjat qatorlarini o'zgartirish uchun 'Qoralamaga qaytarish' tugmasini bosing yoki '+ Qator' bilan yangi qator qo'shing.");
+            return;
+          }
+          await apiClient.post(endpoint, { ...headerFields, items: extraItems });
+          addToast("success", `+${extraItems.length} ta yangi ${successNoun} qatori qo'shildi!`);
+          queryClient.invalidateQueries();
+          goToList();
+        }
+      } catch (err) {
+        setError(extractErrorMessage(err));
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (openedDocId !== null) {
       if (openedDoc?.is_cancelled) {
         setError("Bekor qilingan hujjatni tahrirlab bo'lmaydi. 'Asosida yaratish' tugmasini bosing.");
@@ -589,8 +693,8 @@ export function OperatorDeskPage() {
       }
       const fullPayload = buildPayload(toProcess) as { items: Record<string, unknown>[]; [k: string]: unknown };
       const { items, ...headerFields } = fullPayload;
-      if (!isSuperAdmin && items.length <= 1) {
-        setError("Mavjud 1-qatorni tahrirlash faqat Superadmin uchun; jadvalda yangi qator qo'shish uchun '+ Qator' tugmasini bosing.");
+      if (!canEditExisting && items.length <= 1) {
+        setError("Mavjud 1-qatorni tahrirlash hozircha cheklangan (Sozlanmalarda ruxsat yo'q); jadvalda yangi qator qo'shish uchun '+ Qator' tugmasini bosing.");
         return;
       }
       setSaving(true);
@@ -602,7 +706,7 @@ export function OperatorDeskPage() {
           const row1Uzs = Number(incomeRows[0]?.quantity || 0) * calcUzs(incomeRows[0]?.unit_price || "0", incomeDoc.currency, incomeDoc.exchange_rate);
           const row1Paid = Math.min(paidTotal, Math.round(row1Uzs * 100) / 100);
           restPaid = Math.max(0, Math.round((paidTotal - row1Paid) * 100) / 100);
-          if (isSuperAdmin) {
+          if (canEditExisting) {
             const item0 = { ...items[0] };
             if (!("input_unit" in item0)) {
               item0.input_unit = "";
@@ -616,7 +720,7 @@ export function OperatorDeskPage() {
             });
           }
           headerForExtra = { ...headerFields, paid_amount_uzs: String(restPaid.toFixed(2)) };
-        } else if (isSuperAdmin) {
+        } else if (canEditExisting) {
           const item0 = { ...items[0] };
           if ((activeViewKey === "expense" || activeViewKey === "transfer") && !("input_unit" in item0)) {
             item0.input_unit = "";
@@ -631,9 +735,9 @@ export function OperatorDeskPage() {
         }
 
         const summary =
-          isSuperAdmin && extraItems.length > 0
+          canEditExisting && extraItems.length > 0
             ? `Hujjat #${openedDocId} yangilandi va +${extraItems.length} ta yangi qator qo'shildi!`
-            : isSuperAdmin
+            : canEditExisting
             ? `Hujjat #${openedDocId} saqlandi!`
             : `+${extraItems.length} ta yangi ${successNoun} saqlandi!`;
         addToast("success", summary);
@@ -747,55 +851,124 @@ export function OperatorDeskPage() {
     }
   };
 
-  const hydrateFromDoc = (doc: Record<string, unknown>, isCopy: boolean) => {
-    const docDate = isCopy ? todayISO() : String(doc.date ?? todayISO());
-    const s = (k: string) => (doc[k] == null ? "" : String(doc[k]));
+  const hydrateFromRows = (rawDocs: Record<string, unknown>[], groupHeader: Record<string, unknown> | null, isCopy: boolean) => {
+    const doc = rawDocs[0] ?? groupHeader ?? {};
+    const docDate = isCopy ? todayISO() : String((groupHeader?.date ?? doc.date) || todayISO());
+    const s = (obj: Record<string, unknown>, k: string) => (obj[k] == null ? "" : String(obj[k]));
+    const hdr = groupHeader ?? doc;
     if (activeViewKey === "income") {
       setIncomeDoc({
-        project: s("project"),
+        project: s(hdr, "project") || s(doc, "project"),
         date: docDate,
-        currency: (doc.currency as Currency) || effectiveCurrency,
-        exchange_rate: s("exchange_rate") || effectiveRate,
-        paid_amount_uzs: isCopy ? "0" : String(doc.paid_amount_uzs ?? doc.total_paid_uzs ?? "0"),
-        payment_method: (doc.payment_method as PaymentMethod) || "BANK_TRANSFER",
-        notes: s("notes"),
+        currency: ((hdr.currency ?? doc.currency) as Currency) || effectiveCurrency,
+        exchange_rate: s(hdr, "exchange_rate") || s(doc, "exchange_rate") || effectiveRate,
+        paid_amount_uzs: isCopy ? "0" : String(hdr.paid_amount_uzs ?? doc.paid_amount_uzs ?? doc.total_paid_uzs ?? "0"),
+        payment_method: ((hdr.payment_method ?? doc.payment_method) as PaymentMethod) || "BANK_TRANSFER",
+        notes: s(hdr, "notes") || s(doc, "notes"),
       });
-      setIncomeRows([{
-        material: s("material"),
-        supplier: s("supplier"),
-        input_unit: s("input_unit"),
-        quantity: s("input_quantity") || s("quantity"),
-        secondary_quantity: s("secondary_quantity"),
-        size_spec: s("size_spec"),
-        unit_price: s("input_unit_price") || s("unit_price"),
-        invoice_number: isCopy ? "" : s("invoice_number"),
-      }]);
+      setIncomeRows(
+        rawDocs.map((r) => ({
+          material: s(r, "material"),
+          supplier: s(r, "supplier"),
+          input_unit: s(r, "input_unit"),
+          quantity: s(r, "input_quantity") || s(r, "quantity"),
+          secondary_quantity: s(r, "secondary_quantity"),
+          size_spec: s(r, "size_spec"),
+          unit_price: s(r, "input_unit_price") || s(r, "unit_price"),
+          invoice_number: isCopy ? "" : s(r, "invoice_number"),
+        }))
+      );
     } else if (activeViewKey === "expense") {
-      setExpenseDoc({ project: s("project"), date: docDate, notes: s("notes") });
-      setExpenseRows([{ material: s("material"), input_unit: s("input_unit"), quantity: s("input_quantity") || s("quantity"), secondary_quantity: s("secondary_quantity"), block_or_floor: s("block_or_floor") }]);
+      setExpenseDoc({ project: s(hdr, "project") || s(doc, "project"), date: docDate, notes: s(hdr, "notes") || s(doc, "notes") });
+      setExpenseRows(
+        rawDocs.map((r) => ({
+          material: s(r, "material"),
+          input_unit: s(r, "input_unit"),
+          quantity: s(r, "input_quantity") || s(r, "quantity"),
+          secondary_quantity: s(r, "secondary_quantity"),
+          block_or_floor: s(r, "block_or_floor"),
+        }))
+      );
     } else if (activeViewKey === "transfer") {
-      setTransferDoc({ from_project: s("from_project"), to_project: s("to_project"), date: docDate, notes: s("notes") });
-      setTransferRows([{ material: s("material"), input_unit: s("input_unit"), quantity: s("input_quantity") || s("quantity"), secondary_quantity: s("secondary_quantity") }]);
+      setTransferDoc({
+        from_project: s(hdr, "from_project") || s(hdr, "project") || s(doc, "from_project"),
+        to_project: s(hdr, "to_project") || s(hdr, "secondary_project") || s(doc, "to_project"),
+        date: docDate,
+        notes: s(hdr, "notes") || s(doc, "notes"),
+      });
+      setTransferRows(
+        rawDocs.map((r) => ({
+          material: s(r, "material"),
+          input_unit: s(r, "input_unit"),
+          quantity: s(r, "input_quantity") || s(r, "quantity"),
+          secondary_quantity: s(r, "secondary_quantity"),
+        }))
+      );
     } else if (activeViewKey === "payment") {
-      setPaymentDoc({ project: s("project"), date: docDate, currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s("exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "BANK_TRANSFER", notes: s("notes") });
-      setPaymentRows([{ supplier: s("supplier"), category: s("category"), amount: s("amount") }]);
+      setPaymentDoc({
+        project: s(hdr, "project") || s(doc, "project"),
+        date: docDate,
+        currency: ((hdr.currency ?? doc.currency) as Currency) || effectiveCurrency,
+        exchange_rate: s(hdr, "exchange_rate") || s(doc, "exchange_rate") || effectiveRate,
+        payment_method: ((hdr.payment_method ?? doc.payment_method) as PaymentMethod) || "BANK_TRANSFER",
+        notes: s(hdr, "notes") || s(doc, "notes"),
+      });
+      setPaymentRows(rawDocs.map((r) => ({ supplier: s(r, "supplier"), category: s(r, "category"), amount: s(r, "amount") })));
     } else if (activeViewKey === "payroll:payroll") {
-      setPayrollDoc({ project: s("project"), date: docDate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", notes: s("notes") });
-      setPayrollRows([{ brigade: s("brigade"), worker_or_brigade_name: s("worker_or_brigade_name"), work_description: s("work_description"), accrued_amount_uzs: s("accrued_amount_uzs"), paid_amount_uzs: s("paid_amount_uzs") }]);
+      setPayrollDoc({
+        project: s(hdr, "project") || s(doc, "project"),
+        date: docDate,
+        payment_method: ((hdr.payment_method ?? doc.payment_method) as PaymentMethod) || "CASH",
+        notes: s(hdr, "notes") || s(doc, "notes"),
+      });
+      setPayrollRows(
+        rawDocs.map((r) => ({
+          brigade: s(r, "brigade"),
+          worker_or_brigade_name: s(r, "worker_or_brigade_name"),
+          work_description: s(r, "work_description"),
+          accrued_amount_uzs: s(r, "accrued_amount_uzs"),
+          paid_amount_uzs: s(r, "paid_amount_uzs"),
+        }))
+      );
     } else if (activeViewKey === "payroll:extra") {
-      setExtraDoc({ project: s("project"), date: docDate, currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s("exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", notes: s("notes") });
-      setExtraRows([{ expense_category: s("category") || "EXTRA", title: s("title"), amount: s("amount") }]);
+      setExtraDoc({
+        project: s(hdr, "project") || s(doc, "project"),
+        date: docDate,
+        currency: ((hdr.currency ?? doc.currency) as Currency) || effectiveCurrency,
+        exchange_rate: s(hdr, "exchange_rate") || s(doc, "exchange_rate") || effectiveRate,
+        payment_method: ((hdr.payment_method ?? doc.payment_method) as PaymentMethod) || "CASH",
+        notes: s(hdr, "notes") || s(doc, "notes"),
+      });
+      setExtraRows(
+        rawDocs.map((r) => ({ expense_category: s(r, "category") || "EXTRA", title: s(r, "title"), amount: s(r, "amount") }))
+      );
     } else if (activeViewKey === "housing:house_purchase") {
-      setHouseRows([{ project: s("project"), owner_name: s("owner_name"), owner_phone: s("owner_phone"), house_address: s("house_address"), cadastral_number: s("cadastral_number"), agreed_price: s("agreed_price"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s("exchange_rate") || effectiveRate, paid_amount_uzs: isCopy ? "0" : s("paid_amount_uzs") || "0", payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s("notes") }]);
+      setHouseRows([{ project: s(doc, "project"), owner_name: s(doc, "owner_name"), owner_phone: s(doc, "owner_phone"), house_address: s(doc, "house_address"), cadastral_number: s(doc, "cadastral_number"), agreed_price: s(doc, "agreed_price"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s(doc, "exchange_rate") || effectiveRate, paid_amount_uzs: isCopy ? "0" : s(doc, "paid_amount_uzs") || "0", payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s(doc, "notes") }]);
     } else if (activeViewKey === "housing:house_payment") {
-      setHousePayRows([{ house_purchase: s("house_purchase"), amount: s("amount"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s("exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s("notes") }]);
+      setHousePayRows([{ house_purchase: s(doc, "house_purchase"), amount: s(doc, "amount"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s(doc, "exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s(doc, "notes") }]);
     } else if (activeViewKey === "housing:allowance") {
-      setAllowanceRows([{ project: s("project"), house_purchase: s("house_purchase"), recipient_name: s("recipient_name"), recipient_phone: s("recipient_phone"), period_month: isCopy ? todayISO().slice(0, 7) : s("period_month") || todayISO().slice(0, 7), amount: s("amount"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s("exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s("notes") }]);
+      setAllowanceRows([{ project: s(doc, "project"), house_purchase: s(doc, "house_purchase"), recipient_name: s(doc, "recipient_name"), recipient_phone: s(doc, "recipient_phone"), period_month: isCopy ? todayISO().slice(0, 7) : s(doc, "period_month") || todayISO().slice(0, 7), amount: s(doc, "amount"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s(doc, "exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s(doc, "notes") }]);
     } else if (activeViewKey === "revenue") {
-      setRevenueDoc({ project: s("project"), date: docDate, currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s("exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", notes: s("notes") });
-      setRevenueRows([{ source_type: s("source_type") || "APARTMENT_SALE", payer_name: s("payer_name"), apartment_info: s("apartment_info"), amount: s("amount") }]);
+      setRevenueDoc({
+        project: s(hdr, "project") || s(doc, "project"),
+        date: docDate,
+        currency: ((hdr.currency ?? doc.currency) as Currency) || effectiveCurrency,
+        exchange_rate: s(hdr, "exchange_rate") || s(doc, "exchange_rate") || effectiveRate,
+        payment_method: ((hdr.payment_method ?? doc.payment_method) as PaymentMethod) || "CASH",
+        notes: s(hdr, "notes") || s(doc, "notes"),
+      });
+      setRevenueRows(
+        rawDocs.map((r) => ({
+          source_type: s(r, "source_type") || "APARTMENT_SALE",
+          payer_name: s(r, "payer_name"),
+          apartment_info: s(r, "apartment_info"),
+          amount: s(r, "amount"),
+        }))
+      );
     }
   };
+
+  const hydrateFromDoc = (doc: Record<string, unknown>, isCopy: boolean) => hydrateFromRows([doc], null, isCopy);
 
   const handleCopyAsNew = (doc: Record<string, unknown>) => {
     skipDraftResetRef.current = true;
@@ -803,8 +976,191 @@ export function OperatorDeskPage() {
     goToNewForm();
   };
 
+  const handleCopyGroupAsNew = (grp: DocumentGroup) => {
+    skipDraftResetRef.current = true;
+    const rows = grp.children && grp.children.length > 0 ? grp.children : grp.rows_payload;
+    hydrateFromRows(
+      rows,
+      { ...grp.header_payload, project: grp.project, secondary_project: grp.secondary_project, date: grp.date, notes: grp.notes },
+      true
+    );
+    goToNewForm();
+  };
+
+  const buildCurrentDraftPayload = (): { date: string; header: Record<string, unknown>; rows: Record<string, unknown>[] } | null => {
+    if (activeViewKey === "income") return { date: incomeDoc.date, header: { ...incomeDoc }, rows: incomeRows.map((r) => ({ ...r })) };
+    if (activeViewKey === "expense") return { date: expenseDoc.date, header: { ...expenseDoc }, rows: expenseRows.map((r) => ({ ...r })) };
+    if (activeViewKey === "transfer") return { date: transferDoc.date, header: { ...transferDoc, project: transferDoc.from_project, secondary_project: transferDoc.to_project }, rows: transferRows.map((r) => ({ ...r })) };
+    if (activeViewKey === "payment") return { date: paymentDoc.date, header: { ...paymentDoc }, rows: paymentRows.map((r) => ({ ...r })) };
+    if (activeViewKey === "payroll:payroll") return { date: payrollDoc.date, header: { ...payrollDoc }, rows: payrollRows.map((r) => ({ ...r })) };
+    if (activeViewKey === "payroll:extra") return { date: extraDoc.date, header: { ...extraDoc }, rows: extraRows.map((r) => ({ ...r, category: r.expense_category })) };
+    if (activeViewKey === "revenue") return { date: revenueDoc.date, header: { ...revenueDoc }, rows: revenueRows.map((r) => ({ ...r })) };
+    return null;
+  };
+
+  const handleSaveServerDraft = async () => {
+    if (!currentDocType) return;
+    const built = buildCurrentDraftPayload();
+    if (!built) return;
+    setError("");
+    setSaving(true);
+    try {
+      const cleanRows = built.rows.map((r) => {
+        const copy = { ...r };
+        if (copy.quantity && !copy.input_unit && "material" in copy) {
+          copy.input_quantity = copy.quantity;
+        }
+        return copy;
+      });
+      if (openedDocGroupId !== null && openedGroup?.status === "DRAFT") {
+        await apiClient.patch(`/warehouse/documents/${openedDocGroupId}/`, {
+          doc_type: currentDocType,
+          date: built.date,
+          header_payload: built.header,
+          rows_payload: cleanRows,
+        });
+        addToast("success", `Qoralama ${openedGroup.doc_number} yangilandi!`);
+      } else {
+        const res = await apiClient.post<DocumentGroup>("/warehouse/documents/", {
+          doc_type: currentDocType,
+          date: built.date,
+          header_payload: built.header,
+          rows_payload: cleanRows,
+        });
+        clearDraft(activeDraftKey);
+        setRestoredNotice(false);
+        addToast("success", `Qoralama saqlandi: ${res.data.doc_number}`);
+        goToGroupDoc(res.data.id);
+      }
+      queryClient.invalidateQueries();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handlePrintCurrent = () => {
+    const projectNameById = (idStr: string) => projects.find((p) => String(p.id) === idStr)?.name ?? "-";
+    const matNameById = (idStr: string) => matList.find((m) => String(m.id) === idStr)?.name ?? "-";
+    const supNameById = (idStr: string) => suppliers.find((s) => String(s.id) === idStr)?.name ?? "-";
+    const docNum = openedGroup?.doc_number || (openedDoc?.doc_number ? String(openedDoc.doc_number) : `YANGI-${openedDocId ?? ""}`);
+    const statusLabel = openedGroup ? (openedGroup.status === "DRAFT" ? "Qoralama" : "O'tkazilgan") : "O'tkazilgan";
+    const base = {
+      docNumber: docNum,
+      statusLabel,
+      companyName: sysSettings?.company_name,
+      companyInn: sysSettings?.company_inn,
+      companyPhone: sysSettings?.company_phone,
+      createdByName: String(openedGroup?.created_by_name ?? openedDoc?.created_by_name ?? user?.full_name ?? user?.username ?? ""),
+    };
+    if (activeViewKey === "income") {
+      setPrintPayload({
+        ...base,
+        title: "Kirim yuk xati (Nakladnoy M-4)",
+        date: incomeDoc.date,
+        projectName: projectNameById(incomeDoc.project),
+        notes: incomeDoc.notes,
+        headers: ["Material", "Yetkazib beruvchi", "Miqdor", "Birlik narx", "Jami (UZS)"],
+        rows: incomeRows
+          .filter((r) => r.material)
+          .map((r) => [
+            matNameById(r.material),
+            supNameById(r.supplier),
+            `${r.quantity} ${r.input_unit || ""}`.trim(),
+            `${r.unit_price} ${incomeDoc.currency}`,
+            Math.round(Number(r.quantity || 0) * calcUzs(r.unit_price, incomeDoc.currency, incomeDoc.exchange_rate)).toLocaleString("ru-RU"),
+          ]),
+        totalLabel: "HUJJAT JAMI:",
+        totalAmount: incTotalSum,
+      });
+    } else if (activeViewKey === "expense") {
+      setPrintPayload({
+        ...base,
+        title: "Material sarfi dalolatnomasi (M-11)",
+        date: expenseDoc.date,
+        projectName: projectNameById(expenseDoc.project),
+        notes: expenseDoc.notes,
+        headers: ["Material", "Miqdor", "Blok / Qavat"],
+        rows: expenseRows.filter((r) => r.material).map((r) => [matNameById(r.material), `${r.quantity} ${r.input_unit || ""}`.trim(), r.block_or_floor || "-"]),
+      });
+    } else if (activeViewKey === "transfer") {
+      setPrintPayload({
+        ...base,
+        title: "Obyektlararo ko'chirish yuk xati",
+        date: transferDoc.date,
+        projectName: `${projectNameById(transferDoc.from_project)} -> ${projectNameById(transferDoc.to_project)}`,
+        notes: transferDoc.notes,
+        headers: ["Material", "Miqdor"],
+        rows: transferRows.filter((r) => r.material).map((r) => [matNameById(r.material), `${r.quantity} ${r.input_unit || ""}`.trim()]),
+      });
+    } else if (activeViewKey === "payment") {
+      setPrintPayload({
+        ...base,
+        title: "Yetkazib beruvchiga to'lov orderi (RKO)",
+        date: paymentDoc.date,
+        projectName: projectNameById(paymentDoc.project),
+        notes: paymentDoc.notes,
+        headers: ["Yetkazib beruvchi", "Kategoriya", "Summa"],
+        rows: paymentRows.filter((r) => r.supplier).map((r) => [supNameById(r.supplier), r.category, `${r.amount} ${paymentDoc.currency}`]),
+        totalAmount: payTotalSum,
+      });
+    } else if (activeViewKey === "payroll:payroll") {
+      setPrintPayload({
+        ...base,
+        title: "Ish haqi to'lov vedomosti",
+        date: payrollDoc.date,
+        projectName: projectNameById(payrollDoc.project),
+        notes: payrollDoc.notes,
+        headers: ["Brigada / Ishchi", "Ish tavsifi", "Hisoblangan", "Berilgan"],
+        rows: payrollRows.filter((r) => r.brigade || r.worker_or_brigade_name).map((r) => [r.worker_or_brigade_name || "-", r.work_description || "-", r.accrued_amount_uzs || "0", r.paid_amount_uzs || "0"]),
+        totalAmount: prPaidSum,
+      });
+    } else if (activeViewKey === "payroll:extra") {
+      setPrintPayload({
+        ...base,
+        title: "Chiqim kassa orderi (RKO)",
+        date: extraDoc.date,
+        projectName: projectNameById(extraDoc.project),
+        notes: extraDoc.notes,
+        headers: ["Xarajat turi", "Nomi", "Summa"],
+        rows: extraRows.filter((r) => r.title).map((r) => [r.expense_category, r.title, `${r.amount} ${extraDoc.currency}`]),
+        totalAmount: extTotalSum,
+      });
+    } else {
+      setPrintPayload({
+        ...base,
+        title: "Kirim kassa orderi (PKO)",
+        date: revenueDoc.date,
+        projectName: projectNameById(revenueDoc.project),
+        notes: revenueDoc.notes,
+        headers: ["Manba", "To'lovchi", "Kvartira", "Summa"],
+        rows: revenueRows.filter((r) => r.payer_name).map((r) => [r.source_type, r.payer_name, r.apartment_info || "-", `${r.amount} ${revenueDoc.currency}`]),
+        totalAmount: revTotalSum,
+      });
+    }
+  };
+
   useEffect(() => {
-    if (openedDocId !== null && openedDoc) {
+    if (openedDocGroupId !== null && openedGroup) {
+      const k = `group:${openedDocGroupId}:${openedGroup.status}:${openedGroup.rows_count}:${openedGroup.children?.length ?? 0}`;
+      if (hydratedDocKeyRef.current !== k) {
+        hydratedDocKeyRef.current = k;
+        const rows = openedGroup.children && openedGroup.children.length > 0 ? openedGroup.children : openedGroup.rows_payload;
+        hydrateFromRows(
+          rows,
+          {
+            ...openedGroup.header_payload,
+            project: openedGroup.project ?? openedGroup.header_payload?.project,
+            secondary_project: openedGroup.secondary_project ?? openedGroup.header_payload?.secondary_project,
+            date: openedGroup.date,
+            notes: openedGroup.notes,
+          },
+          false
+        );
+        setError("");
+      }
+    } else if (openedDocId !== null && openedDoc) {
       const k = `${activeViewKey}:${openedDocId}:${String(openedDoc.updated_at ?? "")}`;
       if (hydratedDocKeyRef.current !== k) {
         hydratedDocKeyRef.current = k;
@@ -812,7 +1168,7 @@ export function OperatorDeskPage() {
         setError("");
       }
     }
-    if (prevOpenedDocIdRef.current !== null && openedDocId === null) {
+    if (prevOpenedDocIdRef.current !== null && !isAnyOpened) {
       hydratedDocKeyRef.current = "";
       if (skipDraftResetRef.current) {
         skipDraftResetRef.current = false;
@@ -843,8 +1199,8 @@ export function OperatorDeskPage() {
         setAllowanceRows(loadRowsDraft("sheet_allowance", makeAllowanceRow).rows);
       }
     }
-    prevOpenedDocIdRef.current = openedDocId;
-  }, [openedDocId, openedDoc, activeViewKey]);
+    prevOpenedDocIdRef.current = openedDocGroupId ?? openedDocId;
+  }, [openedDocId, openedDoc, openedDocGroupId, openedGroup, activeViewKey, isAnyOpened]);
 
   const readyIncome = incomeRows.filter((r) => r.material && r.supplier && Number(r.quantity) > 0 && r.unit_price !== "").length;
   const readyExpense = expenseRows.filter((r) => r.material && Number(r.quantity) > 0).length;
@@ -958,6 +1314,7 @@ export function OperatorDeskPage() {
           payrollMode={payrollMode}
           housingSub={housingSub}
           onOpenDoc={goToDoc}
+          onOpenGroupDoc={goToGroupDoc}
           onCreateNew={() => goToNewForm()}
           subHeader={
             tab === "payroll" ? (
@@ -1013,25 +1370,139 @@ export function OperatorDeskPage() {
         />
       )}
 
-      {viewMode === "form" && openedDocId !== null && openedDocLoading && (
+      {viewMode === "form" && ((openedDocId !== null && openedDocLoading) || (openedDocGroupId !== null && openedGroupLoading)) && (
         <div className="surface-card p-6 text-center text-[13px] text-slate-600">
-          Hujjat #{openedDocId} jadvalga yuklanmoqda...
+          Hujjat jadvalga yuklanmoqda...
         </div>
       )}
 
-      {viewMode === "form" && openedDocId !== null && openedDocIsError && (
+      {viewMode === "form" && ((openedDocId !== null && openedDocIsError) || (openedDocGroupId !== null && openedGroupIsError)) && (
         <div className="surface-card p-5 space-y-2 text-[13px] text-[#B91C1C]">
-          <div>Hujjatni ochib bo&apos;lmadi: {extractErrorMessage(openedDocError)}</div>
+          <div>Hujjatni ochib bo&apos;lmadi: {extractErrorMessage(openedGroupError ?? openedDocError)}</div>
           <button type="button" onClick={() => goToList()} className="excel-btn-secondary text-[12px]">
             Ro&apos;yxatga qaytish
           </button>
         </div>
       )}
 
+      {viewMode === "form" && currentDocType && !isAnyOpened && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSaveServerDraft}
+            className="excel-btn-secondary text-[12px] py-1"
+          >
+            <FileDown className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+            <span>Qoralama saqlash</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlePrintCurrent}
+            className="excel-btn-secondary text-[12px] py-1"
+          >
+            <Printer className="w-3.5 h-3.5 text-slate-700" aria-hidden="true" />
+            <span>Chop etish</span>
+          </button>
+        </div>
+      )}
+
+      {viewMode === "form" && openedDocGroupId !== null && openedGroup && (
+        <div className="surface-card px-3.5 py-2 bg-[#ECFDF5]/60 border-[#107C41]/30 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-[#0B5C2F] font-mono">{openedGroup.doc_number}</span>
+            <span
+              className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                openedGroup.is_cancelled
+                  ? "bg-red-50 text-[#B91C1C] border border-red-200"
+                  : openedGroup.status === "DRAFT"
+                  ? "bg-amber-50 text-amber-900 border border-amber-300"
+                  : "bg-emerald-50 text-[#107C41] border border-emerald-200"
+              }`}
+            >
+              {openedGroup.is_cancelled
+                ? "Bekor qilingan"
+                : openedGroup.status === "DRAFT"
+                ? "Qoralama"
+                : `O'tkazilgan (${openedGroup.rows_count} qator)`}
+            </span>
+            <span className="text-slate-600">
+              Kiritdi: <strong>{openedGroup.created_by_name || "-"}</strong>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {openedGroup.status === "DRAFT" && !openedGroup.is_cancelled && (
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleSaveServerDraft}
+                  className="excel-btn-secondary text-[11.5px] py-1"
+                >
+                  <FileDown className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+                  <span>Qoralamani yangilash</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={postGroupMut.isPending}
+                  onClick={() => postGroupMut.mutate(openedGroup.id)}
+                  className="excel-btn-primary text-[11.5px] py-1"
+                >
+                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>O&apos;tkazish (Provesti)</span>
+                </button>
+              </>
+            )}
+            {openedGroup.status === "POSTED" && !openedGroup.is_cancelled && canEditExisting && (
+              <button
+                type="button"
+                disabled={unpostGroupMut.isPending}
+                onClick={() => unpostGroupMut.mutate(openedGroup.id)}
+                className="excel-btn-secondary text-[11.5px] py-1 text-amber-800 border-amber-300 bg-amber-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Qoralamaga qaytarish</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handlePrintCurrent}
+              className="excel-btn-secondary text-[11.5px] py-1"
+            >
+              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Chop etish</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCopyGroupAsNew(openedGroup)}
+              className="excel-btn-secondary text-[11.5px] py-1"
+            >
+              <CopyPlus className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
+              <span>Asosida yaratish</span>
+            </button>
+            {!openedGroup.is_cancelled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelErr("");
+                  setCancelOpen(true);
+                }}
+                className="excel-btn-secondary text-[11.5px] py-1 text-[#B91C1C] hover:bg-red-50"
+              >
+                <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Bekor qilish</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {viewMode === "form" && openedDocId !== null && openedDoc && (
         <div className="surface-card px-3.5 py-2 bg-[#ECFDF5]/60 border-[#107C41]/30 flex flex-wrap items-center justify-between gap-2 text-[12px]">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-[#0B5C2F]">Hujjat № {openedDocId}</span>
+            <span className="font-bold text-[#0B5C2F]">
+              Hujjat № {String(openedDoc.doc_number || openedDocId)}
+            </span>
             <span
               className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
                 openedDoc.is_cancelled
@@ -1047,13 +1518,23 @@ export function OperatorDeskPage() {
             {!openedDoc.is_cancelled && (
               <span className="text-slate-600 hidden md:inline">
                 ·{" "}
-                {isSuperAdmin
+                {canEditExisting
                   ? "1-qatorni tahrirlang yoki '+ Qator' bilan davom eting"
                   : "'+ Qator' bilan yangi qatorlar qo'shib saqlashingiz mumkin"}
               </span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            {currentDocType && (
+              <button
+                type="button"
+                onClick={handlePrintCurrent}
+                className="excel-btn-secondary text-[11.5px] py-1"
+              >
+                <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Chop etish</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleCopyAsNew(openedDoc)}
@@ -1079,7 +1560,7 @@ export function OperatorDeskPage() {
         </div>
       )}
 
-      {viewMode === "form" && (openedDocId === null || Boolean(openedDoc)) && (tab === "income" || tab === "expense" || tab === "transfer") && (
+      {viewMode === "form" && (!isAnyOpened || Boolean(openedDoc) || Boolean(openedGroup)) && (tab === "income" || tab === "expense" || tab === "transfer") && (
         <DeskWarehouseSheets
           tab={tab}
           saving={saving}
@@ -1109,7 +1590,7 @@ export function OperatorDeskPage() {
         />
       )}
 
-      {viewMode === "form" && (openedDocId === null || Boolean(openedDoc)) && (tab === "payment" || tab === "payroll" || tab === "revenue") && (
+      {viewMode === "form" && (!isAnyOpened || Boolean(openedDoc) || Boolean(openedGroup)) && (tab === "payment" || tab === "payroll" || tab === "revenue") && (
         <DeskFinanceSheets
           tab={tab}
           payrollMode={payrollMode}
@@ -1147,7 +1628,7 @@ export function OperatorDeskPage() {
         />
       )}
 
-      {viewMode === "form" && (openedDocId === null || Boolean(openedDoc)) && tab === "housing" && (
+      {viewMode === "form" && (!isAnyOpened || Boolean(openedDoc) || Boolean(openedGroup)) && tab === "housing" && (
         <DeskHousingSheets
           housingSub={housingSub}
           setHousingSub={setHousingSub}
@@ -1178,12 +1659,14 @@ export function OperatorDeskPage() {
 
       <CancelModal
         open={cancelOpen}
-        title={`Hujjat #${openedDocId ?? ""}`}
+        title={openedGroup ? `Hujjat ${openedGroup.doc_number}` : `Hujjat #${openedDocId ?? ""}`}
         loading={cancelOpenedDocMut.isPending}
         error={cancelErr}
         onClose={() => setCancelOpen(false)}
         onConfirm={(reason) => cancelOpenedDocMut.mutate(reason)}
       />
+
+      <DocPrintModal payload={printPayload} onClose={() => setPrintPayload(null)} />
     </div>
   );
 }

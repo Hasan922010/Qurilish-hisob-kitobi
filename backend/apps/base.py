@@ -19,12 +19,33 @@ def quantize_money(value: Decimal) -> Decimal:
     return Decimal(value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def validate_period_open(doc_date) -> None:
+    """Reject mutations dated on or before SystemSettings.period_lock_date."""
+    if doc_date is None:
+        return
+    if isinstance(doc_date, str):
+        from datetime import date as date_cls
+
+        try:
+            doc_date = date_cls.fromisoformat(doc_date)
+        except ValueError:
+            return
+    from apps.users.models import SystemSettings
+
+    lock_date = SystemSettings.get_solo().period_lock_date
+    if lock_date and doc_date <= lock_date:
+        raise ValidationError(
+            {"date": f"Bu davr yopilgan (blokka qo'yilgan sana: {lock_date.isoformat()})."}
+        )
+
+
 def validate_cancel(obj, user, reason: str) -> str:
     clean = (reason or "").strip()
     if not clean:
         raise ValidationError({"cancel_reason": "Bekor qilish sababi majburiy."})
     if obj.is_cancelled:
         raise ValidationError({"detail": "Bu yozuv allaqachon bekor qilingan."})
+    validate_period_open(getattr(obj, "date", None) or getattr(obj, "payment_date", None))
     if user.role == "OPERATOR":
         from apps.users.models import SystemSettings
 
@@ -35,7 +56,13 @@ def validate_cancel(obj, user, reason: str) -> str:
     return clean
 
 
-def execute_batch_create(viewset, request, header_defaults: dict, creator_fn) -> Response:
+def execute_batch_create(
+    viewset,
+    request,
+    header_defaults: dict,
+    creator_fn,
+    doc_type: str | None = None,
+) -> Response:
     """Validate and atomically create a 1C-style multi-row document via existing serializer & service."""
     raw_items = request.data.get("items")
     if not isinstance(raw_items, list) or len(raw_items) == 0:
@@ -53,6 +80,7 @@ def execute_batch_create(viewset, request, header_defaults: dict, creator_fn) ->
         validated_items.append(serializer.validated_data)
 
     created = []
+    doc_group = None
     with transaction.atomic():
         for idx, vdata in enumerate(validated_items, start=1):
             try:
@@ -66,10 +94,23 @@ def execute_batch_create(viewset, request, header_defaults: dict, creator_fn) ->
                 )
                 raise ValidationError({"detail": f"{idx}-qator: {msg}"})
 
-    return Response(
-        {"count": len(created), "results": viewset.get_serializer(created, many=True).data},
-        status=status.HTTP_201_CREATED,
-    )
+        if doc_type and created:
+            from apps.warehouse.document_service import create_posted_group_for_records
+
+            doc_group = create_posted_group_for_records(
+                doc_type=doc_type,
+                header_data=dict(request.data) if isinstance(request.data, dict) else header_defaults,
+                raw_rows=raw_items,
+                records=created,
+                user=request.user,
+            )
+
+    payload = {"count": len(created), "results": viewset.get_serializer(created, many=True).data}
+    if doc_group is not None:
+        payload["doc_group"] = doc_group.id
+        payload["doc_number"] = doc_group.doc_number
+        payload["doc_status"] = doc_group.status
+    return Response(payload, status=status.HTTP_201_CREATED)
 
 
 def soft_archive_catalog(
@@ -98,8 +139,11 @@ class AdminCrudTransactionMixin:
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
+        validate_period_open(getattr(instance, "date", None) or getattr(instance, "payment_date", None))
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
+        new_date = serializer.validated_data.get("date") or serializer.validated_data.get("payment_date")
+        validate_period_open(new_date)
         updated = self._update_fn(instance, serializer.validated_data, request.user)
         return Response(self.get_serializer(updated).data)
 

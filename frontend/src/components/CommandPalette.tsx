@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Search, X } from "lucide-react";
+import { apiClient } from "../api/client";
+import type { GlobalSearchHit } from "../types";
 
 export interface QuickJumpItem {
   id: string;
@@ -13,29 +15,66 @@ export function CommandPalette({
   open,
   onClose,
   items,
+  onNavigate,
 }: {
   open: boolean;
   onClose: () => void;
   items: QuickJumpItem[];
+  onNavigate?: (route: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
+  const [remoteHits, setRemoteHits] = useState<GlobalSearchHit[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setQuery("");
     setActiveIdx(0);
+    setRemoteHits([]);
     setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
 
+  useEffect(() => {
+    if (!open || !onNavigate) return;
+    const clean = query.trim();
+    if (clean.length < 2) {
+      setRemoteHits([]);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      apiClient
+        .get<{ results: GlobalSearchHit[] }>("/finance/global-search/", { params: { q: clean } })
+        .then((res) => {
+          if (active) setRemoteHits(res.data?.results ?? []);
+        })
+        .catch(() => {
+          if (active) setRemoteHits([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [open, query, onNavigate]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items.slice(0, 14);
-    return items
-      .filter((it) => `${it.group} ${it.label} ${it.keywords || ""}`.toLowerCase().includes(q))
-      .slice(0, 14);
-  }, [items, query]);
+    const local = !q
+      ? items.slice(0, 10)
+      : items
+          .filter((it) => `${it.group} ${it.label} ${it.keywords || ""}`.toLowerCase().includes(q))
+          .slice(0, 8);
+    if (!q || !onNavigate || remoteHits.length === 0) return local;
+    const remoteItems: QuickJumpItem[] = remoteHits.map((h) => ({
+      id: `remote:${h.kind}:${h.id}`,
+      group: h.subtitle || h.kind,
+      label: h.title,
+      onSelect: () => onNavigate(h.route),
+    }));
+    return [...local, ...remoteItems].slice(0, 16);
+  }, [items, query, remoteHits, onNavigate]);
 
   if (!open) return null;
 
@@ -84,7 +123,7 @@ export function CommandPalette({
               setQuery(e.target.value);
               setActiveIdx(0);
             }}
-            placeholder="Bo'lim, material, hujjat yoki loyihani izlang..."
+            placeholder="Bo'lim, hujjat №, yetkazib beruvchi, material izlang..."
             aria-label="Tezkor o'tish qidiruvi"
             className="flex-1 bg-transparent text-[13.5px] text-slate-900 focus:outline-none"
           />
@@ -112,7 +151,7 @@ export function CommandPalette({
                   idx === safeIdx ? "bg-[#ECFDF5] text-[#0B5C2F]" : "text-slate-800 hover:bg-slate-50"
                 }`}
               >
-                <div className="min-w-0">
+                <div className="min-w-0 truncate">
                   <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mr-2">
                     {it.group}
                   </span>

@@ -56,6 +56,8 @@ class SystemSettings(models.Model):
     )
     low_stock_alerts_enabled = models.BooleanField(default=True)
     allow_operator_cancel = models.BooleanField(default=True)
+    allow_operator_edit = models.BooleanField(default=False)
+    period_lock_date = models.DateField(null=True, blank=True)
     is_test_mode = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 

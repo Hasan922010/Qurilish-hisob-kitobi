@@ -3,10 +3,13 @@ from django.db.models import Sum
 from django.db.models.functions import Coalesce
 from rest_framework import serializers
 from apps.warehouse.models import (
+    DocumentGroup,
+    InventoryAudit,
     Material,
     MaterialCategory,
     MaterialExpense,
     MaterialIncome,
+    MaterialReturn,
     MaterialTransfer,
     OpeningStock,
     ProjectStock,
@@ -66,6 +69,8 @@ def _validate_movement_input(attrs: dict, with_price: bool = False, instance=Non
 
 
 class MaterialIncomeSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     material_name = serializers.CharField(source="material.name", read_only=True)
     material_unit = serializers.CharField(source="material.unit", read_only=True)
@@ -81,6 +86,9 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
         model = MaterialIncome
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "material",
@@ -162,6 +170,8 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
 
 
 class MaterialExpenseSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     material_name = serializers.CharField(source="material.name", read_only=True)
     material_unit = serializers.CharField(source="material.unit", read_only=True)
@@ -173,6 +183,9 @@ class MaterialExpenseSerializer(serializers.ModelSerializer):
         model = MaterialExpense
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "material",
@@ -215,6 +228,8 @@ class MaterialExpenseSerializer(serializers.ModelSerializer):
 
 
 class MaterialTransferSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     from_project_name = serializers.CharField(source="from_project.name", read_only=True)
     to_project_name = serializers.CharField(source="to_project.name", read_only=True)
     material_name = serializers.CharField(source="material.name", read_only=True)
@@ -227,6 +242,9 @@ class MaterialTransferSerializer(serializers.ModelSerializer):
         model = MaterialTransfer
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "from_project",
             "from_project_name",
             "to_project",
@@ -344,6 +362,123 @@ class OpeningStockSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         return _validate_movement_input(attrs, with_price=False, instance=self.instance)
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class DocumentGroupSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True, default="")
+    secondary_project_name = serializers.CharField(source="secondary_project.name", read_only=True, default="")
+    created_by_name = serializers.SerializerMethodField()
+    rows_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DocumentGroup
+        fields = [
+            "id",
+            "doc_type",
+            "doc_number",
+            "status",
+            "project",
+            "project_name",
+            "secondary_project",
+            "secondary_project_name",
+            "date",
+            "notes",
+            "header_payload",
+            "rows_payload",
+            "rows_count",
+            "is_cancelled",
+            "cancel_reason",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = [
+            "is_cancelled",
+            "cancel_reason",
+            "created_at",
+        ]
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+    def get_rows_count(self, obj):
+        return len(obj.rows_payload or [])
+
+
+class MaterialReturnSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    material_unit = serializers.CharField(source="material.unit", read_only=True)
+    supplier_name = serializers.CharField(source="supplier.name", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = MaterialReturn
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "material",
+            "material_name",
+            "material_unit",
+            "supplier",
+            "supplier_name",
+            "quantity",
+            "secondary_quantity",
+            "unit_price_uzs",
+            "total_uzs",
+            "refund_method",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = ["total_uzs", "is_cancelled", "cancel_reason", "created_at"]
+
+    def get_created_by_name(self, obj):
+        return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
+
+
+class InventoryAuditSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    material_unit = serializers.CharField(source="material.unit", read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InventoryAudit
+        fields = [
+            "id",
+            "project",
+            "project_name",
+            "material",
+            "material_name",
+            "material_unit",
+            "system_quantity",
+            "actual_quantity",
+            "difference_quantity",
+            "unit_cost_snapshot",
+            "difference_value_uzs",
+            "date",
+            "notes",
+            "is_cancelled",
+            "cancel_reason",
+            "created_at",
+            "created_by_name",
+        ]
+        read_only_fields = [
+            "system_quantity",
+            "difference_quantity",
+            "unit_cost_snapshot",
+            "difference_value_uzs",
+            "is_cancelled",
+            "cancel_reason",
+            "created_at",
+        ]
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""

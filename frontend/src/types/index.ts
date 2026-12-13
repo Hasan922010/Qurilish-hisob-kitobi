@@ -29,6 +29,8 @@ export interface SystemSettings {
   default_currency: Currency;
   low_stock_alerts_enabled: boolean;
   allow_operator_cancel: boolean;
+  allow_operator_edit: boolean;
+  period_lock_date: string | null;
   is_test_mode: boolean;
   updated_at: string;
   system_info?: {
@@ -108,6 +110,9 @@ export interface ProjectStock {
 
 export interface MaterialIncome {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   material: number;
@@ -142,6 +147,9 @@ export interface MaterialIncome {
 
 export interface MaterialExpense {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   material: number;
@@ -165,6 +173,9 @@ export interface MaterialExpense {
 
 export interface MaterialTransfer {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   from_project: number;
   from_project_name: string;
   to_project: number;
@@ -188,6 +199,9 @@ export interface MaterialTransfer {
 
 export interface SupplierPayment {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   supplier: number;
@@ -246,6 +260,9 @@ export interface WorkerPayrollResponse extends Paginated<WorkerPayroll> {
 
 export interface WorkerPayroll {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   brigade?: number | null;
@@ -276,6 +293,9 @@ export interface ExpenseType {
 
 export interface ProjectExpense {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   category: string;
@@ -295,6 +315,9 @@ export interface ProjectExpense {
 
 export interface ProjectRevenue {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   source_type: "APARTMENT_SALE" | "INVESTOR" | "LOAN" | "OPENING_BALANCE" | "OTHER";
@@ -756,4 +779,84 @@ export interface Paginated<T> {
   next: string | null;
   previous: string | null;
   results: T[];
+}
+
+export interface DocumentGroup {
+  id: number;
+  doc_type: "INCOME" | "EXPENSE" | "TRANSFER" | "PAYMENT" | "PAYROLL" | "EXTRA" | "REVENUE";
+  doc_number: string;
+  status: "DRAFT" | "POSTED" | "CANCELLED";
+  project: number | null;
+  project_name: string;
+  secondary_project: number | null;
+  secondary_project_name: string;
+  date: string;
+  notes: string;
+  header_payload: Record<string, unknown>;
+  rows_payload: Record<string, unknown>[];
+  rows_count: number;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_at: string;
+  created_by_name: string;
+  children?: Record<string, unknown>[];
+}
+
+export interface MaterialReturn {
+  id: number;
+  project: number;
+  project_name: string;
+  material: number;
+  material_name: string;
+  material_unit: string;
+  supplier: number;
+  supplier_name: string;
+  quantity: string;
+  secondary_quantity: string | null;
+  unit_price_uzs: string;
+  total_uzs: string;
+  refund_method: "DEBT_REDUCTION" | "CASH_REFUND" | "BANK_REFUND";
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_at: string;
+  created_by_name: string;
+}
+
+export interface InventoryAudit {
+  id: number;
+  project: number;
+  project_name: string;
+  material: number;
+  material_name: string;
+  material_unit: string;
+  system_quantity: string;
+  actual_quantity: string;
+  difference_quantity: string;
+  unit_cost_snapshot: string;
+  difference_value_uzs: string;
+  date: string;
+  notes: string;
+  is_cancelled: boolean;
+  cancel_reason: string;
+  created_at: string;
+  created_by_name: string;
+}
+
+export interface AccountingReportResponse {
+  report: "osv" | "akt_sverki" | "kassa_kitobi";
+  title: string;
+  headers: string[];
+  rows: (string | number)[][];
+  total_row: (string | number)[];
+  money_cols: number[];
+}
+
+export interface GlobalSearchHit {
+  kind: "document" | "income" | "supplier" | "material" | "debtor" | "brigade";
+  id: number;
+  title: string;
+  subtitle: string;
+  route: string;
 }

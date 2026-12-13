@@ -10,6 +10,7 @@ from apps.finance.views import (
     DebtorViewSet,
     DirectorCashFlowViewSet,
     ExpenseTypeViewSet,
+    GlobalSearchView,
     HousePurchasePaymentViewSet,
     HousePurchaseViewSet,
     MonthlyChartsView,
@@ -40,5 +41,6 @@ urlpatterns = [
     path("category-summary/<str:code>/", CategorySummaryView.as_view(), name="category-summary"),
     path("daily-expenses/", DailyExpensesView.as_view(), name="daily-expenses"),
     path("monthly-charts/", MonthlyChartsView.as_view(), name="monthly-charts"),
+    path("global-search/", GlobalSearchView.as_view(), name="global-search"),
     path("", include(router.urls)),
 ]

@@ -17,7 +17,14 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from apps.reports.accounting_reports import (
+    build_akt_sverki_report,
+    build_kassa_kitobi_report,
+    build_osv_report,
+)
 
 from apps.finance.models import (
     ApartmentAllowance,
@@ -366,6 +373,20 @@ def _build_report_rows(request, *, for_pdf: bool = False):
         total_row = ["JAMI", "", "", f"{len(rows)} ta yozuv", "", "", t_acc, t_paid, t_acc - t_paid]
         return title, f"ishchilar_haqi_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6, 7, 8]
 
+    if report_type == "osv":
+        return build_osv_report(project_ids, operator_user, date_from, date_to)
+
+    if report_type == "akt_sverki":
+        sup_raw = request.query_params.get("supplier", "")
+        brig_raw = request.query_params.get("brigade", "")
+        sup_id = int(sup_raw) if sup_raw.isdigit() else None
+        brig_id = int(brig_raw) if brig_raw.isdigit() else None
+        return build_akt_sverki_report(project_ids, operator_user, date_from, date_to, sup_id, brig_id)
+
+    if report_type == "kassa_kitobi":
+        pm_filter = request.query_params.get("payment_method", "").strip()
+        return build_kassa_kitobi_report(project_ids, operator_user, date_from, date_to, pm_filter)
+
     # Default: Dashboard summary (all 16 cards)
     summary = get_dashboard_summary(request.user, project_id=pid)
     title = f"Asosiy Panel Jamlanmasi — {summary['today_date']}"
@@ -549,3 +570,30 @@ class PdfExportView(APIView):
         resp = HttpResponse(buf.getvalue(), content_type="application/pdf")
         resp["Content-Disposition"] = f'attachment; filename="{pdf_name}"'
         return resp
+
+
+class AccountingReportView(APIView):
+    """JSON preview for 1C accounting reports (osv, akt_sverki, kassa_kitobi)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        report_type = request.query_params.get("report", "osv")
+        if report_type not in ("osv", "akt_sverki", "kassa_kitobi"):
+            raise ValidationError({"report": "Faqat osv, akt_sverki yoki kassa_kitobi ruxsat etilgan."})
+        title, _, headers, rows, total_row, money_cols = _build_report_rows(request, for_pdf=False)
+        fmt_rows = [
+            [f"{v:.2f}" if isinstance(v, Decimal) else v for v in row]
+            for row in rows
+        ]
+        fmt_total = [f"{v:.2f}" if isinstance(v, Decimal) else v for v in total_row]
+        return Response(
+            {
+                "report": report_type,
+                "title": title,
+                "headers": headers,
+                "rows": fmt_rows,
+                "total_row": fmt_total,
+                "money_cols": money_cols,
+            }
+        )

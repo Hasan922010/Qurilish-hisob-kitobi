@@ -23,6 +23,8 @@ from apps.finance.models import (
 
 
 class SupplierPaymentSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     supplier_name = serializers.CharField(source="supplier.name", read_only=True)
     category_code = serializers.CharField(source="category.code", read_only=True)
@@ -33,6 +35,9 @@ class SupplierPaymentSerializer(serializers.ModelSerializer):
         model = SupplierPayment
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "supplier",
@@ -74,6 +79,8 @@ class BrigadeSerializer(serializers.ModelSerializer):
 
 
 class WorkerPayrollSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     brigade_name = serializers.CharField(source="brigade.name", read_only=True, default="")
     debt_uzs = serializers.SerializerMethodField()
@@ -83,6 +90,9 @@ class WorkerPayrollSerializer(serializers.ModelSerializer):
         model = WorkerPayroll
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "brigade",
@@ -150,6 +160,8 @@ class ExpenseTypeSerializer(serializers.ModelSerializer):
 
 
 class ProjectExpenseSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     category = serializers.CharField(max_length=40, default=ExpenseCategory.EXTRA)
     category_display = serializers.SerializerMethodField()
@@ -159,6 +171,9 @@ class ProjectExpenseSerializer(serializers.ModelSerializer):
         model = ProjectExpense
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "category",
@@ -199,6 +214,8 @@ class ProjectExpenseSerializer(serializers.ModelSerializer):
 
 
 class ProjectRevenueSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     source_type_display = serializers.CharField(source="get_source_type_display", read_only=True)
     created_by_name = serializers.SerializerMethodField()
@@ -207,6 +224,9 @@ class ProjectRevenueSerializer(serializers.ModelSerializer):
         model = ProjectRevenue
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "source_type",

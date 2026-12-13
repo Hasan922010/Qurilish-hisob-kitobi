@@ -534,3 +534,16 @@ export function OneCHeaderStrip({
     </div>
   );
 }
+
+export const DESK_ENDPOINT_MAP: Record<string, string> = {
+  income: "/warehouse/incomes/",
+  expense: "/warehouse/expenses/",
+  transfer: "/warehouse/transfers/",
+  payment: "/finance/supplier-payments/",
+  "payroll:payroll": "/finance/payroll/",
+  "payroll:extra": "/finance/expenses/",
+  "housing:house_purchase": "/finance/house-purchases/",
+  "housing:house_payment": "/finance/house-purchase-payments/",
+  "housing:allowance": "/finance/apartment-allowances/",
+  revenue: "/finance/revenues/",
+};

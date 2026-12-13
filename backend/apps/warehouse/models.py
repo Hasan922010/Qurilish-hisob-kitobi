@@ -70,7 +70,82 @@ class Material(TrackedModel):
         return f"{self.name} ({self.unit})"
 
 
+class DocumentStatus(models.TextChoices):
+    DRAFT = "DRAFT", "Qoralama"
+    POSTED = "POSTED", "O'tkazilgan"
+    CANCELLED = "CANCELLED", "Bekor qilingan"
+
+
+class DocumentType(models.TextChoices):
+    INCOME = "INCOME", "Kirim"
+    EXPENSE = "EXPENSE", "Sarf"
+    TRANSFER = "TRANSFER", "Ko'chirish"
+    PAYMENT = "PAYMENT", "To'lov"
+    PAYROLL = "PAYROLL", "Ish haqi"
+    EXTRA = "EXTRA", "Xarajat"
+    REVENUE = "REVENUE", "Pul yig'imi"
+
+
+DOC_TYPE_PREFIXES = {
+    DocumentType.INCOME: "KR",
+    DocumentType.EXPENSE: "SF",
+    DocumentType.TRANSFER: "KC",
+    DocumentType.PAYMENT: "TL",
+    DocumentType.PAYROLL: "IH",
+    DocumentType.EXTRA: "XR",
+    DocumentType.REVENUE: "PY",
+}
+
+
+class DocumentGroup(TrackedModel):
+    """1C hujjat sarlavhasi (ko'p qatorli hujjat, qoralama/o'tkazish va ketma-ket raqamlash)."""
+
+    doc_type = models.CharField(max_length=20, choices=DocumentType.choices, db_index=True)
+    doc_number = models.CharField(max_length=40, unique=True, db_index=True)
+    status = models.CharField(
+        max_length=16,
+        choices=DocumentStatus.choices,
+        default=DocumentStatus.POSTED,
+        db_index=True,
+    )
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="document_groups",
+    )
+    secondary_project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="incoming_document_groups",
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+    header_payload = models.JSONField(default=dict, blank=True)
+    rows_payload = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["doc_type", "status", "is_cancelled"]),
+            models.Index(fields=["doc_type", "date", "is_cancelled"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.doc_number} ({self.get_doc_type_display()} — {self.get_status_display()})"
+
+
 class MaterialIncome(TrackedModel):
+    doc_group = models.ForeignKey(
+        DocumentGroup,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="incomes",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
@@ -161,6 +236,13 @@ class MaterialIncome(TrackedModel):
 
 
 class MaterialExpense(TrackedModel):
+    doc_group = models.ForeignKey(
+        DocumentGroup,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="expenses",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
@@ -206,6 +288,13 @@ class MaterialExpense(TrackedModel):
 
 
 class MaterialTransfer(TrackedModel):
+    doc_group = models.ForeignKey(
+        DocumentGroup,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="transfers",
+    )
     from_project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
@@ -332,3 +421,100 @@ class OpeningStock(TrackedModel):
         self.unit_price_uzs = quantize_money(self.unit_price_uzs)
         self.total_value_uzs = quantize_money(self.quantity * self.unit_price_uzs)
         super().save(*args, **kwargs)
+
+
+class ReturnRefundMethod(models.TextChoices):
+    DEBT_REDUCTION = "DEBT_REDUCTION", "Yetkazib beruvchi qarzidan ayirish"
+    CASH_REFUND = "CASH_REFUND", "Kassaga naqd qaytarish"
+    BANK_REFUND = "BANK_REFUND", "Shotga qaytarish"
+
+
+class MaterialReturn(TrackedModel):
+    """Yetkazib beruvchiga qisman yoki to'liq mahsulot qaytarish (Vozvrat)."""
+
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="material_returns",
+    )
+    material = models.ForeignKey(
+        Material,
+        on_delete=models.PROTECT,
+        related_name="returns",
+    )
+    supplier = models.ForeignKey(
+        Supplier,
+        on_delete=models.PROTECT,
+        related_name="returns",
+    )
+    quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    secondary_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    unit_price_uzs = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    total_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    refund_method = models.CharField(
+        max_length=24,
+        choices=ReturnRefundMethod.choices,
+        default=ReturnRefundMethod.DEBT_REDUCTION,
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["supplier", "is_cancelled"]),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.unit_price_uzs = quantize_money(self.unit_price_uzs)
+        self.total_uzs = quantize_money(self.quantity * self.unit_price_uzs)
+        super().save(*args, **kwargs)
+
+
+class InventoryAudit(TrackedModel):
+    """Ombor inventarizatsiyasi (haqiqiy qoldiq va tizim qoldig'i farqini muvofiqlashtirish)."""
+
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.PROTECT,
+        related_name="inventory_audits",
+    )
+    material = models.ForeignKey(
+        Material,
+        on_delete=models.PROTECT,
+        related_name="audits",
+    )
+    system_quantity = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    actual_quantity = models.DecimalField(
+        max_digits=18,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.00"))],
+    )
+    difference_quantity = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    unit_cost_snapshot = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    difference_value_uzs = models.DecimalField(max_digits=18, decimal_places=2, default=Decimal("0.00"))
+    date = models.DateField(db_index=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-date", "-id"]
+        indexes = [
+            models.Index(fields=["project", "date", "is_cancelled"]),
+        ]

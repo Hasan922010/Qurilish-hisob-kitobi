@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CancelModal } from "../src/components/CancelModal";
 import { CommandPalette } from "../src/components/CommandPalette";
+import { DocPrintModal } from "../src/components/desk/DocPrintModal";
 import { FormaModal, ListShell } from "../src/components/ListShell";
 import { NumericInput } from "../src/components/NumericInput";
 import { PaginationBar } from "../src/components/PaginationBar";
@@ -134,4 +135,23 @@ test("ListShell, FormaModal, and CommandPalette render 1C structure and ARIA con
   );
   assert.match(paletteHtml, /role="dialog"/);
   assert.match(paletteHtml, /Asosiy panel/);
+
+  const printHtml = renderToStaticMarkup(
+    <DocPrintModal
+      payload={{
+        title: "Kirim yuk xati (Nakladnoy M-4)",
+        docNumber: "KR-2026-0001",
+        date: "2026-12-13",
+        projectName: "Chilonzor 12",
+        statusLabel: "O'tkazilgan",
+        headers: ["Material", "Miqdor"],
+        rows: [["Beton M350", "10 kub"]],
+        totalAmount: 5000000,
+      }}
+      onClose={() => {}}
+    />
+  );
+  assert.match(printHtml, /KR-2026-0001/);
+  assert.match(printHtml, /Nakladnoy M-4/);
+  assert.match(printHtml, /Beton M350/);
 });

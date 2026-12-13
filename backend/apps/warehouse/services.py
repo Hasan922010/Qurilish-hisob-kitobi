@@ -5,16 +5,19 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
-from apps.base import Currency, quantize_money, validate_cancel
+from apps.base import Currency, quantize_money, validate_cancel, validate_period_open
 from apps.finance.models import SupplierPayment
 from apps.realtime.broadcast import record_audit_and_broadcast
 from apps.realtime.models import AuditAction
 from apps.warehouse.models import (
+    InventoryAudit,
     MaterialExpense,
     MaterialIncome,
+    MaterialReturn,
     MaterialTransfer,
     OpeningStock,
     ProjectStock,
+    ReturnRefundMethod,
 )
 
 
@@ -69,6 +72,7 @@ def _resolve_secondary_qty(validated_data: dict) -> Decimal | None:
 
 def _resolve_movement_data(validated_data: dict, with_price: bool = False) -> dict:
     """Convert non-base input_unit (tonna, kub, metr, dona xlyst) authoritatively to base unit & price."""
+    validate_period_open(validated_data.get("date"))
     mat = validated_data["material"]
     input_unit = (validated_data.get("input_unit") or "").strip()
     data = {**validated_data}
@@ -929,3 +933,176 @@ def update_material_transfer(transfer: MaterialTransfer, validated_data: dict, u
         event_type="NEW_TRANSACTION",
     )
     return transfer
+
+
+@transaction.atomic
+def create_material_return(validated_data: dict, user) -> MaterialReturn:
+    validate_period_open(validated_data.get("date"))
+    project = validated_data["project"]
+    material = validated_data["material"]
+    quantity = quantize_money(validated_data["quantity"])
+    stock = _get_or_create_locked_stock(project.id, material.id)
+
+    if stock.quantity_remaining < quantity:
+        raise ValidationError(
+            {
+                "quantity": (
+                    f"Qaytarish uchun omborda yetarli qoldiq yo'q. "
+                    f"Mavjud: {stock.quantity_remaining} {material.unit}."
+                )
+            }
+        )
+
+    sec_qty = _resolve_secondary_qty({**validated_data, "quantity": quantity})
+    unit_price = validated_data.get("unit_price_uzs")
+    if unit_price is None or unit_price == Decimal("0.00"):
+        unit_price = stock.average_unit_price_uzs
+    unit_price = quantize_money(unit_price)
+    total_uzs = quantize_money(quantity * unit_price)
+
+    _apply_stock_out(stock, quantity, sec_qty, total_uzs)
+    ret = MaterialReturn.objects.create(
+        project=project,
+        material=material,
+        supplier=validated_data["supplier"],
+        quantity=quantity,
+        secondary_quantity=sec_qty,
+        unit_price_uzs=unit_price,
+        total_uzs=total_uzs,
+        refund_method=validated_data.get("refund_method", ReturnRefundMethod.DEBT_REDUCTION),
+        date=validated_data["date"],
+        notes=validated_data.get("notes", ""),
+        created_by=user,
+    )
+
+    summary = (
+        f"Mahsulot qaytarildi (Vozvrat) — {project.name}: {material.name} "
+        f"({quantity} {material.unit} -> {ret.supplier.name}, {total_uzs:,.2f} so'm)"
+    )
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CREATE,
+        model_name="MaterialReturn",
+        object_id=ret.id,
+        project=project,
+        summary=summary,
+        event_type="NEW_TRANSACTION",
+    )
+    return ret
+
+
+@transaction.atomic
+def cancel_material_return(ret: MaterialReturn, user, reason: str) -> MaterialReturn:
+    ret = MaterialReturn.objects.select_for_update().select_related("project", "material", "supplier").get(pk=ret.pk)
+    clean_reason = validate_cancel(ret, user, reason)
+    stock = _get_or_create_locked_stock(ret.project_id, ret.material_id)
+    _apply_stock_in(stock, ret.quantity, ret.secondary_quantity, ret.total_uzs)
+
+    ret.is_cancelled = True
+    ret.cancelled_at = timezone.now()
+    ret.cancelled_by = user
+    ret.cancel_reason = clean_reason
+    ret.save(update_fields=["is_cancelled", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
+
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CANCEL,
+        model_name="MaterialReturn",
+        object_id=ret.id,
+        project=ret.project,
+        summary=f"BEKOR QILINDI (Vozvrat #{ret.id}) — {ret.material.name}. Sabab: {clean_reason}",
+        event_type="CANCELLED_TRANSACTION",
+    )
+    return ret
+
+
+@transaction.atomic
+def create_inventory_audit(validated_data: dict, user) -> InventoryAudit:
+    validate_period_open(validated_data.get("date"))
+    project = validated_data["project"]
+    material = validated_data["material"]
+    actual_qty = quantize_money(validated_data["actual_quantity"])
+    stock = _get_or_create_locked_stock(project.id, material.id)
+
+    system_qty = stock.quantity_remaining
+    diff_qty = quantize_money(actual_qty - system_qty)
+    unit_cost = stock.average_unit_price_uzs
+    diff_val = quantize_money(diff_qty * unit_cost)
+    sec_diff = (
+        quantize_money(abs(diff_qty) * material.secondary_per_unit)
+        if material.secondary_unit and material.secondary_per_unit > 0 and diff_qty != 0
+        else None
+    )
+
+    if diff_qty > 0:
+        _apply_stock_in(stock, diff_qty, sec_diff, abs(diff_val))
+    elif diff_qty < 0:
+        _apply_stock_out(stock, abs(diff_qty), sec_diff, abs(diff_val))
+
+    audit = InventoryAudit.objects.create(
+        project=project,
+        material=material,
+        system_quantity=system_qty,
+        actual_quantity=actual_qty,
+        difference_quantity=diff_qty,
+        unit_cost_snapshot=unit_cost,
+        difference_value_uzs=diff_val,
+        date=validated_data["date"],
+        notes=validated_data.get("notes", ""),
+        created_by=user,
+    )
+
+    sign = "+" if diff_qty > 0 else ""
+    summary = (
+        f"Inventarizatsiya — {project.name}: {material.name} "
+        f"(Tizim: {system_qty}, Haqiqiy: {actual_qty}, Farq: {sign}{diff_qty} {material.unit})"
+    )
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CREATE,
+        model_name="InventoryAudit",
+        object_id=audit.id,
+        project=project,
+        summary=summary,
+        event_type="NEW_TRANSACTION",
+    )
+    return audit
+
+
+@transaction.atomic
+def cancel_inventory_audit(audit: InventoryAudit, user, reason: str) -> InventoryAudit:
+    audit = InventoryAudit.objects.select_for_update().select_related("project", "material").get(pk=audit.pk)
+    clean_reason = validate_cancel(audit, user, reason)
+    stock = _get_or_create_locked_stock(audit.project_id, audit.material_id)
+
+    diff = audit.difference_quantity
+    sec_diff = (
+        quantize_money(abs(diff) * audit.material.secondary_per_unit)
+        if audit.material.secondary_unit and audit.material.secondary_per_unit > 0 and diff != 0
+        else None
+    )
+    if diff > 0:
+        if stock.quantity_remaining < diff:
+            raise ValidationError(
+                {"detail": f"Inventarizatsiyani bekor qilib bo'lmaydi: omborda faqat {stock.quantity_remaining} qolgan."}
+            )
+        _apply_stock_out(stock, diff, sec_diff, abs(audit.difference_value_uzs))
+    elif diff < 0:
+        _apply_stock_in(stock, abs(diff), sec_diff, abs(audit.difference_value_uzs))
+
+    audit.is_cancelled = True
+    audit.cancelled_at = timezone.now()
+    audit.cancelled_by = user
+    audit.cancel_reason = clean_reason
+    audit.save(update_fields=["is_cancelled", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"])
+
+    record_audit_and_broadcast(
+        user=user,
+        action=AuditAction.CANCEL,
+        model_name="InventoryAudit",
+        object_id=audit.id,
+        project=audit.project,
+        summary=f"BEKOR QILINDI (Inventarizatsiya #{audit.id}) — {audit.material.name}. Sabab: {clean_reason}",
+        event_type="CANCELLED_TRANSACTION",
+    )
+    return audit

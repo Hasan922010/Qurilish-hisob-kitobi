@@ -1,28 +1,33 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, Download, FileText, Minus, Plus, Search } from "lucide-react";
+import { ArrowLeft, Ban, ClipboardCheck, Download, FileText, Minus, Plus, RotateCcw, Search } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
-import { useInsertHotkey } from "../components/ListShell";
+import { FormaModal, useInsertHotkey } from "../components/ListShell";
+import { NumericInput } from "../components/NumericInput";
 import { PaginationBar } from "../components/PaginationBar";
 import { SearchableSelect } from "../components/SearchableSelect";
 import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
-import { formatMoney, formatQty, paymentMethodLabel } from "../utils/format";
+import { formatMoney, formatQty, paymentMethodLabel, todayISO } from "../utils/format";
 import type {
   CategorySummaryResponse,
+  ConstructionProject,
+  InventoryAudit,
+  Material,
   MaterialCategory,
   MaterialExpense,
   MaterialIncome,
+  MaterialReturn,
   MaterialTransfer,
   Paginated,
   Supplier,
   SupplierPayment,
 } from "../types";
 
-type SubTab = "incomes" | "expenses" | "transfers" | "payments";
+type SubTab = "incomes" | "expenses" | "transfers" | "payments" | "returns" | "audits";
 
 export function MaterialCategoryPage() {
   const { code = "BETON" } = useParams();
@@ -53,6 +58,26 @@ export function MaterialCategoryPage() {
     title: string;
   } | null>(null);
   const [cancelError, setCancelError] = useState("");
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [modalErr, setModalErr] = useState("");
+  const [retForm, setRetForm] = useState({
+    project: "",
+    material: "",
+    supplier: "",
+    quantity: "",
+    unit_price_uzs: "",
+    refund_method: "DEBT_REDUCTION" as "DEBT_REDUCTION" | "CASH_REFUND" | "BANK_REFUND",
+    date: todayISO(),
+    notes: "",
+  });
+  const [auditForm, setAuditForm] = useState({
+    project: "",
+    material: "",
+    actual_quantity: "",
+    date: todayISO(),
+    notes: "",
+  });
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   useInsertHotkey(
@@ -84,6 +109,19 @@ export function MaterialCategoryPage() {
     queryKey: ["categories"],
     queryFn: async () => (await apiClient.get("/warehouse/categories/")).data,
   });
+
+  const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
+    queryKey: ["projects"],
+    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 200 } })).data,
+  });
+
+  const { data: allMaterials } = useQuery<Material[]>({
+    queryKey: ["materials"],
+    queryFn: async () => (await apiClient.get("/warehouse/materials/")).data,
+  });
+
+  const categoryMaterials = (allMaterials ?? []).filter((m) => m.category_code === code);
+  const projectList = projectsData?.results ?? [];
 
   const baseParams = {
     page,
@@ -144,6 +182,78 @@ export function MaterialCategoryPage() {
     enabled: tab === "payments",
   });
 
+  const { data: returnsData } = useQuery<Paginated<MaterialReturn>>({
+    queryKey: ["material-returns", code, selectedProjectId, dateFrom, dateTo, search, showCancelled, page],
+    queryFn: async () =>
+      (
+        await apiClient.get("/warehouse/returns/", {
+          params: {
+            page,
+            project: selectedProjectId || undefined,
+            date_from: dateFrom || undefined,
+            date_to: dateTo || undefined,
+            search: search || undefined,
+            is_cancelled: showCancelled ? undefined : "false",
+          },
+        })
+      ).data,
+    enabled: tab === "returns",
+  });
+
+  const { data: auditsData } = useQuery<Paginated<InventoryAudit>>({
+    queryKey: ["inventory-audits", code, selectedProjectId, dateFrom, dateTo, search, showCancelled, page],
+    queryFn: async () =>
+      (
+        await apiClient.get("/warehouse/audits/", {
+          params: {
+            page,
+            project: selectedProjectId || undefined,
+            date_from: dateFrom || undefined,
+            date_to: dateTo || undefined,
+            search: search || undefined,
+            is_cancelled: showCancelled ? undefined : "false",
+          },
+        })
+      ).data,
+    enabled: tab === "audits",
+  });
+
+  const createReturnMut = useMutation({
+    mutationFn: async () =>
+      apiClient.post("/warehouse/returns/", {
+        ...retForm,
+        project: Number(retForm.project || selectedProjectId || projectList[0]?.id),
+        material: Number(retForm.material),
+        supplier: Number(retForm.supplier),
+        unit_price_uzs: retForm.unit_price_uzs || "0",
+      }),
+    onSuccess: () => {
+      addToast("success", "Mahsulot qaytarish (Vozvrat) saqlandi!");
+      setReturnOpen(false);
+      setModalErr("");
+      setTab("returns");
+      queryClient.invalidateQueries();
+    },
+    onError: (err) => setModalErr(extractErrorMessage(err)),
+  });
+
+  const createAuditMut = useMutation({
+    mutationFn: async () =>
+      apiClient.post("/warehouse/audits/", {
+        ...auditForm,
+        project: Number(auditForm.project || selectedProjectId || projectList[0]?.id),
+        material: Number(auditForm.material),
+      }),
+    onSuccess: () => {
+      addToast("success", "Inventarizatsiya muvaffaqiyatli saqlandi!");
+      setAuditOpen(false);
+      setModalErr("");
+      setTab("audits");
+      queryClient.invalidateQueries();
+    },
+    onError: (err) => setModalErr(extractErrorMessage(err)),
+  });
+
   const cancelMutation = useMutation({
     mutationFn: async ({ endpoint, reason }: { endpoint: string; reason: string }) =>
       apiClient.post(endpoint, { cancel_reason: reason }),
@@ -160,6 +270,8 @@ export function MaterialCategoryPage() {
   const expenses = expensesData?.results ?? [];
   const transfers = transfersData?.results ?? [];
   const payments = paymentsData?.results ?? [];
+  const returnsList = returnsData?.results ?? [];
+  const auditsList = auditsData?.results ?? [];
 
   const activeIncomes = incomes.filter((i) => !i.is_cancelled);
   const sumQty = activeIncomes.reduce((acc, r) => acc + Number(r.quantity), 0);
@@ -224,6 +336,38 @@ export function MaterialCategoryPage() {
                 >
                   <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Yangi chiqim</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalErr("");
+                    setRetForm((f) => ({
+                      ...f,
+                      project: selectedProjectId ? String(selectedProjectId) : projectList[0] ? String(projectList[0].id) : "",
+                      material: categoryMaterials[0] ? String(categoryMaterials[0].id) : "",
+                    }));
+                    setReturnOpen(true);
+                  }}
+                  className="excel-btn-secondary"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
+                  <span>Qaytarish (Vozvrat)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalErr("");
+                    setAuditForm((f) => ({
+                      ...f,
+                      project: selectedProjectId ? String(selectedProjectId) : projectList[0] ? String(projectList[0].id) : "",
+                      material: categoryMaterials[0] ? String(categoryMaterials[0].id) : "",
+                    }));
+                    setAuditOpen(true);
+                  }}
+                  className="excel-btn-secondary"
+                >
+                  <ClipboardCheck className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
+                  <span>Inventarizatsiya</span>
                 </button>
               </>
             )}
@@ -387,13 +531,15 @@ export function MaterialCategoryPage() {
       </div>
 
       {/* Excel Sub-Tabs */}
-      <div className="flex border-b border-[#D1D5DB] gap-1" role="tablist" aria-label="Material bo'limlari">
+      <div className="flex flex-wrap border-b border-[#D1D5DB] gap-1" role="tablist" aria-label="Material bo'limlari">
         {(
           [
             ["incomes", "Kirimlar jadvali"],
             ["expenses", "Sarflar (Chiqim)"],
             ["transfers", "Obyektlararo ko'chirish"],
             ["payments", "Yetkazib beruvchiga to'lovlar"],
+            ["returns", "Qaytarishlar (Vozvrat)"],
+            ["audits", "Inventarizatsiya"],
           ] as [SubTab, string][]
         ).map(([key, label]) => (
           <button
@@ -764,6 +910,145 @@ export function MaterialCategoryPage() {
             </tfoot>
           </table>
         )}
+
+        {tab === "returns" && (
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th>Sana</th>
+                <th>Loyiha</th>
+                <th>Material</th>
+                <th>Yetkazib beruvchi</th>
+                <th className="text-right">Miqdor</th>
+                <th className="text-right">Summa (UZS)</th>
+                <th>Qaytarish usuli</th>
+                <th>Izoh</th>
+                {canWrite && <th>Amal</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {returnsList.map((r) => (
+                <tr key={r.id} className={r.is_cancelled ? "row-cancelled" : ""}>
+                  <td className="whitespace-nowrap">{r.date}</td>
+                  <td>{r.project_name}</td>
+                  <td className="font-medium">{r.material_name}</td>
+                  <td>{r.supplier_name}</td>
+                  <td className="num-cell">
+                    {formatQty(r.quantity)} {r.material_unit}
+                  </td>
+                  <td className="num-cell font-semibold">{formatMoney(r.total_uzs)}</td>
+                  <td className="text-[11.5px]">
+                    {r.refund_method === "CASH_REFUND"
+                      ? "Kassaga naqd"
+                      : r.refund_method === "BANK_REFUND"
+                      ? "Shotga"
+                      : "Qarzdan ayirish"}
+                  </td>
+                  <td className="text-[11.5px] text-slate-600">{r.notes || "-"}</td>
+                  {canWrite && (
+                    <td>
+                      {r.is_cancelled ? (
+                        <span className="text-[11px] text-[#B91C1C]">Bekor</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelError("");
+                            setCancelTarget({
+                              endpoint: `/warehouse/returns/${r.id}/cancel/`,
+                              title: `Qaytarish #${r.id}`,
+                            });
+                          }}
+                          className="text-[11px] text-[#B91C1C] hover:underline"
+                        >
+                          Bekor
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+              {returnsList.length === 0 && (
+                <tr>
+                  <td colSpan={canWrite ? 9 : 8} className="text-center py-6 text-gray-500">
+                    Qaytarish yozuvlari topilmadi
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
+
+        {tab === "audits" && (
+          <table className="excel-table">
+            <thead>
+              <tr>
+                <th>Sana</th>
+                <th>Loyiha</th>
+                <th>Material</th>
+                <th className="text-right">Tizim qoldig&apos;i</th>
+                <th className="text-right">Haqiqiy sanoq</th>
+                <th className="text-right">Farq</th>
+                <th className="text-right">Summa farqi (UZS)</th>
+                <th>Izoh</th>
+                {canWrite && <th>Amal</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {auditsList.map((a) => (
+                <tr key={a.id} className={a.is_cancelled ? "row-cancelled" : ""}>
+                  <td className="whitespace-nowrap">{a.date}</td>
+                  <td>{a.project_name}</td>
+                  <td className="font-medium">{a.material_name}</td>
+                  <td className="num-cell">
+                    {formatQty(a.system_quantity)} {a.material_unit}
+                  </td>
+                  <td className="num-cell font-semibold">
+                    {formatQty(a.actual_quantity)} {a.material_unit}
+                  </td>
+                  <td
+                    className={`num-cell font-bold ${
+                      Number(a.difference_quantity) < 0 ? "text-[#B91C1C]" : "text-[#15803D]"
+                    }`}
+                  >
+                    {Number(a.difference_quantity) > 0 ? "+" : ""}
+                    {formatQty(a.difference_quantity)} {a.material_unit}
+                  </td>
+                  <td className="num-cell">{formatMoney(a.difference_value_uzs)}</td>
+                  <td className="text-[11.5px] text-slate-600">{a.notes || "-"}</td>
+                  {canWrite && (
+                    <td>
+                      {a.is_cancelled ? (
+                        <span className="text-[11px] text-[#B91C1C]">Bekor</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelError("");
+                            setCancelTarget({
+                              endpoint: `/warehouse/audits/${a.id}/cancel/`,
+                              title: `Inventarizatsiya #${a.id}`,
+                            });
+                          }}
+                          className="text-[11px] text-[#B91C1C] hover:underline"
+                        >
+                          Bekor
+                        </button>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+              {auditsList.length === 0 && (
+                <tr>
+                  <td colSpan={canWrite ? 9 : 8} className="text-center py-6 text-gray-500">
+                    Inventarizatsiya yozuvlari topilmadi
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
         <PaginationBar
           page={page}
           totalCount={
@@ -773,11 +1058,229 @@ export function MaterialCategoryPage() {
               ? expensesData?.count ?? 0
               : tab === "transfers"
               ? transfersData?.count ?? 0
+              : tab === "returns"
+              ? returnsData?.count ?? 0
+              : tab === "audits"
+              ? auditsData?.count ?? 0
               : paymentsData?.count ?? 0
           }
           onPageChange={setPage}
         />
       </div>
+
+      <FormaModal
+        open={returnOpen}
+        title="Yetkazib beruvchiga mahsulot qaytarish (Vozvrat)"
+        onClose={() => setReturnOpen(false)}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createReturnMut.mutate();
+          }}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Loyiha *</label>
+              <select
+                required
+                value={retForm.project}
+                onChange={(e) => setRetForm({ ...retForm, project: e.target.value })}
+                className="excel-input w-full"
+              >
+                {projectList.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Sana *</label>
+              <input
+                type="date"
+                required
+                value={retForm.date}
+                onChange={(e) => setRetForm({ ...retForm, date: e.target.value })}
+                className="excel-input w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Material *</label>
+              <select
+                required
+                value={retForm.material}
+                onChange={(e) => setRetForm({ ...retForm, material: e.target.value })}
+                className="excel-input w-full"
+              >
+                <option value="">Tanlang...</option>
+                {categoryMaterials.map((m) => (
+                  <option key={m.id} value={String(m.id)}>
+                    {m.name} ({m.unit})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Yetkazib beruvchi *</label>
+              <select
+                required
+                value={retForm.supplier}
+                onChange={(e) => setRetForm({ ...retForm, supplier: e.target.value })}
+                className="excel-input w-full"
+              >
+                <option value="">Tanlang...</option>
+                {(suppliersData?.results ?? []).map((s) => (
+                  <option key={s.id} value={String(s.id)}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Qaytariladigan miqdor *</label>
+              <NumericInput
+                mode="quantity"
+                required
+                value={retForm.quantity}
+                onValueChange={(v) => setRetForm({ ...retForm, quantity: v })}
+                className="excel-input w-full text-right"
+              />
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Narx (UZS, bo&apos;sh = o&apos;rtacha)</label>
+              <NumericInput
+                mode="currency"
+                value={retForm.unit_price_uzs}
+                onValueChange={(v) => setRetForm({ ...retForm, unit_price_uzs: v })}
+                className="excel-input w-full text-right"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11.5px] font-semibold mb-1">Hisob-kitob usuli *</label>
+              <select
+                value={retForm.refund_method}
+                onChange={(e) =>
+                  setRetForm({
+                    ...retForm,
+                    refund_method: e.target.value as "DEBT_REDUCTION" | "CASH_REFUND" | "BANK_REFUND",
+                  })
+                }
+                className="excel-input w-full"
+              >
+                <option value="DEBT_REDUCTION">Yetkazib beruvchi qarzidan ayirish</option>
+                <option value="CASH_REFUND">Kassaga naqd pul qaytarildi</option>
+                <option value="BANK_REFUND">Shotga pul qaytarildi</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11.5px] font-semibold mb-1">Izoh</label>
+              <input
+                type="text"
+                value={retForm.notes}
+                onChange={(e) => setRetForm({ ...retForm, notes: e.target.value })}
+                className="excel-input w-full"
+              />
+            </div>
+          </div>
+          {modalErr && <div className="text-[12px] text-[#B91C1C]">{modalErr}</div>}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setReturnOpen(false)} className="excel-btn-secondary">
+              Bekor
+            </button>
+            <button type="submit" disabled={createReturnMut.isPending} className="excel-btn-primary">
+              {createReturnMut.isPending ? "Saqlanmoqda..." : "Saqlash (Vozvrat)"}
+            </button>
+          </div>
+        </form>
+      </FormaModal>
+
+      <FormaModal
+        open={auditOpen}
+        title="Ombor inventarizatsiyasi (Sanoq farqini tuzatish)"
+        onClose={() => setAuditOpen(false)}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createAuditMut.mutate();
+          }}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Loyiha *</label>
+              <select
+                required
+                value={auditForm.project}
+                onChange={(e) => setAuditForm({ ...auditForm, project: e.target.value })}
+                className="excel-input w-full"
+              >
+                {projectList.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Sana *</label>
+              <input
+                type="date"
+                required
+                value={auditForm.date}
+                onChange={(e) => setAuditForm({ ...auditForm, date: e.target.value })}
+                className="excel-input w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Material *</label>
+              <select
+                required
+                value={auditForm.material}
+                onChange={(e) => setAuditForm({ ...auditForm, material: e.target.value })}
+                className="excel-input w-full"
+              >
+                <option value="">Tanlang...</option>
+                {categoryMaterials.map((m) => (
+                  <option key={m.id} value={String(m.id)}>
+                    {m.name} ({m.unit})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold mb-1">Haqiqiy sanoq qoldig&apos;i *</label>
+              <NumericInput
+                mode="quantity"
+                required
+                value={auditForm.actual_quantity}
+                onValueChange={(v) => setAuditForm({ ...auditForm, actual_quantity: v })}
+                className="excel-input w-full text-right"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11.5px] font-semibold mb-1">Dalolatnoma izohi</label>
+              <input
+                type="text"
+                value={auditForm.notes}
+                onChange={(e) => setAuditForm({ ...auditForm, notes: e.target.value })}
+                className="excel-input w-full"
+              />
+            </div>
+          </div>
+          {modalErr && <div className="text-[12px] text-[#B91C1C]">{modalErr}</div>}
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setAuditOpen(false)} className="excel-btn-secondary">
+              Bekor
+            </button>
+            <button type="submit" disabled={createAuditMut.isPending} className="excel-btn-primary">
+              {createAuditMut.isPending ? "Saqlanmoqda..." : "Tasdiqlash"}
+            </button>
+          </div>
+        </form>
+      </FormaModal>
 
       <CancelModal
         open={Boolean(cancelTarget)}

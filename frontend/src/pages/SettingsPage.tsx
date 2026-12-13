@@ -92,6 +92,8 @@ export function SettingsPage() {
     default_currency: "UZS" as Currency,
     low_stock_alerts_enabled: true,
     allow_operator_cancel: true,
+    allow_operator_edit: false,
+    period_lock_date: "",
     is_test_mode: true,
   });
   const [savingCompany, setSavingCompany] = useState(false);
@@ -126,6 +128,8 @@ export function SettingsPage() {
         default_currency: sysSettings.default_currency || "UZS",
         low_stock_alerts_enabled: Boolean(sysSettings.low_stock_alerts_enabled),
         allow_operator_cancel: Boolean(sysSettings.allow_operator_cancel),
+        allow_operator_edit: Boolean(sysSettings.allow_operator_edit),
+        period_lock_date: sysSettings.period_lock_date || "",
         is_test_mode: Boolean(sysSettings.is_test_mode),
       });
     }
@@ -912,6 +916,60 @@ export function SettingsPage() {
                   className="w-4 h-4 accent-[#107C41]"
                 />
               </label>
+
+              <label className="py-2.5 flex items-center justify-between gap-4 cursor-pointer">
+                <div>
+                  <div className="font-semibold text-[13px] text-slate-900">
+                    Operator mavjud hujjatni tahrirlay olsin
+                  </div>
+                  <div className="text-[12px] text-slate-600">
+                    Yoqilsa, operator faqat o&apos;zi kiritgan va yopilmagan davrdagi hujjatni tahrirlashi mumkin.
+                  </div>
+                </div>
+                <input
+                  id="sys-allow-op-edit"
+                  name="allow_operator_edit"
+                  type="checkbox"
+                  checked={companyForm.allow_operator_edit}
+                  onChange={(e) =>
+                    setCompanyForm({ ...companyForm, allow_operator_edit: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-[#107C41]"
+                />
+              </label>
+
+              <div className="py-2.5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="font-semibold text-[13px] text-slate-900">
+                    Davrni yopish sanasi (Zakrytie perioda)
+                  </div>
+                  <div className="text-[12px] text-slate-600">
+                    Ushbu sana va undan oldingi sanalarda kirim, sarf, to&apos;lov va bekor qilish taqiqlanadi.
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="sys-period-lock"
+                    name="period_lock_date"
+                    type="date"
+                    aria-label="Davrni yopish sanasi"
+                    value={companyForm.period_lock_date}
+                    onChange={(e) =>
+                      setCompanyForm({ ...companyForm, period_lock_date: e.target.value })
+                    }
+                    className="excel-input text-[12px]"
+                  />
+                  {companyForm.period_lock_date && (
+                    <button
+                      type="button"
+                      onClick={() => setCompanyForm({ ...companyForm, period_lock_date: "" })}
+                      className="excel-btn-secondary text-[11px] py-1"
+                    >
+                      Ochish
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div className="pt-2 flex justify-end">

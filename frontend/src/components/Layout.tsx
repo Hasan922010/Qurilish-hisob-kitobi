@@ -489,7 +489,12 @@ export function Layout() {
         </main>
       </div>
 
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={quickJumpItems} />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        items={quickJumpItems}
+        onNavigate={(route) => navigate(route)}
+      />
       <ToastStack />
     </div>
   );

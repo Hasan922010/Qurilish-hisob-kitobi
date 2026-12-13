@@ -5,11 +5,12 @@ import { apiClient, extractErrorMessage } from "../../api/client";
 import { CancelModal } from "../CancelModal";
 import { PaginationBar } from "../PaginationBar";
 import { SortableTh } from "../SortableTh";
-import { DESK_ENDPOINT_MAP } from "./DeskDocumentView";
+import { DESK_ENDPOINT_MAP } from "./DeskCommon";
 import { useUIStore } from "../../store/useUIStore";
 import { formatMoney, formatMovementQty, paymentMethodLabel } from "../../utils/format";
 import type {
   ApartmentAllowance,
+  DocumentGroup,
   HousePurchase,
   HousePurchasePayment,
   MaterialExpense,
@@ -36,9 +37,20 @@ interface DeskRecentSheetProps {
   payrollMode: "payroll" | "extra";
   housingSub: "house_purchase" | "house_payment" | "allowance";
   subHeader?: React.ReactNode;
-  onOpenDoc?: (id: number) => void;
+  onOpenDoc?: (id: number, docGroupId?: number | null) => void;
+  onOpenGroupDoc?: (groupId: number) => void;
   onCreateNew?: () => void;
 }
+
+const VIEW_TO_DOC_TYPE: Record<string, DocumentGroup["doc_type"]> = {
+  income: "INCOME",
+  expense: "EXPENSE",
+  transfer: "TRANSFER",
+  payment: "PAYMENT",
+  "payroll:payroll": "PAYROLL",
+  "payroll:extra": "EXTRA",
+  revenue: "REVENUE",
+};
 
 export function DeskRecentSheet({
   tab,
@@ -46,6 +58,7 @@ export function DeskRecentSheet({
   housingSub,
   subHeader,
   onOpenDoc,
+  onOpenGroupDoc,
   onCreateNew,
 }: DeskRecentSheetProps) {
   const queryClient = useQueryClient();
@@ -60,6 +73,7 @@ export function DeskRecentSheet({
     ordering: "",
   });
   const [showCancelled, setShowCancelled] = useState(false);
+  const [selectedIdx, setSelectedIdx] = useState<number>(-1);
   const [cancelTarget, setCancelTarget] = useState<{ endpoint: string; title: string } | null>(null);
   const [cancelErr, setCancelErr] = useState("");
 
@@ -127,6 +141,56 @@ export function DeskRecentSheet({
     },
   });
 
+  const docType = VIEW_TO_DOC_TYPE[viewKey];
+  const { data: draftsData } = useQuery<Paginated<DocumentGroup>>({
+    queryKey: ["desk-draft-groups", docType, selectedProjectId],
+    queryFn: async () =>
+      (
+        await apiClient.get("/warehouse/documents/", {
+          params: {
+            doc_type: docType,
+            status: "DRAFT",
+            is_cancelled: "false",
+            project: selectedProjectId || undefined,
+            page_size: 20,
+          },
+        })
+      ).data,
+    enabled: Boolean(docType),
+  });
+
+  const rows = (data?.results ?? []) as { id: number; doc_group?: number | null }[];
+  const safeSelectedIdx = selectedIdx >= 0 && selectedIdx < rows.length ? selectedIdx : -1;
+
+  useEffect(() => {
+    setSelectedIdx(-1);
+  }, [viewKey, page, search, showCancelled, selectedProjectId]);
+
+  useEffect(() => {
+    if (!onOpenDoc) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) {
+        return;
+      }
+      if (rows.length === 0) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSelectedIdx((i) => Math.min(rows.length - 1, i < 0 ? 0 : i + 1));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSelectedIdx((i) => Math.max(0, i < 0 ? 0 : i - 1));
+      } else if (e.key === "Enter" && safeSelectedIdx >= 0) {
+        e.preventDefault();
+        const item = rows[safeSelectedIdx];
+        if (item) onOpenDoc(item.id, item.doc_group);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onOpenDoc, rows, safeSelectedIdx]);
+
   const cancelMut = useMutation({
     mutationFn: async ({ ep, reason }: { ep: string; reason: string }) =>
       apiClient.post(ep, { cancel_reason: reason }),
@@ -139,14 +203,27 @@ export function DeskRecentSheet({
     onError: (err) => setCancelErr(extractErrorMessage(err)),
   });
 
-  const rows = data?.results ?? [];
+  const drafts = draftsData?.results ?? [];
 
-  const renderCancelBtn = (id: number, isCancelled: boolean, cancelReason: string, cancelUrl: string, label: string) => (
+  const renderCancelBtn = (
+    id: number,
+    isCancelled: boolean,
+    cancelReason: string,
+    cancelUrl: string,
+    label: string,
+    docGroupId?: number | null,
+    docNumber?: string
+  ) => (
     <div className="inline-flex items-center gap-1 whitespace-nowrap">
+      {docNumber && (
+        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10.5px]">
+          {docNumber}
+        </span>
+      )}
       {onOpenDoc && (
         <button
           type="button"
-          onClick={() => onOpenDoc(id)}
+          onClick={() => onOpenDoc(id, docGroupId)}
           title="Hujjatni ochish (Forma elementa)"
           className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
         >
@@ -230,6 +307,24 @@ export function DeskRecentSheet({
       </div>
 
       <div className="overflow-x-auto">
+        {drafts.length > 0 && (
+          <div className="px-3.5 py-2 bg-amber-50/70 border-b border-amber-200 flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="font-bold text-amber-900">Qoralamalar ({drafts.length}):</span>
+            {drafts.map((dg) => (
+              <button
+                key={dg.id}
+                type="button"
+                onClick={() => onOpenGroupDoc?.(dg.id)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 font-medium text-[11.5px]"
+              >
+                <span className="font-mono font-bold">{dg.doc_number}</span>
+                <span>· {dg.date}</span>
+                {dg.project_name && <span>· {dg.project_name}</span>}
+                <span className="text-slate-500">({dg.rows_count} qator)</span>
+              </button>
+            ))}
+          </div>
+        )}
         {viewKey === "income" && (() => {
           const list = rows as MaterialIncome[];
           const active = list.filter((r) => !r.is_cancelled);
@@ -260,8 +355,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    onClick={() => setSelectedIdx(i)}
+                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -283,7 +379,7 @@ export function DeskRecentSheet({
                     <td className="text-[11.5px] whitespace-nowrap">
                       {r.invoice_number ? `№ ${r.invoice_number} · ` : ""}{paymentMethodLabel(r.payment_method)}
                     </td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/incomes/${r.id}/cancel/`, r.material_name)}</td>
+                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/incomes/${r.id}/cancel/`, r.material_name, r.doc_group, r.doc_number)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -327,8 +423,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    onClick={() => setSelectedIdx(i)}
+                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -338,7 +435,7 @@ export function DeskRecentSheet({
                     <td>{r.block_or_floor || "-"}</td>
                     <td className="num-cell">{formatMoney(r.total_cost_uzs)}</td>
                     <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/expenses/${r.id}/cancel/`, r.material_name)}</td>
+                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/expenses/${r.id}/cancel/`, r.material_name, r.doc_group, r.doc_number)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -377,8 +474,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    onClick={() => setSelectedIdx(i)}
+                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -387,7 +485,7 @@ export function DeskRecentSheet({
                     <td className="font-medium">{r.material_name}</td>
                     <td className="num-cell">{formatMovementQty(r)}</td>
                     <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/transfers/${r.id}/cancel/`, r.material_name)}</td>
+                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/transfers/${r.id}/cancel/`, r.material_name, r.doc_group, r.doc_number)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -419,8 +517,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    onClick={() => setSelectedIdx(i)}
+                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -430,7 +529,7 @@ export function DeskRecentSheet({
                     <td>{paymentMethodLabel(r.payment_method)}</td>
                     <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.amount_uzs)}</td>
                     <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/supplier-payments/${r.id}/cancel/`, r.supplier_name)}</td>
+                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/supplier-payments/${r.id}/cancel/`, r.supplier_name, r.doc_group, r.doc_number)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -474,8 +573,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    onClick={() => setSelectedIdx(i)}
+                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -486,7 +586,7 @@ export function DeskRecentSheet({
                     <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.paid_amount_uzs)}</td>
                     <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(r.debt_uzs)}</td>
                     <td>{paymentMethodLabel(r.payment_method)}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/payroll/${r.id}/cancel/`, r.worker_or_brigade_name)}</td>
+                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/payroll/${r.id}/cancel/`, r.worker_or_brigade_name, r.doc_group, r.doc_number)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -529,8 +629,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    onClick={() => setSelectedIdx(i)}
+                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -540,7 +641,7 @@ export function DeskRecentSheet({
                     <td>{paymentMethodLabel(r.payment_method)}</td>
                     <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(r.amount_uzs)}</td>
                     <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/expenses/${r.id}/cancel/`, r.title)}</td>
+                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/expenses/${r.id}/cancel/`, r.title, r.doc_group, r.doc_number)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -583,8 +684,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
+                    onClick={() => setSelectedIdx(i)}
                     onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -636,8 +738,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
+                    onClick={() => setSelectedIdx(i)}
                     onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -687,8 +790,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
+                    onClick={() => setSelectedIdx(i)}
                     onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -739,8 +843,9 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    onClick={() => setSelectedIdx(i)}
+                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -750,7 +855,7 @@ export function DeskRecentSheet({
                     <td>{r.apartment_info || "-"}</td>
                     <td>{paymentMethodLabel(r.payment_method)}</td>
                     <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.amount_uzs)}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/revenues/${r.id}/cancel/`, r.payer_name)}</td>
+                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/revenues/${r.id}/cancel/`, r.payer_name, r.doc_group, r.doc_number)}</td>
                   </tr>
                 ))}
               </tbody>

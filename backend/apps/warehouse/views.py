@@ -19,10 +19,13 @@ from apps.users.permissions import (
     scope_queryset,
 )
 from apps.warehouse.models import (
+    DocumentGroup,
+    InventoryAudit,
     Material,
     MaterialCategory,
     MaterialExpense,
     MaterialIncome,
+    MaterialReturn,
     MaterialTransfer,
     OpeningStock,
     ProjectStock,
@@ -30,23 +33,37 @@ from apps.warehouse.models import (
 )
 from apps.warehouse.serializers import (
     CancelReasonSerializer,
+    DocumentGroupSerializer,
+    InventoryAuditSerializer,
     MaterialCategorySerializer,
     MaterialExpenseSerializer,
     MaterialIncomeSerializer,
+    MaterialReturnSerializer,
     MaterialSerializer,
     MaterialTransferSerializer,
     OpeningStockSerializer,
     ProjectStockSerializer,
     SupplierSerializer,
 )
+from apps.warehouse.document_service import (
+    cancel_document_group,
+    create_posted_group_for_records,
+    post_document_group,
+    save_draft_group,
+    unpost_document_group,
+)
 from apps.warehouse.services import (
+    cancel_inventory_audit,
     cancel_material_expense,
     cancel_material_income,
+    cancel_material_return,
     cancel_material_transfer,
     cancel_opening_stock,
+    create_inventory_audit,
     create_material_expense,
     create_material_income,
     create_material_income_batch,
+    create_material_return,
     create_material_transfer,
     create_opening_stock,
     update_material_expense,
@@ -201,7 +218,7 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     serializer_class = MaterialIncomeSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = MaterialIncomeFilter
-    search_fields = ["invoice_number", "notes", "supplier__name", "material__name", "size_spec"]
+    search_fields = ["invoice_number", "notes", "supplier__name", "material__name", "size_spec", "doc_group__doc_number"]
     ordering_fields = [
         "id",
         "date",
@@ -216,7 +233,7 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = (
-            MaterialIncome.objects.select_related("project", "material__category", "supplier", "created_by")
+            MaterialIncome.objects.select_related("project", "material__category", "supplier", "created_by", "doc_group")
             .annotate(
                 linked_paid_uzs=Coalesce(
                     Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
@@ -267,8 +284,21 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
             validated_items.append(serializer.validated_data)
 
         created = create_material_income_batch(validated_items, paid_uzs, request.user)
+        doc_group = create_posted_group_for_records(
+            doc_type="INCOME",
+            header_data={**dict(data), "paid_amount_uzs": f"{paid_uzs:.2f}"},
+            raw_rows=raw_items,
+            records=created,
+            user=request.user,
+        )
         return Response(
-            {"count": len(created), "results": self.get_serializer(created, many=True).data},
+            {
+                "count": len(created),
+                "doc_group": doc_group.id,
+                "doc_number": doc_group.doc_number,
+                "doc_status": doc_group.status,
+                "results": self.get_serializer(created, many=True).data,
+            },
             status=status.HTTP_201_CREATED,
         )
 
@@ -301,7 +331,7 @@ class MaterialExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     ordering_fields = ["id", "date", "material__name", "project__name", "quantity", "total_cost_uzs"]
 
     def get_queryset(self):
-        qs = MaterialExpense.objects.select_related("project", "material__category", "created_by").all()
+        qs = MaterialExpense.objects.select_related("project", "material__category", "created_by", "doc_group").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def create(self, request, *args, **kwargs):
@@ -322,6 +352,7 @@ class MaterialExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
                 "notes": data.get("notes") or "",
             },
             create_material_expense,
+            doc_type="EXPENSE",
         )
 
     @action(detail=True, methods=["post"])
@@ -360,7 +391,7 @@ class MaterialTransferViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = MaterialTransfer.objects.select_related(
-            "from_project", "to_project", "material__category", "created_by"
+            "from_project", "to_project", "material__category", "created_by", "doc_group"
         ).all()
         return scope_queryset(qs, self.request.user, project_field="transfer", operator_own_only=True)
 
@@ -383,6 +414,7 @@ class MaterialTransferViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
                 "notes": data.get("notes") or "",
             },
             create_material_transfer,
+            doc_type="TRANSFER",
         )
 
     @action(detail=True, methods=["post"])
@@ -454,4 +486,162 @@ class OpeningStockViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         s = CancelReasonSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         updated = cancel_opening_stock(opening, request.user, s.validated_data["cancel_reason"])
+        return Response(self.get_serializer(updated).data)
+
+
+class DocumentGroupFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = DocumentGroup
+        fields = ["doc_type", "status", "project", "is_cancelled"]
+
+
+class DocumentGroupViewSet(viewsets.ModelViewSet):
+    """1C hujjat sarlavhasi (Qoralama saqlash, O'tkazish / Provesti, Bekor qilish)."""
+
+    serializer_class = DocumentGroupSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = DocumentGroupFilter
+    search_fields = ["doc_number", "notes", "project__name"]
+    ordering_fields = ["id", "date", "doc_number", "status"]
+
+    def get_queryset(self):
+        qs = DocumentGroup.objects.select_related("project", "secondary_project", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def retrieve(self, request, *args, **kwargs):
+        group = self.get_object()
+        data = self.get_serializer(group).data
+        from apps.warehouse.document_service import CHILD_MODEL_CONFIG
+
+        ser_cls, rel_name, _, _ = CHILD_MODEL_CONFIG.get(group.doc_type, (None, None, None, None))
+        if ser_cls and rel_name and group.status == "POSTED":
+            children = getattr(group, rel_name).filter(is_cancelled=False).order_by("id")
+            data["children"] = ser_cls(children, many=True).data
+        else:
+            data["children"] = []
+        return Response(data)
+
+    def create(self, request, *args, **kwargs):
+        data = request.data
+        group = save_draft_group(
+            group=None,
+            doc_type=data.get("doc_type", "INCOME"),
+            date_val=data.get("date"),
+            header_data=data.get("header_payload") or {},
+            rows_data=data.get("rows_payload") or [],
+            user=request.user,
+            doc_number=data.get("doc_number") or "",
+        )
+        return Response(self.get_serializer(group).data, status=status.HTTP_201_CREATED)
+
+    def update(self, request, *args, **kwargs):
+        group = self.get_object()
+        data = request.data
+        updated = save_draft_group(
+            group=group,
+            doc_type=data.get("doc_type") or group.doc_type,
+            date_val=data.get("date") or group.date,
+            header_data=data.get("header_payload") if "header_payload" in data else group.header_payload,
+            rows_data=data.get("rows_payload") if "rows_payload" in data else group.rows_payload,
+            user=request.user,
+            doc_number=data.get("doc_number") or "",
+        )
+        return Response(self.get_serializer(updated).data)
+
+    @action(detail=True, methods=["post"])
+    def post(self, request, pk=None):
+        group = self.get_object()
+        updated = post_document_group(group, request.user)
+        return Response(self.get_serializer(updated).data)
+
+    @action(detail=True, methods=["post"])
+    def unpost(self, request, pk=None):
+        group = self.get_object()
+        reason = (request.data.get("reason") if isinstance(request.data, dict) else None) or "O'tkazish bekor qilindi"
+        updated = unpost_document_group(group, request.user, reason)
+        return Response(self.get_serializer(updated).data)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        group = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_document_group(group, request.user, s.validated_data["cancel_reason"])
+        return Response(self.get_serializer(updated).data)
+
+    def destroy(self, request, *args, **kwargs):
+        group = self.get_object()
+        reason = (request.data.get("cancel_reason") if isinstance(request.data, dict) else None) or "Admin tomonidan o'chirildi"
+        updated = cancel_document_group(group, request.user, reason)
+        return Response(self.get_serializer(updated).data, status=status.HTTP_200_OK)
+
+
+class MaterialReturnFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = MaterialReturn
+        fields = ["project", "material", "supplier", "refund_method", "is_cancelled"]
+
+
+class MaterialReturnViewSet(viewsets.ModelViewSet):
+    serializer_class = MaterialReturnSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = MaterialReturnFilter
+    search_fields = ["material__name", "supplier__name", "notes"]
+
+    def get_queryset(self):
+        qs = MaterialReturn.objects.select_related("project", "material", "supplier", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ret = create_material_return(serializer.validated_data, request.user)
+        return Response(self.get_serializer(ret).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        ret = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_material_return(ret, request.user, s.validated_data["cancel_reason"])
+        return Response(self.get_serializer(updated).data)
+
+
+class InventoryAuditFilter(django_filters.FilterSet):
+    date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
+    date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+
+    class Meta:
+        model = InventoryAudit
+        fields = ["project", "material", "is_cancelled"]
+
+
+class InventoryAuditViewSet(viewsets.ModelViewSet):
+    serializer_class = InventoryAuditSerializer
+    permission_classes = [TransactionalRecordPermission]
+    filterset_class = InventoryAuditFilter
+    search_fields = ["material__name", "notes"]
+
+    def get_queryset(self):
+        qs = InventoryAudit.objects.select_related("project", "material", "created_by").all()
+        return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        audit = create_inventory_audit(serializer.validated_data, request.user)
+        return Response(self.get_serializer(audit).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        audit = self.get_object()
+        s = CancelReasonSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        updated = cancel_inventory_audit(audit, request.user, s.validated_data["cancel_reason"])
         return Response(self.get_serializer(updated).data)

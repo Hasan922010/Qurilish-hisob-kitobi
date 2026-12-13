@@ -108,6 +108,8 @@ class SystemSettingsSerializer(serializers.ModelSerializer):
             "default_currency",
             "low_stock_alerts_enabled",
             "allow_operator_cancel",
+            "allow_operator_edit",
+            "period_lock_date",
             "is_test_mode",
             "updated_at",
         ]

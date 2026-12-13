@@ -46,6 +46,13 @@ class DirectorCashDirection(models.TextChoices):
 
 
 class SupplierPayment(TrackedModel):
+    doc_group = models.ForeignKey(
+        "warehouse.DocumentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="supplier_payments",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
@@ -120,6 +127,13 @@ class Brigade(TrackedModel):
 
 
 class WorkerPayroll(TrackedModel):
+    doc_group = models.ForeignKey(
+        "warehouse.DocumentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payrolls",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
@@ -171,6 +185,13 @@ class WorkerPayroll(TrackedModel):
 
 
 class ProjectExpense(TrackedModel):
+    doc_group = models.ForeignKey(
+        "warehouse.DocumentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="project_expenses",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
@@ -219,6 +240,13 @@ class ProjectExpense(TrackedModel):
 
 
 class ProjectRevenue(TrackedModel):
+    doc_group = models.ForeignKey(
+        "warehouse.DocumentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="project_revenues",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,

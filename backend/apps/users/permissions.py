@@ -24,18 +24,31 @@ class IsSuperAdmin(BasePermission):
 
 
 class TransactionalRecordPermission(BasePermission):
-    """Append-only + cancel/revert for OPERATOR; full CRUD (PATCH/PUT/DELETE) for SUPERADMIN."""
+    """Append-only + cancel/revert for OPERATOR (plus own edit when enabled); full CRUD for SUPERADMIN."""
 
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
-        if request.method in ("DELETE", "PUT", "PATCH"):
+        if request.method == "DELETE":
             return request.user.role == UserRole.SUPERADMIN
+        if request.method in ("PUT", "PATCH"):
+            if request.user.role == UserRole.SUPERADMIN:
+                return True
+            if request.user.role == UserRole.OPERATOR:
+                from apps.users.models import SystemSettings
+
+                return bool(SystemSettings.get_solo().allow_operator_edit)
+            return False
         if request.method in SAFE_METHODS:
             return True
         if request.method == "POST":
             return request.user.role in (UserRole.SUPERADMIN, UserRole.OPERATOR)
         return False
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in ("PUT", "PATCH") and request.user.role == UserRole.OPERATOR:
+            return getattr(obj, "created_by_id", None) == request.user.id
+        return True
 
 
 class CatalogPermission(BasePermission):

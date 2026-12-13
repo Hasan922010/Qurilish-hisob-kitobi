@@ -5,6 +5,7 @@ import { Ban, BookOpenCheck, Download, FileText, Package, Pencil, Plus, Search, 
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect } from "../components/CatalogSelect";
+import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
@@ -44,6 +45,7 @@ export function OpeningBalancesPage() {
   const [editingCashId, setEditingCashId] = useState<number | null>(null);
   const [editingDebtorId, setEditingDebtorId] = useState<number | null>(null);
   const [editingSupDebtId, setEditingSupDebtId] = useState<number | null>(null);
+  const [formOpen, setFormOpen] = useState<null | OpeningTab>(null);
 
   const rawTab = searchParams.get("tab") as OpeningTab | null;
   const tab: OpeningTab =
@@ -248,7 +250,7 @@ export function OpeningBalancesPage() {
       date: s.date,
       notes: s.notes || "",
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setFormOpen("stock");
   };
 
   const startEditCash = (c: ProjectRevenue) => {
@@ -262,7 +264,7 @@ export function OpeningBalancesPage() {
       date: c.date,
       notes: c.notes || "",
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setFormOpen("cash");
   };
 
   const startEditDebtor = (d: DebtorResponse["results"][number]) => {
@@ -278,7 +280,7 @@ export function OpeningBalancesPage() {
       date: d.date,
       notes: d.notes || "",
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setFormOpen("debtors");
   };
 
   const startEditSupDebt = (s: OpeningSupplierDebt) => {
@@ -293,7 +295,7 @@ export function OpeningBalancesPage() {
       date: s.date,
       notes: s.notes || "",
     });
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setFormOpen("creditors");
   };
 
   const refreshAll = () => {
@@ -322,6 +324,7 @@ export function OpeningBalancesPage() {
     onSuccess: () => {
       addToast("success", editingStockId ? "Boshlang'ich ombor qoldig'i yangilandi!" : "Boshlang'ich ombor qoldig'i kiritildi!");
       setEditingStockId(null);
+      setFormOpen(null);
       setStockForm((p) => ({ ...p, material: "", input_unit: "", quantity: "", unit_price_uzs: "0", notes: "" }));
       refreshAll();
     },
@@ -348,6 +351,7 @@ export function OpeningBalancesPage() {
     onSuccess: () => {
       addToast("success", editingCashId ? "Boshlang'ich kassa qoldig'i yangilandi!" : "Boshlang'ich kassa qoldig'i qo'shildi!");
       setEditingCashId(null);
+      setFormOpen(null);
       setCashForm((p) => ({ ...p, amount: "", notes: "" }));
       refreshAll();
     },
@@ -374,6 +378,7 @@ export function OpeningBalancesPage() {
     onSuccess: () => {
       addToast("success", editingDebtorId ? "Qarzdor yozuvi yangilandi!" : "Qarzdor yozuvi saqlandi!");
       setEditingDebtorId(null);
+      setFormOpen(null);
       setDebtorForm((p) => ({ ...p, debtor_name: "", phone: "", reason: "", total_debt: "", notes: "" }));
       refreshAll();
     },
@@ -419,6 +424,7 @@ export function OpeningBalancesPage() {
     onSuccess: () => {
       addToast("success", editingSupDebtId ? "Yetkazib beruvchi qarzi yangilandi!" : "Yetkazib beruvchiga eski qarz kiritildi!");
       setEditingSupDebtId(null);
+      setFormOpen(null);
       setSupDebtForm((p) => ({ ...p, amount: "", notes: "" }));
       refreshAll();
     },
@@ -440,6 +446,7 @@ export function OpeningBalancesPage() {
       }),
     onSuccess: () => {
       addToast("success", "Ishchi/brigada eski qarzi kiritildi!");
+      setFormOpen(null);
       setWorkerDebtForm((p) => ({ ...p, brigade: "", worker_or_brigade_name: "", accrued_amount_uzs: "", notes: "" }));
       refreshAll();
     },
@@ -465,6 +472,11 @@ export function OpeningBalancesPage() {
   const debtors = debtorsData?.results ?? [];
   const debtorPayments = debtorPaymentsData?.results ?? [];
   const supDebts = supDebtsData?.results ?? [];
+
+  useInsertHotkey(() => {
+    setErr("");
+    setFormOpen(tab);
+  }, canWrite && formOpen === null);
 
   return (
     <div className="space-y-4">
@@ -516,6 +528,16 @@ export function OpeningBalancesPage() {
       {tab === "stock" && (
         <div className="space-y-3">
           {canWrite && (
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-slate-600">Tahrirlash: ikki marta bosing · Yangi: Insert</span>
+              <button type="button" onClick={() => { setEditingStockId(null); setFormOpen("stock"); }} className="excel-btn-primary">
+                <Plus className="w-4 h-4" />
+                <span>Yangi ombor qoldig&apos;i</span>
+              </button>
+            </div>
+          )}
+          {canWrite && (
+            <FormaModal open={formOpen === "stock"} title={editingStockId ? "Ombor qoldig'ini tahrirlash" : "Boshlang'ich ombor qoldig'i"} onClose={() => { setEditingStockId(null); setFormOpen(null); }}>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -632,6 +654,7 @@ export function OpeningBalancesPage() {
                     type="button"
                     onClick={() => {
                       setEditingStockId(null);
+                      setFormOpen(null);
                       setStockForm((p) => ({ ...p, material: "", input_unit: "", quantity: "", unit_price_uzs: "0", notes: "" }));
                     }}
                     className="excel-btn-secondary"
@@ -641,6 +664,7 @@ export function OpeningBalancesPage() {
                 )}
               </div>
             </form>
+            </FormaModal>
           )}
 
           <section className="surface-card overflow-x-auto">
@@ -730,6 +754,16 @@ export function OpeningBalancesPage() {
       {tab === "cash" && (
         <div className="space-y-3">
           {canWrite && (
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-slate-600">Tahrirlash: ikki marta bosing · Yangi: Insert</span>
+              <button type="button" onClick={() => { setEditingCashId(null); setFormOpen("cash"); }} className="excel-btn-primary">
+                <Plus className="w-4 h-4" />
+                <span>Yangi kassa qoldig&apos;i</span>
+              </button>
+            </div>
+          )}
+          {canWrite && (
+            <FormaModal open={formOpen === "cash"} title={editingCashId ? "Kassa qoldig'ini tahrirlash" : "Boshlang'ich kassa qoldig'i"} onClose={() => { setEditingCashId(null); setFormOpen(null); }}>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -738,7 +772,7 @@ export function OpeningBalancesPage() {
                 if (!(Number(cashForm.amount) > 0)) return setErr("Summa 0 dan katta bo'lishi kerak.");
                 cashMut.mutate();
               }}
-              className="surface-card p-4 space-y-3"
+              className="space-y-3"
             >
               <h2 className="font-bold text-[13.5px] text-slate-900 pb-2 border-b border-[#E2E8F0]">
                 Kassadagi va bank shotidagi boshlang&apos;ich pul qoldig&apos;i
@@ -853,6 +887,7 @@ export function OpeningBalancesPage() {
                     type="button"
                     onClick={() => {
                       setEditingCashId(null);
+                      setFormOpen(null);
                       setCashForm((p) => ({ ...p, amount: "", notes: "" }));
                     }}
                     className="excel-btn-secondary"
@@ -862,6 +897,7 @@ export function OpeningBalancesPage() {
                 )}
               </div>
             </form>
+            </FormaModal>
           )}
 
           <section className="surface-card overflow-x-auto">
@@ -965,6 +1001,17 @@ export function OpeningBalancesPage() {
           </div>
 
           {canWrite && (
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-slate-600">Tahrirlash: ikki marta bosing · Yangi: Insert</span>
+              <button type="button" onClick={() => { setEditingDebtorId(null); setFormOpen("debtors"); }} className="excel-btn-primary">
+                <Plus className="w-4 h-4" />
+                <span>Yangi qarzdor</span>
+              </button>
+            </div>
+          )}
+
+          {canWrite && (
+            <FormaModal open={formOpen === "debtors"} title={editingDebtorId ? "Qarzdor yozuvini tahrirlash" : "Yangi qarzdor qo'shish"} onClose={() => { setEditingDebtorId(null); setFormOpen(null); }}>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -974,7 +1021,7 @@ export function OpeningBalancesPage() {
                 if (!(Number(debtorForm.total_debt) > 0)) return setErr("Qarz summasi 0 dan katta bo'lishi kerak.");
                 debtorMut.mutate();
               }}
-              className="surface-card p-4 space-y-3"
+              className="space-y-3"
             >
               <h2 className="font-bold text-[13.5px] text-slate-900 pb-2 border-b border-[#E2E8F0]">
                 Yangi qarzdor qo&apos;shish (Daftardagi bizga qarzdorlar)
@@ -1115,6 +1162,7 @@ export function OpeningBalancesPage() {
                     type="button"
                     onClick={() => {
                       setEditingDebtorId(null);
+                      setFormOpen(null);
                       setDebtorForm((p) => ({ ...p, debtor_name: "", phone: "", reason: "", total_debt: "", notes: "" }));
                     }}
                     className="excel-btn-secondary"
@@ -1124,6 +1172,7 @@ export function OpeningBalancesPage() {
                 )}
               </div>
             </form>
+            </FormaModal>
           )}
 
           {payDebtorTarget && (
@@ -1406,6 +1455,16 @@ export function OpeningBalancesPage() {
       {tab === "creditors" && (
         <div className="space-y-4">
           {canWrite && (
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-slate-600">Tahrirlash: ikki marta bosing · Yangi: Insert</span>
+              <button type="button" onClick={() => { setEditingSupDebtId(null); setFormOpen("creditors"); }} className="excel-btn-primary">
+                <Plus className="w-4 h-4" />
+                <span>Yangi eski qarz</span>
+              </button>
+            </div>
+          )}
+          {canWrite && (
+            <FormaModal open={formOpen === "creditors"} title="Eski qarzlarni kiritish" onClose={() => { setEditingSupDebtId(null); setFormOpen(null); }}>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <form
                 onSubmit={(e) => {
@@ -1616,6 +1675,7 @@ export function OpeningBalancesPage() {
                 </div>
               </form>
             </div>
+            </FormaModal>
           )}
 
           <section className="surface-card overflow-x-auto">

@@ -116,3 +116,27 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #print-area,
+  #print-area * {
+    visibility: visible;
+  }
+  #print-area {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 10mm;
+    overflow: visible;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .no-print-overlay {
+    background: transparent !important;
+  }
+}

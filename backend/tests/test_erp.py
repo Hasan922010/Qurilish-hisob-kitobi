@@ -2198,6 +2198,271 @@ class FilterAndTotalsTests(TestCase):
         )
 
 
+class AccountingAndOneCFeaturesAPITest(TestCase):
+    """Covers 1C DocumentGroup Draft/Post/Unpost, doc numbering, period lock, operator edit, returns/audits, 1C reports, global search."""
+
+    def setUp(self):
+        self.proj_a = ConstructionProject.objects.create(
+            name="Chilonzor 12", code="CH-12", start_date=date(2026, 1, 1), budget_limit=Decimal("1000000000.00")
+        )
+        self.superadmin = User.objects.create_user("sa_1c", password="password123", role=UserRole.SUPERADMIN, full_name="Super")
+        self.operator = User.objects.create_user("op_1c", password="password123", role=UserRole.OPERATOR, full_name="Oper")
+        self.cat_beton = MaterialCategory.objects.create(code="BETON", name="Beton", unit_label="kub", display_order=1)
+        self.cat_arm = MaterialCategory.objects.create(code="ARMATURA", name="Armatura", unit_label="tonna", display_order=2)
+        self.mat_beton = Material.objects.create(
+            category=self.cat_beton, name="Beton M350", unit="kub", min_stock_alert=Decimal("10.00")
+        )
+        self.mat_armatura = Material.objects.create(category=self.cat_arm, name="Armatura 12mm", unit="tonna")
+        self.supplier = Supplier.objects.create(name="Beton Zavod")
+        self.client = APIClient()
+
+    def _auth(self, user):
+        self.client.force_authenticate(user=user)
+
+    def test_document_group_draft_post_unpost_and_auto_numbering(self):
+        self._auth(self.operator)
+        today_str = timezone.localdate().isoformat()
+        year = timezone.localdate().year
+
+        # 1. Create DRAFT multi-row income document (must NOT change stock)
+        draft_res = self.client.post(
+            "/api/warehouse/documents/",
+            {
+                "doc_type": "INCOME",
+                "date": today_str,
+                "header_payload": {
+                    "project": self.proj_a.id,
+                    "currency": "UZS",
+                    "exchange_rate": "1.00",
+                    "payment_method": "BANK_TRANSFER",
+                    "paid_amount_uzs": "1000000.00",
+                    "notes": "Qoralama yuk",
+                },
+                "rows_payload": [
+                    {
+                        "material": self.mat_beton.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "10.00",
+                        "unit_price": "500000.00",
+                        "invoice_number": "SF-1",
+                    },
+                    {
+                        "material": self.mat_armatura.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "2.00",
+                        "unit_price": "8000000.00",
+                        "invoice_number": "SF-2",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(draft_res.status_code, status.HTTP_201_CREATED)
+        doc_id = draft_res.data["id"]
+        self.assertEqual(draft_res.data["status"], "DRAFT")
+        self.assertTrue(draft_res.data["doc_number"].startswith(f"KR-{year}-"))
+        self.assertEqual(ProjectStock.objects.filter(project=self.proj_a).count(), 0)
+
+        # 2. Post DRAFT -> POSTED (updates stock & creates linked income rows)
+        post_res = self.client.post(f"/api/warehouse/documents/{doc_id}/post/", {}, format="json")
+        self.assertEqual(post_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(post_res.data["status"], "POSTED")
+        stock_b = ProjectStock.objects.get(project=self.proj_a, material=self.mat_beton)
+        self.assertEqual(stock_b.quantity_remaining, Decimal("10.00"))
+        self.assertEqual(MaterialIncome.objects.filter(doc_group_id=doc_id, is_cancelled=False).count(), 2)
+
+        # 3. Unpost -> back to DRAFT when operator edit enabled (admin unpost always allowed)
+        self._auth(self.superadmin)
+        unpost_res = self.client.post(
+            f"/api/warehouse/documents/{doc_id}/unpost/", {"reason": "Qayta tekshirish"}, format="json"
+        )
+        self.assertEqual(unpost_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(unpost_res.data["status"], "DRAFT")
+        stock_b.refresh_from_db()
+        self.assertEqual(stock_b.quantity_remaining, Decimal("0.00"))
+
+        # 4. Re-post works cleanly
+        repost_res = self.client.post(f"/api/warehouse/documents/{doc_id}/post/", {}, format="json")
+        self.assertEqual(repost_res.status_code, status.HTTP_200_OK)
+        stock_b.refresh_from_db()
+        self.assertEqual(stock_b.quantity_remaining, Decimal("10.00"))
+
+        # 5. Batch creation on income also creates sequential POSTED DocumentGroup (#1 + #12)
+        b_res = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": today_str,
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "paid_amount_uzs": "0.00",
+                "items": [
+                    {
+                        "material": self.mat_beton.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "5.00",
+                        "unit_price": "500000.00",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(b_res.status_code, status.HTTP_201_CREATED)
+        self.assertNotEqual(b_res.data["doc_number"], draft_res.data["doc_number"])
+        self.assertTrue(b_res.data["doc_number"].startswith(f"KR-{year}-"))
+
+    def test_period_lock_and_operator_edit_permission(self):
+        from apps.users.models import SystemSettings
+
+        # Seed a transaction dated 2026-10-10
+        self._auth(self.operator)
+        inc = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "4.00",
+                "unit_price": "500000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "0.00",
+                "payment_method": "CASH",
+                "date": "2026-10-10",
+            },
+            format="json",
+        )
+        self.assertEqual(inc.status_code, status.HTTP_201_CREATED)
+        inc_id = inc.data["id"]
+
+        # Operator cannot edit by default
+        blocked_edit = self.client.patch(
+            f"/api/warehouse/incomes/{inc_id}/", {"notes": "Op edit"}, format="json"
+        )
+        self.assertEqual(blocked_edit.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Superadmin enables allow_operator_edit=True
+        sys_s = SystemSettings.get_solo()
+        sys_s.allow_operator_edit = True
+        sys_s.save(update_fields=["allow_operator_edit"])
+
+        ok_edit = self.client.patch(
+            f"/api/warehouse/incomes/{inc_id}/", {"notes": "Op edit allowed"}, format="json"
+        )
+        self.assertEqual(ok_edit.status_code, status.HTTP_200_OK)
+        self.assertEqual(ok_edit.data["notes"], "Op edit allowed")
+
+        # Set period_lock_date to 2026-10-15 -> mutations <= 2026-10-15 blocked for everyone
+        sys_s.period_lock_date = date(2026, 10, 15)
+        sys_s.save(update_fields=["period_lock_date"])
+
+        locked_create = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "1.00",
+                "unit_price": "500000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "0.00",
+                "payment_method": "CASH",
+                "date": "2026-10-15",
+            },
+            format="json",
+        )
+        self.assertEqual(locked_create.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self._auth(self.superadmin)
+        locked_patch = self.client.patch(
+            f"/api/warehouse/incomes/{inc_id}/", {"notes": "Closed period"}, format="json"
+        )
+        self.assertEqual(locked_patch.status_code, status.HTTP_400_BAD_REQUEST)
+        locked_cancel = self.client.post(
+            f"/api/warehouse/incomes/{inc_id}/cancel/", {"cancel_reason": "Old period"}, format="json"
+        )
+        self.assertEqual(locked_cancel.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_material_return_inventory_audit_reports_and_global_search(self):
+        self._auth(self.superadmin)
+        d1 = "2026-11-01"
+        d2 = "2026-11-10"
+
+        # Receive 20 m3 Beton @ 500,000 = 10,000,000
+        self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "20.00",
+                "unit_price": "500000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "4000000.00",
+                "payment_method": "CASH",
+                "date": d1,
+                "invoice_number": "INV-9988",
+            },
+            format="json",
+        )
+
+        # Partial return 5 m3 to supplier reducing debt (2,500,000) -> stock 15, debt 3,500,000
+        ret = self.client.post(
+            "/api/warehouse/returns/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "5.00",
+                "unit_price_uzs": "500000.00",
+                "refund_method": "DEBT_REDUCTION",
+                "date": d2,
+                "notes": "Ortiqcha beton qaytdi",
+            },
+            format="json",
+        )
+        self.assertEqual(ret.status_code, status.HTTP_201_CREATED)
+        stock = ProjectStock.objects.get(project=self.proj_a, material=self.mat_beton)
+        self.assertEqual(stock.quantity_remaining, Decimal("15.00"))
+
+        dash = self.client.get("/api/finance/dashboard/", {"project": self.proj_a.id})
+        self.assertEqual(dash.data["summary_totals"]["materials_debt_uzs"], "3500000.00")
+
+        # Inventory audit adjusts physical count 15 -> 14 (-1 short)
+        aud = self.client.post(
+            "/api/warehouse/audits/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "actual_quantity": "14.00",
+                "date": d2,
+                "notes": "Oylik inventarizatsiya",
+            },
+            format="json",
+        )
+        self.assertEqual(aud.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(aud.data["difference_quantity"], "-1.00")
+        stock.refresh_from_db()
+        self.assertEqual(stock.quantity_remaining, Decimal("14.00"))
+
+        # Accounting JSON reports (osv, akt_sverki, kassa_kitobi) + Excel export
+        for rep in ("osv", "akt_sverki", "kassa_kitobi"):
+            r = self.client.get("/api/reports/accounting/", {"report": rep, "project": self.proj_a.id})
+            self.assertEqual(r.status_code, status.HTTP_200_OK)
+            self.assertGreaterEqual(len(r.data["rows"]), 1)
+            ex = self.client.get("/api/reports/export/excel/", {"report": rep, "project": self.proj_a.id})
+            self.assertEqual(ex.status_code, status.HTTP_200_OK)
+
+        # Global search finds INV-9988 & supplier
+        gs = self.client.get("/api/finance/global-search/", {"q": "INV-9988"})
+        self.assertEqual(gs.status_code, status.HTTP_200_OK)
+        self.assertTrue(any(item["kind"] == "income" for item in gs.data["results"]))
+
+
+
 
 
 

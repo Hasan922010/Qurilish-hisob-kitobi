@@ -89,7 +89,7 @@ class SupplierPaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     ordering_fields = ["id", "date", "supplier__name", "project__name", "category__name", "amount_uzs"]
 
     def get_queryset(self):
-        qs = SupplierPayment.objects.select_related("project", "supplier", "category", "created_by").all()
+        qs = SupplierPayment.objects.select_related("project", "supplier", "category", "created_by", "doc_group").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def create(self, request, *args, **kwargs):
@@ -113,6 +113,7 @@ class SupplierPaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
                 "notes": data.get("notes") or "",
             },
             create_supplier_payment,
+            doc_type="PAYMENT",
         )
 
     @action(detail=True, methods=["post"])
@@ -177,7 +178,7 @@ class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     ordering_fields = ["id", "date", "worker_or_brigade_name", "project__name", "accrued_amount_uzs", "paid_amount_uzs"]
 
     def get_queryset(self):
-        qs = WorkerPayroll.objects.select_related("project", "brigade", "created_by").all()
+        qs = WorkerPayroll.objects.select_related("project", "brigade", "created_by", "doc_group").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def list(self, request, *args, **kwargs):
@@ -230,6 +231,7 @@ class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
                 "notes": data.get("notes") or "",
             },
             create_worker_payroll,
+            doc_type="PAYROLL",
         )
 
     @action(detail=True, methods=["post"])
@@ -286,7 +288,7 @@ class ProjectExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         return ctx
 
     def get_queryset(self):
-        qs = ProjectExpense.objects.select_related("project", "created_by").all()
+        qs = ProjectExpense.objects.select_related("project", "created_by", "doc_group").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def create(self, request, *args, **kwargs):
@@ -310,6 +312,7 @@ class ProjectExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
                 "notes": data.get("notes") or "",
             },
             create_project_expense,
+            doc_type="EXTRA",
         )
 
     @action(detail=True, methods=["post"])
@@ -341,7 +344,7 @@ class ProjectRevenueViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     ordering_fields = ["id", "date", "payer_name", "source_type", "project__name", "amount_uzs"]
 
     def get_queryset(self):
-        qs = ProjectRevenue.objects.select_related("project", "created_by").all()
+        qs = ProjectRevenue.objects.select_related("project", "created_by", "doc_group").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def create(self, request, *args, **kwargs):
@@ -365,6 +368,7 @@ class ProjectRevenueViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
                 "notes": data.get("notes") or "",
             },
             create_project_revenue,
+            doc_type="REVENUE",
         )
 
     @action(detail=True, methods=["post"])
@@ -833,3 +837,120 @@ class OpeningSupplierDebtViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSe
             obj, request.user, s.validated_data["cancel_reason"], "Boshlang'ich yetkazib beruvchi qarzi"
         )
         return Response(self.get_serializer(updated).data)
+
+
+class GlobalSearchView(APIView):
+    """Unified Ctrl+K live server search across 1C documents, suppliers, materials, debtors, brigades."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        q = (request.query_params.get("q") or "").strip()
+        if len(q) < 2:
+            return Response({"results": []})
+
+        from apps.warehouse.models import DocumentGroup, Material, MaterialIncome, Supplier
+
+        DOC_TAB_MAP = {
+            "INCOME": "income",
+            "EXPENSE": "expense",
+            "TRANSFER": "transfer",
+            "PAYMENT": "payment",
+            "PAYROLL": "payroll",
+            "EXTRA": "payroll",
+            "REVENUE": "revenue",
+        }
+        items: list[dict] = []
+
+        docs_qs = scope_queryset(
+            DocumentGroup.objects.select_related("project").filter(is_cancelled=False),
+            request.user,
+            project_field="project",
+            operator_own_only=True,
+        ).filter(Q(doc_number__icontains=q) | Q(notes__icontains=q))[:5]
+        for d in docs_qs:
+            tab = DOC_TAB_MAP.get(d.doc_type, "income")
+            items.append(
+                {
+                    "kind": "document",
+                    "id": d.id,
+                    "title": f"{d.doc_number} ({d.get_doc_type_display()})",
+                    "subtitle": f"{d.project.name if d.project else ''} · {d.date.isoformat()} · {d.get_status_display()}",
+                    "route": f"/operator-desk?tab={tab}&doc_group={d.id}",
+                }
+            )
+
+        inc_qs = scope_queryset(
+            MaterialIncome.objects.select_related("project", "supplier", "material").filter(is_cancelled=False),
+            request.user,
+            project_field="project",
+            operator_own_only=True,
+        ).filter(
+            Q(invoice_number__icontains=q)
+            | Q(supplier__name__icontains=q)
+            | Q(material__name__icontains=q)
+        )[:5]
+        for inc in inc_qs:
+            items.append(
+                {
+                    "kind": "income",
+                    "id": inc.id,
+                    "title": f"Kirim #{inc.id}: {inc.material.name}",
+                    "subtitle": f"{inc.supplier.name} · {inc.project.name} · {inc.date.isoformat()}",
+                    "route": f"/operator-desk?tab=income&doc={inc.id}",
+                }
+            )
+
+        for sup in Supplier.objects.filter(is_cancelled=False, name__icontains=q)[:4]:
+            items.append(
+                {
+                    "kind": "supplier",
+                    "id": sup.id,
+                    "title": sup.name,
+                    "subtitle": sup.phone or "Yetkazib beruvchi",
+                    "route": "/admin-panel?section=suppliers",
+                }
+            )
+
+        for mat in Material.objects.select_related("category").filter(is_cancelled=False).filter(
+            Q(name__icontains=q) | Q(specs__icontains=q)
+        )[:4]:
+            items.append(
+                {
+                    "kind": "material",
+                    "id": mat.id,
+                    "title": mat.name,
+                    "subtitle": f"{mat.category.name} ({mat.unit})",
+                    "route": f"/materials/{mat.category.code}",
+                }
+            )
+
+        deb_qs = scope_queryset(
+            Debtor.objects.select_related("project").filter(is_cancelled=False),
+            request.user,
+            project_field="project",
+            operator_own_only=True,
+        ).filter(Q(debtor_name__icontains=q) | Q(reason__icontains=q))[:4]
+        for deb in deb_qs:
+            items.append(
+                {
+                    "kind": "debtor",
+                    "id": deb.id,
+                    "title": deb.debtor_name,
+                    "subtitle": f"Qarzdor · {deb.project.name}",
+                    "route": "/opening-balances?tab=debtors",
+                }
+            )
+
+        for br in Brigade.objects.filter(is_cancelled=False, name__icontains=q)[:3]:
+            items.append(
+                {
+                    "kind": "brigade",
+                    "id": br.id,
+                    "title": br.name,
+                    "subtitle": br.leader_name or "Brigada",
+                    "route": "/payroll",
+                }
+            )
+
+        return Response({"results": items[:20]})

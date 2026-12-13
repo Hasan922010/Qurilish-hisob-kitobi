@@ -41,10 +41,13 @@ from apps.users.serializers import (
     UserSerializer,
 )
 from apps.warehouse.models import (
+    DocumentGroup,
+    InventoryAudit,
     Material,
     MaterialCategory,
     MaterialExpense,
     MaterialIncome,
+    MaterialReturn,
     MaterialTransfer,
     OpeningStock,
     ProjectStock,
@@ -260,8 +263,11 @@ class ResetTestDataView(APIView):
             ("project_revenues", ProjectRevenue),
             ("material_transfers", MaterialTransfer),
             ("material_expenses", MaterialExpense),
+            ("material_returns", MaterialReturn),
+            ("inventory_audits", InventoryAudit),
             ("material_incomes", MaterialIncome),
             ("opening_stocks", OpeningStock),
+            ("document_groups", DocumentGroup),
             ("project_stocks", ProjectStock),
         ]:
             count, _ = model.objects.all().delete()

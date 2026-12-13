@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Calculator, Pencil, Plus, Trash2 } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
+import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
@@ -31,6 +32,7 @@ export function AdminPanelPage() {
   const currentUser = useAuthStore((s) => s.user);
   const addToast = useUIStore((s) => s.addToast);
   const [section, setSection] = useState<"projects" | "users" | "suppliers" | "materials" | "expense-types">("projects");
+  const [modalMode, setModalMode] = useState<null | "project" | "user" | "category" | "material" | "supplier" | "expense-type">(null);
   const [err, setErr] = useState("");
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
@@ -147,6 +149,7 @@ export function AdminPanelPage() {
       budget_limit: "0",
       status: "ACTIVE",
     });
+    setModalMode(null);
   };
 
   const createProject = async (e: React.FormEvent) => {
@@ -199,6 +202,7 @@ export function AdminPanelPage() {
       is_active: true,
       assigned_projects: [],
     });
+    setModalMode(null);
   };
 
   const createUser = async (e: React.FormEvent) => {
@@ -246,6 +250,7 @@ export function AdminPanelPage() {
   const resetCatForm = () => {
     setEditingCatId(null);
     setCatForm({ code: "", name: "", unit_label: "dona", secondary_unit_label: "" });
+    setModalMode(null);
   };
 
   const createCategory = async (e: React.FormEvent) => {
@@ -303,6 +308,7 @@ export function AdminPanelPage() {
       min_stock_alert: "0",
     });
     setCalcDims({ lenMm: "", widMm: "", hgtMm: "", kg: "", diameterMm: "", lengthM: "1" });
+    setModalMode(null);
   };
 
   const applySmartCalc = (mode: SmartCalcMode, nextDims: typeof calcDims, unitOverride?: string) => {
@@ -400,6 +406,7 @@ export function AdminPanelPage() {
   const resetSupForm = () => {
     setEditingSupId(null);
     setSupForm({ name: "", phone: "", inn: "", contact_person: "", notes: "" });
+    setModalMode(null);
   };
 
   const createSupplier = async (e: React.FormEvent) => {
@@ -436,6 +443,7 @@ export function AdminPanelPage() {
   const resetExpTypeForm = () => {
     setEditingExpTypeId(null);
     setExpTypeForm({ code: "", name: "", display_order: "10" });
+    setModalMode(null);
   };
 
   const saveExpenseType = async (e: React.FormEvent) => {
@@ -485,6 +493,28 @@ export function AdminPanelPage() {
   const catList = categories ?? [];
   const matList = materials ?? [];
   const expTypeList = expenseTypes ?? [];
+
+  const openNewForSection = () => {
+    setErr("");
+    if (section === "projects") {
+      resetProjForm();
+      setModalMode("project");
+    } else if (section === "users") {
+      resetUserForm();
+      setModalMode("user");
+    } else if (section === "suppliers") {
+      resetSupForm();
+      setModalMode("supplier");
+    } else if (section === "materials") {
+      resetMatForm();
+      setModalMode("material");
+    } else {
+      resetExpTypeForm();
+      setModalMode("expense-type");
+    }
+  };
+
+  useInsertHotkey(openNewForSection, modalMode === null);
 
   return (
     <div className="space-y-4">
@@ -549,7 +579,15 @@ export function AdminPanelPage() {
 
       {section === "projects" && (
         <div className="space-y-3">
-          <form onSubmit={createProject} className="border border-[#D1D5DB] bg-white p-3 grid grid-cols-1 md:grid-cols-4 gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] text-slate-600">Tahrirlash uchun qatorni ikki marta bosing · Yangi: Insert</span>
+            <button type="button" onClick={() => { resetProjForm(); setModalMode("project"); }} className="excel-btn-primary">
+              <Plus className="w-4 h-4" />
+              <span>Yangi loyiha</span>
+            </button>
+          </div>
+          <FormaModal open={modalMode === "project"} title={editingProjId ? "Loyihani tahrirlash" : "Yangi qurilish loyihasi"} onClose={resetProjForm}>
+          <form onSubmit={createProject} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <input
               id="admin-proj-name"
               name="proj_name"
@@ -649,6 +687,7 @@ export function AdminPanelPage() {
               )}
             </div>
           </form>
+          </FormaModal>
 
           <div className="surface-card overflow-x-auto">
             <table className="excel-table">
@@ -665,7 +704,24 @@ export function AdminPanelPage() {
               </thead>
               <tbody>
                 {projects.map((p) => (
-                  <tr key={p.id}>
+                  <tr
+                    key={p.id}
+                    onDoubleClick={() => {
+                      setEditingProjId(p.id);
+                      setProjForm({
+                        name: p.name,
+                        code: p.code,
+                        address: p.address || "",
+                        floors_count: String(p.floors_count),
+                        blocks_count: String(p.blocks_count),
+                        start_date: p.start_date,
+                        budget_limit: String(Number(p.budget_limit || 0)),
+                        status: p.status,
+                      });
+                      setModalMode("project");
+                    }}
+                    className="cursor-pointer"
+                  >
                     <td className="font-mono">{p.code}</td>
                     <td className="font-semibold">{p.name}</td>
                     <td>{p.address || "-"}</td>
@@ -689,6 +745,7 @@ export function AdminPanelPage() {
                             budget_limit: String(Number(p.budget_limit || 0)),
                             status: p.status,
                           });
+                          setModalMode("project");
                         }}
                         className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                       >
@@ -714,7 +771,15 @@ export function AdminPanelPage() {
 
       {section === "users" && (
         <div className="space-y-3">
-          <form onSubmit={createUser} className="border border-[#D1D5DB] bg-white p-3 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] text-slate-600">Tahrirlash uchun qatorni ikki marta bosing · Yangi: Insert</span>
+            <button type="button" onClick={() => { resetUserForm(); setModalMode("user"); }} className="excel-btn-primary">
+              <Plus className="w-4 h-4" />
+              <span>Yangi foydalanuvchi</span>
+            </button>
+          </div>
+          <FormaModal open={modalMode === "user"} title={editingUserId ? "Foydalanuvchini tahrirlash" : "Yangi foydalanuvchi"} onClose={resetUserForm}>
+          <form onSubmit={createUser} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <input
               id="admin-user-username"
               name="username"
@@ -808,6 +873,7 @@ export function AdminPanelPage() {
               </div>
             )}
           </form>
+          </FormaModal>
 
           <div className="surface-card overflow-x-auto">
             <table className="excel-table">
@@ -823,7 +889,23 @@ export function AdminPanelPage() {
               </thead>
               <tbody>
                 {users.map((u) => (
-                  <tr key={u.id}>
+                  <tr
+                    key={u.id}
+                    onDoubleClick={() => {
+                      setEditingUserId(u.id);
+                      setUserForm({
+                        username: u.username,
+                        full_name: u.full_name || "",
+                        phone: u.phone || "",
+                        role: u.role,
+                        password: "",
+                        is_active: u.is_active,
+                        assigned_projects: u.assigned_projects ?? [],
+                      });
+                      setModalMode("user");
+                    }}
+                    className="cursor-pointer"
+                  >
                     <td className="font-mono">{u.username}</td>
                     <td className="font-semibold">{u.full_name || "-"}</td>
                     <td>{roleLabel(u.role)}</td>
@@ -843,6 +925,7 @@ export function AdminPanelPage() {
                             is_active: u.is_active,
                             assigned_projects: u.assigned_projects ?? [],
                           });
+                          setModalMode("user");
                         }}
                         className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                       >
@@ -871,7 +954,21 @@ export function AdminPanelPage() {
 
       {section === "materials" && (
         <div className="space-y-3">
-          <form onSubmit={createCategory} className="border border-[#D1D5DB] bg-white p-3 grid grid-cols-1 md:grid-cols-5 gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[12px] text-slate-600">Tahrirlash uchun qatorni ikki marta bosing · Yangi: Insert</span>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => { resetCatForm(); setModalMode("category"); }} className="excel-btn-secondary">
+                <Plus className="w-4 h-4" />
+                <span>Yangi kategoriya</span>
+              </button>
+              <button type="button" onClick={() => { resetMatForm(); setModalMode("material"); }} className="excel-btn-primary">
+                <Plus className="w-4 h-4" />
+                <span>Yangi mahsulot</span>
+              </button>
+            </div>
+          </div>
+          <FormaModal open={modalMode === "category"} title={editingCatId ? "Kategoriyani tahrirlash" : "Yangi material kategoriyasi"} onClose={resetCatForm}>
+          <form onSubmit={createCategory} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <input
               id="admin-cat-code"
               name="cat_code"
@@ -924,6 +1021,7 @@ export function AdminPanelPage() {
               )}
             </div>
           </form>
+          </FormaModal>
 
           <div className="surface-card overflow-x-auto">
             <table className="excel-table">
@@ -938,7 +1036,20 @@ export function AdminPanelPage() {
               </thead>
               <tbody>
                 {catList.map((c) => (
-                  <tr key={c.id}>
+                  <tr
+                    key={c.id}
+                    onDoubleClick={() => {
+                      setEditingCatId(c.id);
+                      setCatForm({
+                        code: c.code,
+                        name: c.name,
+                        unit_label: c.unit_label,
+                        secondary_unit_label: c.secondary_unit_label || "",
+                      });
+                      setModalMode("category");
+                    }}
+                    className="cursor-pointer"
+                  >
                     <td className="font-mono text-[12px]">{c.code}</td>
                     <td className="font-semibold">{c.name}</td>
                     <td>{c.unit_label}</td>
@@ -954,6 +1065,7 @@ export function AdminPanelPage() {
                             unit_label: c.unit_label,
                             secondary_unit_label: c.secondary_unit_label || "",
                           });
+                          setModalMode("category");
                         }}
                         className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                       >
@@ -977,7 +1089,8 @@ export function AdminPanelPage() {
             </table>
           </div>
 
-          <form onSubmit={createMaterial} className="surface-card p-3 grid grid-cols-1 md:grid-cols-4 gap-2.5 items-end">
+          <FormaModal open={modalMode === "material"} title={editingMatId ? "Mahsulotni tahrirlash" : "Yangi mahsulot qo'shish"} onClose={resetMatForm}>
+          <form onSubmit={createMaterial} className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-end">
             <div>
               <label htmlFor="admin-mat-category" className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Kategoriya *
@@ -1291,6 +1404,7 @@ export function AdminPanelPage() {
               )}
             </div>
           </form>
+          </FormaModal>
 
           <div className="surface-card overflow-x-auto">
             <table className="excel-table">
@@ -1306,7 +1420,24 @@ export function AdminPanelPage() {
               </thead>
               <tbody>
                 {matList.map((m) => (
-                  <tr key={m.id}>
+                  <tr
+                    key={m.id}
+                    onDoubleClick={() => {
+                      setEditingMatId(m.id);
+                      setMatForm({
+                        category: String(m.category),
+                        name: m.name,
+                        unit: m.unit,
+                        secondary_unit: m.secondary_unit,
+                        secondary_per_unit: Number(m.secondary_per_unit) > 0 ? String(Number(m.secondary_per_unit)) : "",
+                        specs: m.specs || "",
+                        standard_length_m: Number(m.standard_length_m) > 0 ? String(Number(m.standard_length_m)) : "",
+                        min_stock_alert: m.min_stock_alert,
+                      });
+                      setModalMode("material");
+                    }}
+                    className="cursor-pointer"
+                  >
                     <td className="font-medium">{m.category_name}</td>
                     <td className="font-semibold">{m.name}</td>
                     <td className="text-[12px] text-slate-700">{m.specs || "—"}</td>
@@ -1341,6 +1472,7 @@ export function AdminPanelPage() {
                             standard_length_m: Number(m.standard_length_m) > 0 ? String(Number(m.standard_length_m)) : "",
                             min_stock_alert: m.min_stock_alert,
                           });
+                          setModalMode("material");
                         }}
                         className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                       >
@@ -1366,7 +1498,15 @@ export function AdminPanelPage() {
 
       {section === "suppliers" && (
         <div className="space-y-3">
-          <form onSubmit={createSupplier} className="surface-card p-3 grid grid-cols-1 md:grid-cols-5 gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] text-slate-600">Tahrirlash uchun qatorni ikki marta bosing · Yangi: Insert</span>
+            <button type="button" onClick={() => { resetSupForm(); setModalMode("supplier"); }} className="excel-btn-primary">
+              <Plus className="w-4 h-4" />
+              <span>Yangi yetkazib beruvchi</span>
+            </button>
+          </div>
+          <FormaModal open={modalMode === "supplier"} title={editingSupId ? "Yetkazib beruvchini tahrirlash" : "Yangi yetkazib beruvchi"} onClose={resetSupForm}>
+          <form onSubmit={createSupplier} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <input
               id="admin-sup-name"
               name="sup_name"
@@ -1417,6 +1557,7 @@ export function AdminPanelPage() {
               )}
             </div>
           </form>
+          </FormaModal>
 
           <div className="surface-card overflow-x-auto">
             <table className="excel-table">
@@ -1438,7 +1579,21 @@ export function AdminPanelPage() {
                   </tr>
                 ) : (
                   suppliers.map((s) => (
-                    <tr key={s.id}>
+                    <tr
+                      key={s.id}
+                      onDoubleClick={() => {
+                        setEditingSupId(s.id);
+                        setSupForm({
+                          name: s.name,
+                          phone: s.phone || "",
+                          inn: s.inn || "",
+                          contact_person: s.contact_person || "",
+                          notes: s.notes || "",
+                        });
+                        setModalMode("supplier");
+                      }}
+                      className="cursor-pointer"
+                    >
                       <td className="font-semibold">{s.name}</td>
                       <td className="tabular-nums">{s.phone || "-"}</td>
                       <td className="tabular-nums">{s.inn || "-"}</td>
@@ -1455,6 +1610,7 @@ export function AdminPanelPage() {
                               contact_person: s.contact_person || "",
                               notes: s.notes || "",
                             });
+                            setModalMode("supplier");
                           }}
                           className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                         >
@@ -1481,7 +1637,15 @@ export function AdminPanelPage() {
 
       {section === "expense-types" && (
         <div className="space-y-3">
-          <form onSubmit={saveExpenseType} className="surface-card p-3 grid grid-cols-1 md:grid-cols-4 gap-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] text-slate-600">Tahrirlash uchun qatorni ikki marta bosing · Yangi: Insert</span>
+            <button type="button" onClick={() => { resetExpTypeForm(); setModalMode("expense-type"); }} className="excel-btn-primary">
+              <Plus className="w-4 h-4" />
+              <span>Yangi xarajat turi</span>
+            </button>
+          </div>
+          <FormaModal open={modalMode === "expense-type"} title={editingExpTypeId ? "Xarajat turini tahrirlash" : "Yangi xarajat turi"} onClose={resetExpTypeForm}>
+          <form onSubmit={saveExpenseType} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             <input
               id="admin-exptype-code"
               name="exptype_code"
@@ -1526,6 +1690,7 @@ export function AdminPanelPage() {
               )}
             </div>
           </form>
+          </FormaModal>
 
           <div className="surface-card overflow-x-auto">
             <table className="excel-table">
@@ -1540,7 +1705,19 @@ export function AdminPanelPage() {
               </thead>
               <tbody>
                 {expTypeList.map((et) => (
-                  <tr key={et.id}>
+                  <tr
+                    key={et.id}
+                    onDoubleClick={() => {
+                      setEditingExpTypeId(et.id);
+                      setExpTypeForm({
+                        code: et.code,
+                        name: et.name,
+                        display_order: String(et.display_order),
+                      });
+                      setModalMode("expense-type");
+                    }}
+                    className="cursor-pointer"
+                  >
                     <td className="font-mono">{et.code}</td>
                     <td className="font-semibold">{et.name}</td>
                     <td className="num-cell">{et.display_order}</td>
@@ -1555,6 +1732,7 @@ export function AdminPanelPage() {
                             name: et.name,
                             display_order: String(et.display_order),
                           });
+                          setModalMode("expense-type");
                         }}
                         className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
                       >

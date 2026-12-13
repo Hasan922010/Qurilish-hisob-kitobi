@@ -35,6 +35,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
   ...rest
 }) => {
   const autoId = useId();
+  const safeAutoId = `num-${autoId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
   const focusSnapshotRef = useRef<string | null>(null);
@@ -160,8 +161,8 @@ export const NumericInput: React.FC<NumericInputProps> = ({
   return (
     <input
       ref={inputRef}
-      id={id ?? autoId}
-      name={name ?? autoId}
+      id={id ?? safeAutoId}
+      name={name ?? safeAutoId}
       type="text"
       inputMode={spec.inputMode}
       autoComplete="off"

@@ -232,6 +232,58 @@ def create_posted_group_for_records(
     return group
 
 
+def _child_to_row_dict(doc_type: str, c) -> dict:
+    """Serialize a live posted child record back to a canonical DocumentGroup row dict."""
+    if doc_type == DocumentType.INCOME:
+        return {
+            "material": c.material_id,
+            "supplier": c.supplier_id,
+            "input_unit": c.input_unit,
+            "input_quantity": f"{c.input_quantity}" if c.input_quantity is not None else None,
+            "quantity": f"{c.quantity}",
+            "secondary_quantity": f"{c.secondary_quantity}" if c.secondary_quantity is not None else None,
+            "size_spec": c.size_spec,
+            "input_unit_price": f"{c.input_unit_price}" if c.input_unit_price is not None else None,
+            "unit_price": f"{c.unit_price}",
+            "invoice_number": c.invoice_number,
+        }
+    if doc_type == DocumentType.EXPENSE:
+        return {
+            "material": c.material_id,
+            "input_unit": c.input_unit,
+            "input_quantity": f"{c.input_quantity}" if c.input_quantity is not None else None,
+            "quantity": f"{c.quantity}",
+            "secondary_quantity": f"{c.secondary_quantity}" if c.secondary_quantity is not None else None,
+            "block_or_floor": c.block_or_floor,
+        }
+    if doc_type == DocumentType.TRANSFER:
+        return {
+            "material": c.material_id,
+            "input_unit": c.input_unit,
+            "input_quantity": f"{c.input_quantity}" if c.input_quantity is not None else None,
+            "quantity": f"{c.quantity}",
+            "secondary_quantity": f"{c.secondary_quantity}" if c.secondary_quantity is not None else None,
+        }
+    if doc_type == DocumentType.PAYMENT:
+        return {"supplier": c.supplier_id, "category": c.category_id, "amount": f"{c.amount}"}
+    if doc_type == DocumentType.PAYROLL:
+        return {
+            "brigade": c.brigade_id,
+            "worker_or_brigade_name": c.worker_or_brigade_name,
+            "work_description": c.work_description,
+            "accrued_amount_uzs": f"{c.accrued_amount_uzs}",
+            "paid_amount_uzs": f"{c.paid_amount_uzs}",
+        }
+    if doc_type == DocumentType.EXTRA:
+        return {"category": c.category, "title": c.title, "amount": f"{c.amount}"}
+    return {
+        "source_type": c.source_type,
+        "payer_name": c.payer_name,
+        "apartment_info": c.apartment_info,
+        "amount": f"{c.amount}",
+    }
+
+
 @transaction.atomic
 def save_draft_group(
     *,
@@ -363,6 +415,8 @@ def unpost_document_group(group: DocumentGroup, user, reason: str = "O'tkazish b
     _, rel_name, cancel_getter, label = CHILD_MODEL_CONFIG[group.doc_type]
     cancel_fn = cancel_getter(group)
     active_children = list(getattr(group, rel_name).filter(is_cancelled=False).order_by("id"))
+    if active_children:
+        group.rows_payload = _sanitize_json([_child_to_row_dict(group.doc_type, c) for c in active_children])
     for child in active_children:
         if label:
             cancel_fn(child, user, reason, label)
@@ -372,7 +426,7 @@ def unpost_document_group(group: DocumentGroup, user, reason: str = "O'tkazish b
         child.save(update_fields=["doc_group"])
 
     group.status = DocumentStatus.DRAFT
-    group.save(update_fields=["status", "updated_at"])
+    group.save(update_fields=["status", "rows_payload", "updated_at"])
 
     record_audit_and_broadcast(
         user=user,
@@ -384,6 +438,109 @@ def unpost_document_group(group: DocumentGroup, user, reason: str = "O'tkazish b
         event_type="CANCELLED_TRANSACTION",
     )
     return group
+
+
+@transaction.atomic
+def sync_document_group(
+    group: DocumentGroup,
+    *,
+    date_val=None,
+    header_data: dict | None = None,
+    rows_data: list[dict] | None = None,
+    extra_rows: list[dict] | None = None,
+    user,
+) -> DocumentGroup:
+    """Append new rows or atomically re-post edited rows INSIDE the exact same DocumentGroup/doc_number."""
+    group = DocumentGroup.objects.select_for_update().get(pk=group.pk)
+    if group.is_cancelled:
+        raise ValidationError({"detail": "Bekor qilingan hujjatni tahrirlab bo'lmaydi."})
+
+    next_date = date_val or group.date
+    validate_period_open(group.date)
+    validate_period_open(next_date)
+    merged_header = {**(group.header_payload or {}), **(header_data or {}), "date": str(next_date)}
+
+    if group.status == DocumentStatus.DRAFT:
+        save_draft_group(
+            group=group,
+            doc_type=group.doc_type,
+            date_val=next_date,
+            header_data=merged_header,
+            rows_data=rows_data or group.rows_payload,
+            user=user,
+        )
+        return post_document_group(group, user)
+
+    # POSTED + append-only: preserve existing rows and attach extra rows to the SAME DocumentGroup
+    if extra_rows is not None and len(extra_rows) > 0:
+        ser_cls, rel_name, _, _ = CHILD_MODEL_CONFIG[group.doc_type]
+        if group.doc_type == DocumentType.TRANSFER:
+            merged_header.setdefault("from_project", group.project_id)
+            merged_header.setdefault("to_project", group.secondary_project_id)
+        else:
+            merged_header.setdefault("project", group.project_id)
+
+        defaults = HEADER_CREATE_DEFAULTS[group.doc_type](merged_header)
+        validated_extra = []
+        for idx, row in enumerate(extra_rows, start=1):
+            s = ser_cls(data={**row, **defaults})
+            if not s.is_valid():
+                first_err = next(iter(s.errors.values()))
+                msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)
+                raise ValidationError({"detail": f"Yangi {idx}-qator: {msg}"})
+            validated_extra.append(s.validated_data)
+
+        if group.doc_type == DocumentType.INCOME:
+            old_paid = quantize_money(Decimal(str((group.header_payload or {}).get("paid_amount_uzs") or "0.00")))
+            new_paid = quantize_money(Decimal(str(merged_header.get("paid_amount_uzs") or old_paid)))
+            extra_paid = max(Decimal("0.00"), quantize_money(new_paid - old_paid))
+            created = create_material_income_batch(validated_extra, extra_paid, user)
+            merged_header["paid_amount_uzs"] = f"{max(old_paid, new_paid):.2f}"
+        else:
+            fn = SINGLE_CREATOR[group.doc_type]
+            created = [fn(item, user) for item in validated_extra]
+
+        if created:
+            cls = created[0].__class__
+            cls.objects.filter(pk__in=[r.pk for r in created]).update(doc_group=group)
+
+        active_children = list(getattr(group, rel_name).filter(is_cancelled=False).order_by("id"))
+        group.header_payload = _sanitize_json(merged_header)
+        group.rows_payload = _sanitize_json([_child_to_row_dict(group.doc_type, c) for c in active_children])
+        group.notes = merged_header.get("notes") or group.notes
+        group.save(update_fields=["header_payload", "rows_payload", "notes", "updated_at"])
+
+        record_audit_and_broadcast(
+            user=user,
+            action=AuditAction.UPDATE,
+            model_name="DocumentGroup",
+            object_id=group.id,
+            project=group.project,
+            summary=f"Hujjatga +{len(created)} ta qator qo'shildi ({group.doc_number})",
+            event_type="NEW_TRANSACTION",
+        )
+        return group
+
+    # Full atomic edit/replace of a POSTED DocumentGroup (preserves doc_number!)
+    if not rows_data:
+        raise ValidationError({"rows_payload": "Kamida bitta qator kiritilishi kerak."})
+    if user.role == UserRole.OPERATOR:
+        settings = SystemSettings.get_solo()
+        if not settings.allow_operator_edit or not settings.allow_operator_cancel:
+            raise PermissionDenied("Operator uchun o'tkazilgan hujjatni o'zgartirish ruxsati o'chirilgan.")
+        if group.created_by_id != user.id:
+            raise PermissionDenied("Operator faqat o'zi yaratgan hujjatni tahrirlay oladi.")
+
+    unpost_document_group(group, user, reason=f"Hujjat {group.doc_number} tahrirlandi")
+    save_draft_group(
+        group=group,
+        doc_type=group.doc_type,
+        date_val=next_date,
+        header_data=merged_header,
+        rows_data=rows_data,
+        user=user,
+    )
+    return post_document_group(group, user)
 
 
 @transaction.atomic

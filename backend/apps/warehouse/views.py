@@ -50,6 +50,7 @@ from apps.warehouse.document_service import (
     create_posted_group_for_records,
     post_document_group,
     save_draft_group,
+    sync_document_group,
     unpost_document_group,
 )
 from apps.warehouse.services import (
@@ -248,6 +249,13 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         income = create_material_income(serializer.validated_data, request.user)
+        create_posted_group_for_records(
+            doc_type="INCOME",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[income],
+            user=request.user,
+        )
         return Response(self.get_serializer(income).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -338,6 +346,13 @@ class MaterialExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         expense = create_material_expense(serializer.validated_data, request.user)
+        create_posted_group_for_records(
+            doc_type="EXPENSE",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[expense],
+            user=request.user,
+        )
         return Response(self.get_serializer(expense).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -399,6 +414,13 @@ class MaterialTransferViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         transfer = create_material_transfer(serializer.validated_data, request.user)
+        create_posted_group_for_records(
+            doc_type="TRANSFER",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[transfer],
+            user=request.user,
+        )
         return Response(self.get_serializer(transfer).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -508,7 +530,20 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
     ordering_fields = ["id", "date", "doc_number", "status"]
 
     def get_queryset(self):
-        qs = DocumentGroup.objects.select_related("project", "secondary_project", "created_by").all()
+        qs = (
+            DocumentGroup.objects.select_related("project", "secondary_project", "created_by")
+            .prefetch_related(
+                "incomes__material",
+                "incomes__supplier",
+                "expenses__material",
+                "transfers__material",
+                "supplier_payments__supplier",
+                "payrolls",
+                "project_expenses",
+                "project_revenues",
+            )
+            .all()
+        )
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def retrieve(self, request, *args, **kwargs):
@@ -555,14 +590,28 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
     def post(self, request, pk=None):
         group = self.get_object()
         updated = post_document_group(group, request.user)
-        return Response(self.get_serializer(updated).data)
+        return Response(self.get_serializer(self.get_queryset().get(pk=updated.pk)).data)
 
     @action(detail=True, methods=["post"])
     def unpost(self, request, pk=None):
         group = self.get_object()
         reason = (request.data.get("reason") if isinstance(request.data, dict) else None) or "O'tkazish bekor qilindi"
         updated = unpost_document_group(group, request.user, reason)
-        return Response(self.get_serializer(updated).data)
+        return Response(self.get_serializer(self.get_queryset().get(pk=updated.pk)).data)
+
+    @action(detail=True, methods=["post"])
+    def sync(self, request, pk=None):
+        group = self.get_object()
+        data = request.data if isinstance(request.data, dict) else {}
+        updated = sync_document_group(
+            group,
+            date_val=data.get("date"),
+            header_data=data.get("header_payload"),
+            rows_data=data.get("rows_payload"),
+            extra_rows=data.get("extra_rows"),
+            user=request.user,
+        )
+        return Response(self.get_serializer(self.get_queryset().get(pk=updated.pk)).data)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):

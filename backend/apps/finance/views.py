@@ -96,6 +96,15 @@ class SupplierPaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         payment = create_supplier_payment(serializer.validated_data, request.user)
+        from apps.warehouse.document_service import create_posted_group_for_records
+
+        create_posted_group_for_records(
+            doc_type="PAYMENT",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[payment],
+            user=request.user,
+        )
         return Response(self.get_serializer(payment).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -216,6 +225,15 @@ class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         obj = create_worker_payroll(serializer.validated_data, request.user)
+        from apps.warehouse.document_service import create_posted_group_for_records
+
+        create_posted_group_for_records(
+            doc_type="PAYROLL",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[obj],
+            user=request.user,
+        )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -295,6 +313,15 @@ class ProjectExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         obj = create_project_expense(serializer.validated_data, request.user)
+        from apps.warehouse.document_service import create_posted_group_for_records
+
+        create_posted_group_for_records(
+            doc_type="EXTRA",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[obj],
+            user=request.user,
+        )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -351,6 +378,15 @@ class ProjectRevenueViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         obj = create_project_revenue(serializer.validated_data, request.user)
+        from apps.warehouse.document_service import create_posted_group_for_records
+
+        create_posted_group_for_records(
+            doc_type="REVENUE",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[obj],
+            user=request.user,
+        )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])

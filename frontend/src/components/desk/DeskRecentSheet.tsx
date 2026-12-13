@@ -7,20 +7,13 @@ import { PaginationBar } from "../PaginationBar";
 import { SortableTh } from "../SortableTh";
 import { DESK_ENDPOINT_MAP } from "./DeskCommon";
 import { useUIStore } from "../../store/useUIStore";
-import { formatMoney, formatMovementQty, paymentMethodLabel } from "../../utils/format";
+import { formatMoney, paymentMethodLabel } from "../../utils/format";
 import type {
   ApartmentAllowance,
   DocumentGroup,
   HousePurchase,
   HousePurchasePayment,
-  MaterialExpense,
-  MaterialIncome,
-  MaterialTransfer,
   Paginated,
-  ProjectExpense,
-  ProjectRevenue,
-  SupplierPayment,
-  WorkerPayroll,
 } from "../../types";
 
 export type DeskTabKey =
@@ -113,6 +106,7 @@ export function DeskRecentSheet({
   };
 
   const endpoint = endpointMap[viewKey];
+  const docType = VIEW_TO_DOC_TYPE[viewKey];
 
   useEffect(() => {
     if (!onCreateNew) return;
@@ -133,33 +127,16 @@ export function DeskRecentSheet({
     queryKey: ["desk-recent", viewKey, selectedProjectId, showCancelled, page, search, ordering],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page, page_size: 25 };
+      if (docType) params.doc_type = docType;
       if (selectedProjectId && viewKey !== "transfer") params.project = selectedProjectId;
       if (!showCancelled) params.is_cancelled = false;
       if (search.trim()) params.search = search.trim();
       if (ordering) params.ordering = ordering;
-      return (await apiClient.get(endpoint, { params })).data;
+      return (await apiClient.get(docType ? "/warehouse/documents/" : endpoint, { params })).data;
     },
   });
 
-  const docType = VIEW_TO_DOC_TYPE[viewKey];
-  const { data: draftsData } = useQuery<Paginated<DocumentGroup>>({
-    queryKey: ["desk-draft-groups", docType, selectedProjectId],
-    queryFn: async () =>
-      (
-        await apiClient.get("/warehouse/documents/", {
-          params: {
-            doc_type: docType,
-            status: "DRAFT",
-            is_cancelled: "false",
-            project: selectedProjectId || undefined,
-            page_size: 20,
-          },
-        })
-      ).data,
-    enabled: Boolean(docType),
-  });
-
-  const rows = (data?.results ?? []) as { id: number; doc_group?: number | null }[];
+  const rows = (data?.results ?? []) as { id: number }[];
   const safeSelectedIdx = selectedIdx >= 0 && selectedIdx < rows.length ? selectedIdx : -1;
 
   useEffect(() => {
@@ -167,7 +144,7 @@ export function DeskRecentSheet({
   }, [viewKey, page, search, showCancelled, selectedProjectId]);
 
   useEffect(() => {
-    if (!onOpenDoc) return;
+    if (!onOpenDoc && !onOpenGroupDoc) return;
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"]')) return;
       const el = e.target as HTMLElement | null;
@@ -184,12 +161,15 @@ export function DeskRecentSheet({
       } else if (e.key === "Enter" && safeSelectedIdx >= 0) {
         e.preventDefault();
         const item = rows[safeSelectedIdx];
-        if (item) onOpenDoc(item.id, item.doc_group);
+        if (item) {
+          if (docType) onOpenGroupDoc?.(item.id);
+          else onOpenDoc?.(item.id);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onOpenDoc, rows, safeSelectedIdx]);
+  }, [onOpenDoc, onOpenGroupDoc, docType, rows, safeSelectedIdx]);
 
   const cancelMut = useMutation({
     mutationFn: async ({ ep, reason }: { ep: string; reason: string }) =>
@@ -202,8 +182,6 @@ export function DeskRecentSheet({
     },
     onError: (err) => setCancelErr(extractErrorMessage(err)),
   });
-
-  const drafts = draftsData?.results ?? [];
 
   const renderCancelBtn = (
     id: number,
@@ -307,350 +285,95 @@ export function DeskRecentSheet({
       </div>
 
       <div className="overflow-x-auto">
-        {drafts.length > 0 && (
-          <div className="px-3.5 py-2 bg-amber-50/70 border-b border-amber-200 flex flex-wrap items-center gap-2 text-[12px]">
-            <span className="font-bold text-amber-900">Qoralamalar ({drafts.length}):</span>
-            {drafts.map((dg) => (
-              <button
-                key={dg.id}
-                type="button"
-                onClick={() => onOpenGroupDoc?.(dg.id)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] border border-amber-300 bg-white hover:bg-amber-100 text-amber-950 font-medium text-[11.5px]"
-              >
-                <span className="font-mono font-bold">{dg.doc_number}</span>
-                <span>· {dg.date}</span>
-                {dg.project_name && <span>· {dg.project_name}</span>}
-                <span className="text-slate-500">({dg.rows_count} qator)</span>
-              </button>
-            ))}
-          </div>
-        )}
-        {viewKey === "income" && (() => {
-          const list = rows as MaterialIncome[];
-          const active = list.filter((r) => !r.is_cancelled);
-          const sumTot = active.reduce((a, b) => a + Number(b.total_price_uzs), 0);
-          const sumPaid = active.reduce((a, b) => a + Number(b.total_paid_uzs), 0);
-          const sumDebt = active.reduce((a, b) => a + Number(b.debt_uzs), 0);
+        {Boolean(docType) && (() => {
+          const list = rows as DocumentGroup[];
+          const sum = list.filter((r) => !r.is_cancelled).reduce((a, b) => a + Number(b.total_sum_uzs ?? 0), 0);
           return (
             <table className="excel-table">
               <thead>
                 <tr>
                   <th>№</th>
+                  <SortableTh label="Hujjat №" field="doc_number" ordering={ordering} onSort={handleSort} />
                   <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Material" field="material__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Yetkazib beruvchi" field="supplier__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Miqdor" field="quantity" ordering={ordering} onSort={handleSort} align="right" />
-                  <SortableTh label="Narx" field="unit_price" ordering={ordering} onSort={handleSort} align="right" />
-                  <SortableTh label="Jami (UZS)" field="total_price_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <th className="text-right">To&apos;langan</th>
-                  <th className="text-right">Qarz</th>
-                  <th>Nakladnoy / Usul</th>
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={12} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={12} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={() => setSelectedIdx(i)}
-                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td className="font-medium">{r.material_name}</td>
-                    <td>{r.supplier_name}</td>
-                    <td className="num-cell">
-                      {formatMovementQty(r)}
-                      {r.size_spec ? ` · ${r.size_spec}` : ""}
-                    </td>
-                    <td className="num-cell">
-                      {r.input_unit && r.input_unit !== r.material_unit && r.input_unit_price
-                        ? `${formatMoney(r.input_unit_price)} ${r.currency}/${r.input_unit}`
-                        : `${formatMoney(r.unit_price)} ${r.currency}`}
-                    </td>
-                    <td className="num-cell font-semibold">{formatMoney(r.total_price_uzs)}</td>
-                    <td className="num-cell text-[#15803D] font-semibold">{formatMoney(r.total_paid_uzs)}</td>
-                    <td className="num-cell text-[#B91C1C] font-semibold">{formatMoney(r.debt_uzs)}</td>
-                    <td className="text-[11.5px] whitespace-nowrap">
-                      {r.invoice_number ? `№ ${r.invoice_number} · ` : ""}{paymentMethodLabel(r.payment_method)}
-                    </td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/incomes/${r.id}/cancel/`, r.material_name, r.doc_group, r.doc_number)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {list.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={7}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell">{formatMoney(sumTot)}</td>
-                    <td className="num-cell text-[#15803D]">{formatMoney(sumPaid)}</td>
-                    <td className="num-cell text-[#B91C1C]">{formatMoney(sumDebt)}</td>
-                    <td colSpan={2} />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          );
-        })()}
-
-        {viewKey === "expense" && (() => {
-          const list = rows as MaterialExpense[];
-          const active = list.filter((r) => !r.is_cancelled);
-          const sumCost = active.reduce((a, b) => a + Number(b.total_cost_uzs), 0);
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Material" field="material__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Miqdor" field="quantity" ordering={ordering} onSort={handleSort} align="right" />
-                  <th>Blok / Qavat</th>
-                  <SortableTh label="Tan narxi (UZS)" field="total_cost_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <th>Izoh</th>
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={() => setSelectedIdx(i)}
-                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td className="font-medium">{r.material_name}</td>
-                    <td className="num-cell font-semibold">{formatMovementQty(r)}</td>
-                    <td>{r.block_or_floor || "-"}</td>
-                    <td className="num-cell">{formatMoney(r.total_cost_uzs)}</td>
-                    <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/expenses/${r.id}/cancel/`, r.material_name, r.doc_group, r.doc_number)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {list.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={6}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell">{formatMoney(sumCost)}</td>
-                    <td colSpan={2} />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          );
-        })()}
-
-        {viewKey === "transfer" && (() => {
-          const list = rows as MaterialTransfer[];
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Qaysi obyektdan" field="from_project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Qaysi obyektga" field="to_project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Material" field="material__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Miqdor" field="quantity" ordering={ordering} onSort={handleSort} align="right" />
-                  <th>Izoh</th>
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={8} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={8} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={() => setSelectedIdx(i)}
-                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.from_project_name}</td>
-                    <td className="font-semibold text-[#107C41]">{r.to_project_name}</td>
-                    <td className="font-medium">{r.material_name}</td>
-                    <td className="num-cell">{formatMovementQty(r)}</td>
-                    <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/warehouse/transfers/${r.id}/cancel/`, r.material_name, r.doc_group, r.doc_number)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          );
-        })()}
-
-        {viewKey === "payment" && (() => {
-          const list = rows as SupplierPayment[];
-          const sum = list.filter((r) => !r.is_cancelled).reduce((a, b) => a + Number(b.amount_uzs), 0);
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Yetkazib beruvchi" field="supplier__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Kategoriya" field="category__name" ordering={ordering} onSort={handleSort} />
-                  <th>Usul</th>
-                  <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <th>Izoh</th>
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={() => setSelectedIdx(i)}
-                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td className="font-medium">{r.supplier_name}</td>
-                    <td>{r.category_name}</td>
-                    <td>{paymentMethodLabel(r.payment_method)}</td>
-                    <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.amount_uzs)}</td>
-                    <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/supplier-payments/${r.id}/cancel/`, r.supplier_name, r.doc_group, r.doc_number)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {list.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={6}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell text-[#15803D]">{formatMoney(sum)}</td>
-                    <td colSpan={2} />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          );
-        })()}
-
-        {viewKey === "payroll:payroll" && (() => {
-          const list = rows as WorkerPayroll[];
-          const active = list.filter((r) => !r.is_cancelled);
-          const sAcc = active.reduce((a, b) => a + Number(b.accrued_amount_uzs), 0);
-          const sPaid = active.reduce((a, b) => a + Number(b.paid_amount_uzs), 0);
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Ishchi / Brigada" field="worker_or_brigade_name" ordering={ordering} onSort={handleSort} />
-                  <th>Bajarilgan ish</th>
-                  <SortableTh label="Hisoblangan" field="accrued_amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <SortableTh label="Berilgan" field="paid_amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <th className="text-right">Qarz</th>
-                  <th>Usul</th>
-                  <th>Holat</th>
+                  <th>{docType === "TRANSFER" ? "Yo'nalish (Obyektlar)" : "Loyiha"}</th>
+                  <th>Mazmuni / Kontragentlar</th>
+                  <th className="text-right">Qatorlar</th>
+                  <th className="text-right">Jami (UZS)</th>
+                  <SortableTh label="Holat" field="status" ordering={ordering} onSort={handleSort} />
+                  <th>Kiritdi</th>
+                  <th>Amal</th>
                 </tr>
               </thead>
               <tbody>
                 {isLoading && <tr><td colSpan={10} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={10} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
+                {!isLoading && list.length === 0 && <tr><td colSpan={10} className="text-center py-5 text-slate-500">Hujjatlar topilmadi</td></tr>}
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
                     onClick={() => setSelectedIdx(i)}
-                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    onDoubleClick={() => onOpenGroupDoc?.(r.id)}
+                    className={`${onOpenGroupDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
+                    <td className="font-mono font-bold text-[#0B5C2F] whitespace-nowrap">{r.doc_number}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td className="font-medium">{r.worker_or_brigade_name}</td>
-                    <td>{r.work_description || "-"}</td>
-                    <td className="num-cell">{formatMoney(r.accrued_amount_uzs)}</td>
-                    <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.paid_amount_uzs)}</td>
-                    <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(r.debt_uzs)}</td>
-                    <td>{paymentMethodLabel(r.payment_method)}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/payroll/${r.id}/cancel/`, r.worker_or_brigade_name, r.doc_group, r.doc_number)}</td>
+                    <td>
+                      {docType === "TRANSFER"
+                        ? `${r.project_name || "-"} -> ${r.secondary_project_name || "-"}`
+                        : r.project_name || "-"}
+                    </td>
+                    <td className="text-[12px] text-slate-700 max-w-[260px] truncate" title={r.items_summary || r.notes}>
+                      {r.items_summary || r.notes || "-"}
+                    </td>
+                    <td className="num-cell font-semibold tabular-nums">{r.rows_count} ta</td>
+                    <td className="num-cell font-semibold tabular-nums">{formatMoney(r.total_sum_uzs ?? 0)}</td>
+                    <td>
+                      {r.is_cancelled ? (
+                        <span className="px-1.5 py-0.5 rounded bg-red-50 text-[#B91C1C] text-[11px] font-semibold">Bekor</span>
+                      ) : r.status === "DRAFT" ? (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold">Qoralama</span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-[#107C41] text-[11px] font-semibold">O&apos;tkazilgan</span>
+                      )}
+                    </td>
+                    <td className="text-[11.5px] text-slate-600">{r.created_by_name || "-"}</td>
+                    <td>
+                      <div className="inline-flex items-center gap-1 whitespace-nowrap">
+                        {onOpenGroupDoc && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenGroupDoc(r.id)}
+                            title="Hujjatni ochish (barcha qatorlar bilan)"
+                            className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
+                          >
+                            <FolderOpen className="w-3 h-3" aria-hidden="true" />
+                            <span>Ochish</span>
+                          </button>
+                        )}
+                        {!r.is_cancelled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelErr("");
+                              setCancelTarget({ endpoint: `/warehouse/documents/${r.id}/cancel/`, title: r.doc_number });
+                            }}
+                            className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
+                          >
+                            <Ban className="w-3 h-3" aria-hidden="true" />
+                            <span>Bekor</span>
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
               {list.length > 0 && (
                 <tfoot>
                   <tr>
-                    <td colSpan={5}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell">{formatMoney(sAcc)}</td>
-                    <td className="num-cell text-[#15803D]">{formatMoney(sPaid)}</td>
-                    <td className="num-cell text-[#B91C1C]">{formatMoney(sAcc - sPaid)}</td>
-                    <td colSpan={2} />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          );
-        })()}
-
-        {viewKey === "payroll:extra" && (() => {
-          const list = rows as ProjectExpense[];
-          const sum = list.filter((r) => !r.is_cancelled).reduce((a, b) => a + Number(b.amount_uzs), 0);
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Xarajat turi" field="category" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Nomi" field="title" ordering={ordering} onSort={handleSort} />
-                  <th>Usul</th>
-                  <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <th>Izoh</th>
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={() => setSelectedIdx(i)}
-                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td>{r.category_display}</td>
-                    <td className="font-medium">{r.title}</td>
-                    <td>{paymentMethodLabel(r.payment_method)}</td>
-                    <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(r.amount_uzs)}</td>
-                    <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/expenses/${r.id}/cancel/`, r.title, r.doc_group, r.doc_number)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {list.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={6}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell text-[#B91C1C]">{formatMoney(sum)}</td>
-                    <td colSpan={2} />
+                    <td colSpan={6}>SAHIFA JAMI (faol hujjatlar):</td>
+                    <td className="num-cell font-bold">{formatMoney(sum)}</td>
+                    <td colSpan={3} />
                   </tr>
                 </tfoot>
               )}
@@ -819,58 +542,6 @@ export function DeskRecentSheet({
           );
         })()}
 
-        {viewKey === "revenue" && (() => {
-          const list = rows as ProjectRevenue[];
-          const sum = list.filter((r) => !r.is_cancelled).reduce((a, b) => a + Number(b.amount_uzs), 0);
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Manba" field="source_type" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="To'lovchi" field="payer_name" ordering={ordering} onSort={handleSort} />
-                  <th>Kvartira / Shartnoma</th>
-                  <th>Usul</th>
-                  <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={() => setSelectedIdx(i)}
-                    onDoubleClick={() => onOpenDoc?.(r.id, r.doc_group)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td>{r.source_type_display}</td>
-                    <td className="font-medium">{r.payer_name}</td>
-                    <td>{r.apartment_info || "-"}</td>
-                    <td>{paymentMethodLabel(r.payment_method)}</td>
-                    <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.amount_uzs)}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/revenues/${r.id}/cancel/`, r.payer_name, r.doc_group, r.doc_number)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {list.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={7}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell text-[#15803D]">{formatMoney(sum)}</td>
-                    <td />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          );
-        })()}
       </div>
 
       <PaginationBar page={page} pageSize={25} totalCount={data?.count ?? 0} onPageChange={setPage} />

@@ -389,6 +389,8 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
             "header_payload",
             "rows_payload",
             "rows_count",
+            "total_sum_uzs",
+            "items_summary",
             "is_cancelled",
             "cancel_reason",
             "created_at",
@@ -400,11 +402,90 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
+    _REL_MAP = {
+        "INCOME": "incomes",
+        "EXPENSE": "expenses",
+        "TRANSFER": "transfers",
+        "PAYMENT": "supplier_payments",
+        "PAYROLL": "payrolls",
+        "EXTRA": "project_expenses",
+        "REVENUE": "project_revenues",
+    }
+
+    def _active_children(self, obj):
+        rel = self._REL_MAP.get(obj.doc_type)
+        if not rel:
+            return []
+        all_rows = list(getattr(obj, rel).all())
+        if obj.is_cancelled:
+            return all_rows
+        return [r for r in all_rows if not r.is_cancelled]
+
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
 
     def get_rows_count(self, obj):
+        if obj.status != "DRAFT":
+            children = self._active_children(obj)
+            if children:
+                return len(children)
         return len(obj.rows_payload or [])
+
+    total_sum_uzs = serializers.SerializerMethodField()
+    items_summary = serializers.SerializerMethodField()
+
+    def get_total_sum_uzs(self, obj):
+        total = Decimal("0.00")
+        children = self._active_children(obj) if obj.status != "DRAFT" else []
+        if children:
+            for c in children:
+                if obj.doc_type == "INCOME":
+                    total += c.total_price_uzs
+                elif obj.doc_type == "EXPENSE":
+                    total += c.total_cost_uzs
+                elif obj.doc_type == "TRANSFER":
+                    total += (c.quantity * c.unit_cost_snapshot).quantize(Decimal("0.01"))
+                elif obj.doc_type == "PAYROLL":
+                    total += c.paid_amount_uzs or c.accrued_amount_uzs
+                else:
+                    total += c.amount_uzs
+            return f"{total:.2f}"
+        rate = Decimal(str((obj.header_payload or {}).get("exchange_rate") or "1"))
+        cur = (obj.header_payload or {}).get("currency") or "UZS"
+        mul = Decimal("1.00") if cur == "UZS" else rate
+        for r in obj.rows_payload or []:
+            if obj.doc_type == "INCOME":
+                q = Decimal(str(r.get("input_quantity") or r.get("quantity") or 0))
+                p = Decimal(str(r.get("input_unit_price") or r.get("unit_price") or 0))
+                total += q * p * mul
+            elif obj.doc_type == "PAYROLL":
+                total += Decimal(str(r.get("paid_amount_uzs") or r.get("accrued_amount_uzs") or 0))
+            else:
+                total += Decimal(str(r.get("amount") or 0)) * mul
+        return f"{total:.2f}"
+
+    def get_items_summary(self, obj):
+        children = self._active_children(obj) if obj.status != "DRAFT" else []
+        names: list[str] = []
+        if children:
+            for c in children[:3]:
+                if obj.doc_type in ("INCOME", "EXPENSE", "TRANSFER"):
+                    lbl = c.material.name
+                    if obj.doc_type == "INCOME" and c.supplier_id:
+                        lbl = f"{c.supplier.name}: {lbl}"
+                elif obj.doc_type == "PAYMENT":
+                    lbl = c.supplier.name
+                elif obj.doc_type == "PAYROLL":
+                    lbl = c.worker_or_brigade_name
+                elif obj.doc_type == "EXTRA":
+                    lbl = c.title
+                else:
+                    lbl = c.payer_name
+                if lbl and lbl not in names:
+                    names.append(lbl)
+            extra = len(children) - len(names)
+            return ", ".join(names) + (f" (+{extra})" if extra > 0 else "")
+        return obj.notes or f"{len(obj.rows_payload or [])} qator"
 
 
 class MaterialReturnSerializer(serializers.ModelSerializer):

@@ -795,6 +795,8 @@ export interface DocumentGroup {
   header_payload: Record<string, unknown>;
   rows_payload: Record<string, unknown>[];
   rows_count: number;
+  total_sum_uzs?: string;
+  items_summary?: string;
   is_cancelled: boolean;
   cancel_reason: string;
   created_at: string;

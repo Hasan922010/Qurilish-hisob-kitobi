@@ -653,28 +653,46 @@ export function OperatorDeskPage() {
       }
       const fullPayload = buildPayload(toProcess) as { items: Record<string, unknown>[]; [k: string]: unknown };
       const { items, ...headerFields } = fullPayload;
+      const syncHeader = {
+        ...headerFields,
+        project: headerFields.project ?? headerFields.from_project,
+        secondary_project: headerFields.to_project,
+      };
       setSaving(true);
       try {
         if (openedGroup.status === "DRAFT") {
-          await apiClient.patch(`/warehouse/documents/${openedDocGroupId}/`, {
-            doc_type: openedGroup.doc_type,
+          const res = await apiClient.post<DocumentGroup>(`/warehouse/documents/${openedDocGroupId}/sync/`, {
             date: headerFields.date ?? openedGroup.date,
-            header_payload: { ...headerFields, project: headerFields.project ?? headerFields.from_project, secondary_project: headerFields.to_project },
+            header_payload: syncHeader,
             rows_payload: items,
           });
-          const res = await apiClient.post<DocumentGroup>(`/warehouse/documents/${openedDocGroupId}/post/`, {});
-          addToast("success", `Qoralama ${res.data.doc_number} yangilandi va o'tkazildi!`);
+          addToast("success", `Qoralama ${res.data.doc_number} o'tkazildi!`);
           queryClient.invalidateQueries();
           goToList();
         } else {
-          const existingCount = (openedGroup.children?.length ?? openedGroup.rows_payload?.length ?? 0);
+          const existingCount = openedGroup.children?.length ?? openedGroup.rows_payload?.length ?? 0;
           const extraItems = items.slice(existingCount);
-          if (extraItems.length === 0) {
-            setError("O'tkazilgan ko'p qatorli hujjat qatorlarini o'zgartirish uchun 'Qoralamaga qaytarish' tugmasini bosing yoki '+ Qator' bilan yangi qator qo'shing.");
-            return;
+          if (!canEditExisting) {
+            if (extraItems.length === 0) {
+              setError(
+                "Mavjud qatorlarni tahrirlash hozircha cheklangan (Sozlanmalarda ruxsat yo'q); '+ Qator' bilan yangi qator qo'shing."
+              );
+              return;
+            }
+            const res = await apiClient.post<DocumentGroup>(`/warehouse/documents/${openedDocGroupId}/sync/`, {
+              date: headerFields.date ?? openedGroup.date,
+              header_payload: syncHeader,
+              extra_rows: extraItems,
+            });
+            addToast("success", `${res.data.doc_number} hujjatiga +${extraItems.length} ta qator qo'shildi!`);
+          } else {
+            const res = await apiClient.post<DocumentGroup>(`/warehouse/documents/${openedDocGroupId}/sync/`, {
+              date: headerFields.date ?? openedGroup.date,
+              header_payload: syncHeader,
+              rows_payload: items,
+            });
+            addToast("success", `Hujjat ${res.data.doc_number} (${items.length} qator) saqlandi!`);
           }
-          await apiClient.post(endpoint, { ...headerFields, items: extraItems });
-          addToast("success", `+${extraItems.length} ta yangi ${successNoun} qatori qo'shildi!`);
           queryClient.invalidateQueries();
           goToList();
         }
@@ -1143,7 +1161,7 @@ export function OperatorDeskPage() {
 
   useEffect(() => {
     if (openedDocGroupId !== null && openedGroup) {
-      const k = `group:${openedDocGroupId}:${openedGroup.status}:${openedGroup.rows_count}:${openedGroup.children?.length ?? 0}`;
+      const k = `group:${openedDocGroupId}:${openedGroup.status}:${openedGroup.rows_count}:${openedGroup.children?.length ?? 0}:${openedGroup.total_sum_uzs ?? ""}:${openedGroup.date}`;
       if (hydratedDocKeyRef.current !== k) {
         hydratedDocKeyRef.current = k;
         const rows = openedGroup.children && openedGroup.children.length > 0 ? openedGroup.children : openedGroup.rows_payload;
@@ -1161,6 +1179,12 @@ export function OperatorDeskPage() {
         setError("");
       }
     } else if (openedDocId !== null && openedDoc) {
+      if (openedDoc.doc_group) {
+        const p: Record<string, string> = { tab, doc_group: String(openedDoc.doc_group) };
+        if (tab === "payroll") p.payroll_mode = payrollMode;
+        setSearchParams(p, { replace: true });
+        return;
+      }
       const k = `${activeViewKey}:${openedDocId}:${String(openedDoc.updated_at ?? "")}`;
       if (hydratedDocKeyRef.current !== k) {
         hydratedDocKeyRef.current = k;

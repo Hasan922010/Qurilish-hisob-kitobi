@@ -2287,7 +2287,8 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         stock_b.refresh_from_db()
         self.assertEqual(stock_b.quantity_remaining, Decimal("10.00"))
 
-        # 5. Batch creation on income also creates sequential POSTED DocumentGroup (#1 + #12)
+        # 5. Batch creation on income as operator also creates sequential POSTED DocumentGroup (#1 + #12)
+        self._auth(self.operator)
         b_res = self.client.post(
             "/api/warehouse/incomes/batch/",
             {
@@ -2311,6 +2312,69 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(b_res.status_code, status.HTTP_201_CREATED)
         self.assertNotEqual(b_res.data["doc_number"], draft_res.data["doc_number"])
         self.assertTrue(b_res.data["doc_number"].startswith(f"KR-{year}-"))
+
+        # 6. Operator opens posted batch document b_doc_id and appends row via sync(extra_rows) -> SAME doc_number!
+        self._auth(self.operator)
+        b_doc_id = b_res.data["doc_group"]
+        app_res = self.client.post(
+            f"/api/warehouse/documents/{b_doc_id}/sync/",
+            {
+                "extra_rows": [
+                    {
+                        "material": self.mat_armatura.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "3.00",
+                        "unit_price": "8000000.00",
+                    }
+                ]
+            },
+            format="json",
+        )
+        self.assertEqual(app_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(app_res.data["doc_number"], b_res.data["doc_number"])
+        self.assertEqual(app_res.data["rows_count"], 2)
+        self.assertEqual(MaterialIncome.objects.filter(doc_group_id=b_doc_id, is_cancelled=False).count(), 2)
+
+        # 7. Superadmin edits existing row + adds row inside posted doc_id -> SAME doc_number, updated stock!
+        self._auth(self.superadmin)
+        rep_res = self.client.post(
+            f"/api/warehouse/documents/{doc_id}/sync/",
+            {
+                "date": today_str,
+                "header_payload": {"project": self.proj_a.id, "paid_amount_uzs": "1000000.00", "payment_method": "BANK_TRANSFER"},
+                "rows_payload": [
+                    {"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "12.00", "unit_price": "500000.00"},
+                    {"material": self.mat_armatura.id, "supplier": self.supplier.id, "quantity": "2.00", "unit_price": "8000000.00"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(rep_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(rep_res.data["doc_number"], draft_res.data["doc_number"])
+        self.assertEqual(rep_res.data["rows_count"], 2)
+        stock_b.refresh_from_db()
+        self.assertEqual(stock_b.quantity_remaining, Decimal("17.00"))
+
+        # 8. Single POST /warehouse/incomes/ also receives a DocumentGroup automatically
+        single_res = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "1.00",
+                "unit_price": "500000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "paid_amount_uzs": "0.00",
+                "payment_method": "CASH",
+                "date": today_str,
+            },
+            format="json",
+        )
+        self.assertEqual(single_res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(single_res.data["doc_group"])
+        self.assertTrue(single_res.data["doc_number"].startswith(f"KR-{year}-"))
 
     def test_period_lock_and_operator_edit_permission(self):
         from apps.users.models import SystemSettings

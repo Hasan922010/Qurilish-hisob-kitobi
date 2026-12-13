@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, CopyPlus, Pencil, Save } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../../api/client";
@@ -61,6 +61,17 @@ interface DeskDocumentViewProps {
   onCopyAsNew: (record: Record<string, unknown>) => void;
 }
 
+function buildDraftFromDoc(viewKey: string, doc: Record<string, unknown>): Record<string, string> {
+  const d: Record<string, string> = {};
+  for (const [k, v] of Object.entries(doc)) {
+    d[k] = v === null || v === undefined ? "" : String(v);
+  }
+  if (viewKey === "income") {
+    d.paid_amount_uzs = String(doc.paid_amount_uzs ?? doc.total_paid_uzs ?? "0");
+  }
+  return d;
+}
+
 export function DeskDocumentView({
   viewKey,
   docId,
@@ -76,6 +87,8 @@ export function DeskDocumentView({
   const [editing, setEditing] = useState(false);
   const [editErr, setEditErr] = useState("");
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const closeAfterSaveRef = useRef(false);
+  const autoOpenedKeyRef = useRef("");
 
   const endpoint = DESK_ENDPOINT_MAP[viewKey];
 
@@ -119,13 +132,45 @@ export function DeskDocumentView({
   const saveMut = useMutation({
     mutationFn: async (payload: Record<string, unknown>) => apiClient.patch(`${endpoint}${docId}/`, payload),
     onSuccess: () => {
-      addToast("success", "Hujjat muvaffaqiyatli tahrirlandi!");
-      setEditing(false);
+      addToast("success", "Hujjat muvaffaqiyatli saqlandi!");
       setEditErr("");
       queryClient.invalidateQueries();
+      if (closeAfterSaveRef.current) {
+        closeAfterSaveRef.current = false;
+        onBackToList();
+      }
     },
-    onError: (err) => setEditErr(extractErrorMessage(err)),
+    onError: (err) => {
+      closeAfterSaveRef.current = false;
+      setEditErr(extractErrorMessage(err));
+    },
   });
+
+  // Auto-open editable 1C document form immediately on double-click for active records
+  useEffect(() => {
+    if (!doc) return;
+    const key = `${viewKey}:${docId}:${String(doc.is_cancelled ?? false)}`;
+    if (autoOpenedKeyRef.current === key) return;
+    autoOpenedKeyRef.current = key;
+    if (isSuperAdmin && !doc.is_cancelled) {
+      setDraft(buildDraftFromDoc(viewKey, doc));
+      setEditErr("");
+      setEditing(true);
+    } else {
+      setEditing(false);
+    }
+  }, [doc, viewKey, docId, isSuperAdmin]);
+
+  // Esc closes back to Forma spiska when no inner dialog/dropdown is open
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || cancelOpen) return;
+      if (document.querySelector('[role="dialog"], [aria-expanded="true"]')) return;
+      onBackToList();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [cancelOpen, onBackToList]);
 
   const cancelMut = useMutation({
     mutationFn: async (reason: string) =>
@@ -172,14 +217,7 @@ export function DeskDocumentView({
       : String(doc.project_name ?? "");
 
   const startEdit = () => {
-    const d: Record<string, string> = {};
-    for (const [k, v] of Object.entries(doc)) {
-      d[k] = v === null || v === undefined ? "" : String(v);
-    }
-    if (viewKey === "income") {
-      d.paid_amount_uzs = String(doc.paid_amount_uzs ?? doc.total_paid_uzs ?? "0");
-    }
-    setDraft(d);
+    setDraft(buildDraftFromDoc(viewKey, doc));
     setEditErr("");
     setEditing(true);
   };
@@ -408,18 +446,45 @@ export function DeskDocumentView({
       )}
 
       {editing && !isCancelled && (
-        <form onSubmit={handleSaveEdit} className="m-3.5 p-3.5 rounded-[5px] border border-[#107C41]/40 bg-emerald-50/40 space-y-3">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#CBD5E1]">
+        <form
+          onSubmit={handleSaveEdit}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !saveMut.isPending) {
+              e.preventDefault();
+              closeAfterSaveRef.current = true;
+              e.currentTarget.requestSubmit();
+            }
+          }}
+          className="m-3.5 p-3.5 rounded-[5px] border border-[#107C41]/40 bg-emerald-50/40 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#CBD5E1]">
             <h3 className="text-[13px] font-bold text-[#0B5C2F]">
-              Hujjat #{docId} ma&apos;lumotlarini tahrirlash (Admin)
+              Hujjat #{docId} — Tahrirlash va saqlash (Ctrl+Enter)
             </h3>
-            <div className="flex items-center gap-1.5">
-              <button type="submit" disabled={saveMut.isPending} className="excel-btn-primary text-[12px] py-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="submit"
+                disabled={saveMut.isPending}
+                onClick={() => {
+                  closeAfterSaveRef.current = true;
+                }}
+                className="excel-btn-primary text-[12px] py-1"
+              >
                 <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{saveMut.isPending ? "Saqlanmoqda..." : "Saqlash"}</span>
+                <span>{saveMut.isPending ? "Saqlanmoqda..." : "Saqlash va yopish"}</span>
+              </button>
+              <button
+                type="submit"
+                disabled={saveMut.isPending}
+                onClick={() => {
+                  closeAfterSaveRef.current = false;
+                }}
+                className="excel-btn-secondary text-[12px] py-1 text-[#107C41]"
+              >
+                <span>Saqlash</span>
               </button>
               <button type="button" onClick={() => setEditing(false)} className="excel-btn-secondary text-[12px] py-1">
-                Bekor
+                Ko&apos;rish rejimi
               </button>
             </div>
           </div>

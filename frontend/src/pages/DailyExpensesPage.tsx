@@ -10,6 +10,23 @@ import { useUIStore } from "../store/useUIStore";
 import { formatMoney, paymentMethodLabel, shiftDateISO, todayISO } from "../utils/format";
 import type { DailyExpensesResponse } from "../types";
 
+function docRouteForDailyExpense(item: DailyExpensesResponse["items"][number]): string | null {
+  switch (item.source_type) {
+    case "SUPPLIER_PAYMENT":
+      return `/operator-desk?tab=payment&doc=${item.raw_id}`;
+    case "WORKER_PAYROLL":
+      return `/operator-desk?tab=payroll&doc=${item.raw_id}`;
+    case "PROJECT_EXPENSE":
+      return `/operator-desk?tab=payroll&payroll_mode=extra&doc=${item.raw_id}`;
+    case "HOUSE_PURCHASE_PAYMENT":
+      return `/operator-desk?tab=housing&sub=house_payment&doc=${item.raw_id}`;
+    case "APARTMENT_ALLOWANCE":
+      return `/operator-desk?tab=housing&sub=allowance&doc=${item.raw_id}`;
+    default:
+      return null;
+  }
+}
+
 export function DailyExpensesPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
@@ -224,8 +241,17 @@ export function DailyExpensesPage() {
                 </td>
               </tr>
             )}
-            {items.map((item, idx) => (
-              <tr key={item.id}>
+            {items.map((item, idx) => {
+              const target = docRouteForDailyExpense(item);
+              return (
+              <tr
+                key={item.id}
+                onDoubleClick={() => {
+                  if (target) navigate(target);
+                }}
+                className={target ? "cursor-pointer" : ""}
+                title={target ? "Hujjatni ochish uchun ikki marta bosing" : undefined}
+              >
                 <td className="tabular-nums text-slate-600">{idx + 1}</td>
                 <td>{item.project_name}</td>
                 <td className="font-medium">{item.source_label}</td>
@@ -235,7 +261,8 @@ export function DailyExpensesPage() {
                 <td className="text-[12px] text-slate-600">{item.notes}</td>
                 <td className="text-[12px] text-slate-700">{item.created_by_name}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
           <tfoot>
             <tr>

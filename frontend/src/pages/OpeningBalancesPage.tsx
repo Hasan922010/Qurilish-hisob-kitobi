@@ -237,6 +237,65 @@ export function OpeningBalancesPage() {
     enabled: tab === "creditors",
   });
 
+  const startEditStock = (s: OpeningStock) => {
+    setEditingStockId(s.id);
+    setStockForm({
+      project: String(s.project),
+      material: String(s.material),
+      input_unit: s.input_unit || s.material_unit,
+      quantity: s.input_quantity || s.quantity,
+      unit_price_uzs: s.unit_price_uzs || "0",
+      date: s.date,
+      notes: s.notes || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const startEditCash = (c: ProjectRevenue) => {
+    setEditingCashId(c.id);
+    setCashForm({
+      project: String(c.project),
+      payment_method: c.payment_method,
+      currency: c.currency,
+      exchange_rate: String(Number(c.exchange_rate || defaultRate)),
+      amount: c.amount,
+      date: c.date,
+      notes: c.notes || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const startEditDebtor = (d: DebtorResponse["results"][number]) => {
+    setEditingDebtorId(d.id);
+    setDebtorForm({
+      project: String(d.project),
+      debtor_name: d.debtor_name,
+      phone: d.phone || "",
+      reason: d.reason || "",
+      total_debt: d.total_debt,
+      currency: d.currency,
+      exchange_rate: String(Number(d.exchange_rate || defaultRate)),
+      date: d.date,
+      notes: d.notes || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const startEditSupDebt = (s: OpeningSupplierDebt) => {
+    setEditingSupDebtId(s.id);
+    setSupDebtForm({
+      project: String(s.project),
+      supplier: String(s.supplier),
+      category: String(s.category),
+      amount: s.amount,
+      currency: s.currency,
+      exchange_rate: String(Number(s.exchange_rate || defaultRate)),
+      date: s.date,
+      notes: s.notes || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const refreshAll = () => {
     setErr("");
     queryClient.invalidateQueries();
@@ -610,7 +669,13 @@ export function OpeningBalancesPage() {
                   </tr>
                 ) : (
                   stocks.map((s) => (
-                    <tr key={s.id}>
+                    <tr
+                      key={s.id}
+                      onDoubleClick={() => {
+                        if (isSuperAdmin) startEditStock(s);
+                      }}
+                      className={isSuperAdmin ? "cursor-pointer" : ""}
+                    >
                       <td className="tabular-nums whitespace-nowrap">{s.date}</td>
                       <td>{s.project_name}</td>
                       <td className="font-semibold">{s.material_name}</td>
@@ -628,18 +693,7 @@ export function OpeningBalancesPage() {
                           {isSuperAdmin && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingStockId(s.id);
-                                setStockForm({
-                                  project: String(s.project),
-                                  material: String(s.material),
-                                  input_unit: s.input_unit || s.material_unit,
-                                  quantity: s.input_quantity || s.quantity,
-                                  unit_price_uzs: s.unit_price_uzs || "0",
-                                  date: s.date,
-                                  notes: s.notes || "",
-                                });
-                              }}
+                              onClick={() => startEditStock(s)}
                               className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
                             >
                               <Pencil className="w-3 h-3" aria-hidden="true" />
@@ -834,7 +888,13 @@ export function OpeningBalancesPage() {
                   </tr>
                 ) : (
                   cashRows.map((c) => (
-                    <tr key={c.id}>
+                    <tr
+                      key={c.id}
+                      onDoubleClick={() => {
+                        if (isSuperAdmin) startEditCash(c);
+                      }}
+                      className={isSuperAdmin ? "cursor-pointer" : ""}
+                    >
                       <td className="tabular-nums">{c.date}</td>
                       <td>{c.project_name}</td>
                       <td className="font-medium">{paymentMethodLabel(c.payment_method)}</td>
@@ -845,18 +905,7 @@ export function OpeningBalancesPage() {
                           {isSuperAdmin && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingCashId(c.id);
-                                setCashForm({
-                                  project: String(c.project),
-                                  payment_method: c.payment_method,
-                                  currency: c.currency,
-                                  exchange_rate: String(Number(c.exchange_rate || defaultRate)),
-                                  amount: c.amount,
-                                  date: c.date,
-                                  notes: c.notes || "",
-                                });
-                              }}
+                              onClick={() => startEditCash(c)}
                               className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
                             >
                               <Pencil className="w-3 h-3" aria-hidden="true" />
@@ -1237,7 +1286,13 @@ export function OpeningBalancesPage() {
                   debtors.map((d) => {
                     const rem = Number(d.debt_uzs);
                     return (
-                      <tr key={d.id}>
+                      <tr
+                        key={d.id}
+                        onDoubleClick={() => {
+                          if (isSuperAdmin && !d.is_cancelled) startEditDebtor(d);
+                        }}
+                        className={`${isSuperAdmin && !d.is_cancelled ? "cursor-pointer " : ""}${d.is_cancelled ? "row-cancelled" : ""}`}
+                      >
                         <td className="tabular-nums whitespace-nowrap">{d.date}</td>
                         <td>{d.project_name}</td>
                         <td>
@@ -1268,20 +1323,7 @@ export function OpeningBalancesPage() {
                               {isSuperAdmin && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setEditingDebtorId(d.id);
-                                    setDebtorForm({
-                                      project: String(d.project),
-                                      debtor_name: d.debtor_name,
-                                      phone: d.phone || "",
-                                      reason: d.reason || "",
-                                      total_debt: d.total_debt,
-                                      currency: d.currency,
-                                      exchange_rate: String(Number(d.exchange_rate || defaultRate)),
-                                      date: d.date,
-                                      notes: d.notes || "",
-                                    });
-                                  }}
+                                  onClick={() => startEditDebtor(d)}
                                   className="px-2 py-0.5 rounded text-[11px] font-medium text-[#107C41] hover:bg-emerald-50"
                                 >
                                   Tahrirlash
@@ -1601,7 +1643,13 @@ export function OpeningBalancesPage() {
                   </tr>
                 ) : (
                   supDebts.map((s) => (
-                    <tr key={s.id}>
+                    <tr
+                      key={s.id}
+                      onDoubleClick={() => {
+                        if (isSuperAdmin) startEditSupDebt(s);
+                      }}
+                      className={isSuperAdmin ? "cursor-pointer" : ""}
+                    >
                       <td className="tabular-nums">{s.date}</td>
                       <td>{s.project_name}</td>
                       <td className="font-semibold">{s.supplier_name}</td>
@@ -1613,19 +1661,7 @@ export function OpeningBalancesPage() {
                           {isSuperAdmin && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingSupDebtId(s.id);
-                                setSupDebtForm({
-                                  project: String(s.project),
-                                  supplier: String(s.supplier),
-                                  category: String(s.category),
-                                  amount: s.amount,
-                                  currency: s.currency,
-                                  exchange_rate: String(Number(s.exchange_rate || defaultRate)),
-                                  date: s.date,
-                                  notes: s.notes || "",
-                                });
-                              }}
+                              onClick={() => startEditSupDebt(s)}
                               className="px-2 py-0.5 text-[11px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
                             >
                               Tahrirlash

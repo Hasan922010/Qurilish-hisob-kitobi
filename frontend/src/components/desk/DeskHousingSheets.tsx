@@ -13,8 +13,9 @@ import type {
 import type { Currency, HousePurchase, PaymentMethod } from "../../types";
 
 interface DeskHousingSheetsProps {
-  housingSub: "house_purchase" | "house_payment" | "allowance";
-  setHousingSub: (sub: "house_purchase" | "house_payment" | "allowance") => void;
+  mode: "houses" | "rent";
+  housingSub: "house_purchase" | "house_payment";
+  setHousingSub: (sub: "house_purchase" | "house_payment") => void;
   saving: boolean;
   error: string;
   projectOptions: SelectOption[];
@@ -34,6 +35,7 @@ interface DeskHousingSheetsProps {
 }
 
 export function DeskHousingSheets({
+  mode,
   housingSub,
   setHousingSub,
   saving,
@@ -54,12 +56,11 @@ export function DeskHousingSheets({
   readyAllowance,
 }: DeskHousingSheetsProps) {
   const subHeader = (
-    <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-white p-0.5" role="radiogroup" aria-label="Uylar va ijara kiritish turi">
+    <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-white p-0.5" role="radiogroup" aria-label="Uylar kiritish turi">
       {(
         [
           ["house_purchase", "Sotib olingan uy"],
           ["house_payment", "Uyga bo'lib to'lash"],
-          ["allowance", "Kvartira puli"],
         ] as const
       ).map(([k, lbl]) => (
         <button
@@ -78,7 +79,7 @@ export function DeskHousingSheets({
     </div>
   );
 
-  if (housingSub === "house_purchase") {
+  if (mode === "houses" && housingSub === "house_purchase") {
     return (
       <ExcelSheetFrame
         title="Sotib olingan uylar (Excel kiritish)"
@@ -326,7 +327,7 @@ export function DeskHousingSheets({
     );
   }
 
-  if (housingSub === "house_payment") {
+  if (mode === "houses" && housingSub === "house_payment") {
     return (
       <ExcelSheetFrame
         title="Sotib olingan uyga bo'lib to'lash (Excel kiritish)"
@@ -516,7 +517,6 @@ export function DeskHousingSheets({
   return (
     <ExcelSheetFrame
       title="Odamlarga berilgan kvartira puli / Ijara (Excel kiritish)"
-      subHeader={subHeader}
       rowCount={allowanceRows.length}
       readyCount={readyAllowance}
       saving={saving}

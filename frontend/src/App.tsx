@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { apiClient } from "./api/client";
 import { Layout } from "./components/Layout";
@@ -47,6 +47,11 @@ const DirectorCashPage = lazy(() =>
 const MaterialCalculatorPage = lazy(() =>
   import("./pages/MaterialCalculatorPage").then((m) => ({ default: m.MaterialCalculatorPage }))
 );
+
+function HousingLegacyRedirect() {
+  const [params] = useSearchParams();
+  return <Navigate to={params.get("tab") === "allowance" ? "/rent" : "/houses"} replace />;
+}
 
 function LazyRoute({ children }: { children: React.ReactNode }) {
   return (
@@ -134,7 +139,9 @@ export function App() {
             <Route path="calculator" element={<LazyRoute><MaterialCalculatorPage /></LazyRoute>} />
             <Route path="monthly-charts" element={<LazyRoute><MonthlyChartsPage /></LazyRoute>} />
             <Route path="daily-expenses" element={<LazyRoute><DailyExpensesPage /></LazyRoute>} />
-            <Route path="housing" element={<LazyRoute><HousingPage /></LazyRoute>} />
+            <Route path="houses" element={<LazyRoute><HousingPage mode="purchases" /></LazyRoute>} />
+            <Route path="rent" element={<LazyRoute><HousingPage mode="allowance" /></LazyRoute>} />
+            <Route path="housing" element={<HousingLegacyRedirect />} />
             <Route path="payroll" element={<LazyRoute><PayrollPage /></LazyRoute>} />
             <Route path="director-cash" element={<LazyRoute><DirectorCashPage /></LazyRoute>} />
             <Route path="opening-balances" element={<LazyRoute><OpeningBalancesPage /></LazyRoute>} />

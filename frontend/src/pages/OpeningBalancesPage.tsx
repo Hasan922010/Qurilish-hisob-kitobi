@@ -102,7 +102,7 @@ export function OpeningBalancesPage() {
     ? String(Math.round(Number(sysSettings.default_usd_rate)))
     : "12850";
 
-  // 1. Opening Stock Form State
+  // 1. Opening Stock Form State (single-row edit + all-materials bulk create)
   const [stockForm, setStockForm] = useState({
     project: defaultProj,
     material: "",
@@ -112,6 +112,16 @@ export function OpeningBalancesPage() {
     date: todayISO(),
     notes: "Daftardagi boshlang'ich ombor qoldig'i",
   });
+  const [bulkStockHeader, setBulkStockHeader] = useState({
+    project: defaultProj,
+    date: todayISO(),
+    notes: "Daftardagi boshlang'ich ombor qoldig'i",
+  });
+  const [bulkStockEntries, setBulkStockEntries] = useState<
+    Record<number, { quantity: string; input_unit: string; unit_price_uzs: string }>
+  >({});
+  const [bulkStockCat, setBulkStockCat] = useState("");
+  const [bulkStockSearch, setBulkStockSearch] = useState("");
 
   // 2. Opening Cash Form State (ProjectRevenue OPENING_BALANCE)
   const [cashForm, setCashForm] = useState({
@@ -168,6 +178,7 @@ export function OpeningBalancesPage() {
 
   useEffect(() => {
     setStockForm((p) => ({ ...p, project: p.project || defaultProj }));
+    setBulkStockHeader((p) => ({ ...p, project: p.project || defaultProj }));
     setCashForm((p) => ({ ...p, project: p.project || defaultProj, exchange_rate: p.exchange_rate || defaultRate }));
     setDebtorForm((p) => ({ ...p, project: p.project || defaultProj, exchange_rate: p.exchange_rate || defaultRate }));
     setSupDebtForm((p) => ({ ...p, project: p.project || defaultProj, exchange_rate: p.exchange_rate || defaultRate }));
@@ -334,6 +345,51 @@ export function OpeningBalancesPage() {
       refreshAll();
     },
     onError: (e) => setErr(extractErrorMessage(e)),
+  });
+
+  const filledBulkStockItems = matList.flatMap((mat) => {
+    const entry = bulkStockEntries[mat.id];
+    if (!entry || !(Number(entry.quantity) > 0)) return [];
+    const isCustom = Boolean(entry.input_unit && entry.input_unit !== mat.unit);
+    return [
+      {
+        material: mat.id,
+        ...(isCustom
+          ? { input_unit: entry.input_unit, input_quantity: entry.quantity }
+          : { quantity: entry.quantity, input_unit: "", input_quantity: null }),
+        unit_price_uzs: entry.unit_price_uzs || "0",
+      },
+    ];
+  });
+
+  const bulkStockMut = useMutation({
+    mutationFn: async () =>
+      apiClient.post<{ count: number }>("/warehouse/opening-stocks/batch/", {
+        project: Number(bulkStockHeader.project || defaultProj),
+        date: bulkStockHeader.date,
+        notes: bulkStockHeader.notes,
+        items: filledBulkStockItems,
+      }),
+    onSuccess: (res) => {
+      addToast("success", `${res.data.count} ta material uchun boshlang'ich qoldiq kiritildi!`);
+      setBulkStockEntries({});
+      setBulkStockCat("");
+      setBulkStockSearch("");
+      setFormOpen(null);
+      refreshAll();
+    },
+    onError: (e) => setErr(extractErrorMessage(e)),
+  });
+
+  const filteredBulkMats = matList.filter((m) => {
+    if (bulkStockCat && m.category_code !== bulkStockCat) return false;
+    const q = bulkStockSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      m.name.toLowerCase().includes(q) ||
+      m.category_name.toLowerCase().includes(q) ||
+      m.category_code.toLowerCase().includes(q)
+    );
   });
 
   const cashMut = useMutation({
@@ -542,133 +598,357 @@ export function OpeningBalancesPage() {
             </div>
           )}
           {canWrite && (
-            <FormaModal open={formOpen === "stock"} title={editingStockId ? "Ombor qoldig'ini tahrirlash" : "Boshlang'ich ombor qoldig'i"} onClose={() => { setEditingStockId(null); setFormOpen(null); }}>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setErr("");
-                if (!stockForm.project) return setErr("Loyihani tanlang.");
-                if (!stockForm.material) return setErr("Materialni tanlang.");
-                if (!(Number(stockForm.quantity) > 0)) return setErr("Qoldiq miqdori 0 dan katta bo'lishi kerak.");
-                stockMut.mutate();
+            <FormaModal
+              open={formOpen === "stock"}
+              maxWidthClass={editingStockId ? "max-w-2xl" : "max-w-5xl"}
+              title={
+                editingStockId
+                  ? "Ombor qoldig'ini tahrirlash"
+                  : "Boshlang'ich ombor qoldig'i — Barcha materiallar jadvali"
+              }
+              subtitle={
+                editingStockId
+                  ? undefined
+                  : "Faqat omborda mavjud materiallarning miqdorini yozing; bo'sh qoldirilganlari kiritilmaydi"
+              }
+              onClose={() => {
+                setEditingStockId(null);
+                setFormOpen(null);
               }}
-              className="surface-card p-4 space-y-3"
             >
-              <div className="flex items-center gap-2 pb-2 border-b border-[#E2E8F0]">
-                <BookOpenCheck className="w-4 h-4 text-[#107C41]" aria-hidden="true" />
-                <h2 className="font-bold text-[13.5px] text-slate-900">
-                  Ombordagi boshlang&apos;ich mahsulot qoldig&apos;i (kassa va yetkazib beruvchi qarziga tegmaydi)
-                </h2>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                <div>
-                  <label htmlFor="os-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Loyiha *
-                  </label>
-                  <CatalogSelect
-                    kind="project"
-                    id="os-project"
-                    ariaLabel="Loyiha"
-                    variant="form"
-                    value={stockForm.project}
-                    onChange={(v) => setStockForm({ ...stockForm, project: v })}
-                    options={projectOptions}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="os-material" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Material *
-                  </label>
-                  <CatalogSelect
-                    kind="material"
-                    id="os-material"
-                    ariaLabel="Material"
-                    variant="form"
-                    value={stockForm.material}
-                    onChange={(v) => {
-                      const m = matList.find((x) => String(x.id) === v);
-                      setStockForm({ ...stockForm, material: v, input_unit: m?.unit ?? "" });
-                    }}
-                    options={matList.map((m) => ({
-                      value: String(m.id),
-                      label: `[${m.category_name}] ${m.name} (${m.unit})`,
-                      keywords: m.category_code,
-                    }))}
-                  />
-                </div>
-                <div>
-                  <span className="block text-[11px] font-semibold text-slate-700 mb-1">Qoldiq miqdor *</span>
-                  <div className="border border-[#CBD5E1] rounded-[5px] bg-white">
-                    <UnitQtyCell
-                      mat={selectedStockMat}
-                      value={stockForm.quantity}
-                      inputUnit={stockForm.input_unit}
-                      ariaLabel="Boshlang'ich miqdor"
-                      unitAriaLabel="Birlik"
-                      onQtyChange={(v) => setStockForm({ ...stockForm, quantity: v })}
-                      onUnitChange={(u) => setStockForm({ ...stockForm, input_unit: u })}
-                    />
+              {editingStockId ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setErr("");
+                    if (!stockForm.project) return setErr("Loyihani tanlang.");
+                    if (!stockForm.material) return setErr("Materialni tanlang.");
+                    if (!(Number(stockForm.quantity) > 0)) return setErr("Qoldiq miqdori 0 dan katta bo'lishi kerak.");
+                    stockMut.mutate();
+                  }}
+                  className="space-y-3"
+                >
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#E2E8F0]">
+                    <BookOpenCheck className="w-4 h-4 text-[#107C41]" aria-hidden="true" />
+                    <h2 className="font-bold text-[13.5px] text-slate-900">
+                      Ombordagi boshlang&apos;ich mahsulot qoldig&apos;i (kassa va yetkazib beruvchi qarziga tegmaydi)
+                    </h2>
                   </div>
-                </div>
-                <div>
-                  <label htmlFor="os-price" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    O&apos;rtacha tannarx (UZS)
-                  </label>
-                  <NumericInput
-                    id="os-price"
-                    name="unit_price_uzs"
-                    mode="currency"
-                    min={0}
-                    value={stockForm.unit_price_uzs}
-                    onValueChange={(v) => setStockForm({ ...stockForm, unit_price_uzs: v })}
-                    className="excel-input w-full text-right"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="os-date" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Sana *
-                  </label>
-                  <input
-                    id="os-date"
-                    name="date"
-                    type="date"
-                    required
-                    value={stockForm.date}
-                    onChange={(e) => setStockForm({ ...stockForm, date: e.target.value })}
-                    className="excel-input w-full"
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  id="os-notes"
-                  name="notes"
-                  type="text"
-                  aria-label="Izoh"
-                  placeholder="Izoh..."
-                  value={stockForm.notes}
-                  onChange={(e) => setStockForm({ ...stockForm, notes: e.target.value })}
-                  className="excel-input flex-1 min-w-[200px]"
-                />
-                <button type="submit" disabled={stockMut.isPending} className="excel-btn-primary">
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{stockMut.isPending ? "Saqlanmoqda..." : editingStockId ? "Saqlash" : "Qoldiq qo'shish"}</span>
-                </button>
-                {editingStockId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingStockId(null);
-                      setFormOpen(null);
-                      setStockForm((p) => ({ ...p, material: "", input_unit: "", quantity: "", unit_price_uzs: "0", notes: "" }));
-                    }}
-                    className="excel-btn-secondary"
-                  >
-                    Bekor
-                  </button>
-                )}
-              </div>
-            </form>
+                  <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                    <div>
+                      <label htmlFor="os-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Loyiha *
+                      </label>
+                      <CatalogSelect
+                        kind="project"
+                        id="os-project"
+                        ariaLabel="Loyiha"
+                        variant="form"
+                        value={stockForm.project}
+                        onChange={(v) => setStockForm({ ...stockForm, project: v })}
+                        options={projectOptions}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="os-material" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Material *
+                      </label>
+                      <CatalogSelect
+                        kind="material"
+                        id="os-material"
+                        ariaLabel="Material"
+                        variant="form"
+                        value={stockForm.material}
+                        onChange={(v) => {
+                          const m = matList.find((x) => String(x.id) === v);
+                          setStockForm({ ...stockForm, material: v, input_unit: m?.unit ?? "" });
+                        }}
+                        options={matList.map((m) => ({
+                          value: String(m.id),
+                          label: `[${m.category_name}] ${m.name} (${m.unit})`,
+                          keywords: m.category_code,
+                        }))}
+                      />
+                    </div>
+                    <div>
+                      <span className="block text-[11px] font-semibold text-slate-700 mb-1">Qoldiq miqdor *</span>
+                      <div className="border border-[#CBD5E1] rounded-[5px] bg-white">
+                        <UnitQtyCell
+                          mat={selectedStockMat}
+                          value={stockForm.quantity}
+                          inputUnit={stockForm.input_unit}
+                          ariaLabel="Boshlang'ich miqdor"
+                          unitAriaLabel="Birlik"
+                          onQtyChange={(v) => setStockForm({ ...stockForm, quantity: v })}
+                          onUnitChange={(u) => setStockForm({ ...stockForm, input_unit: u })}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label htmlFor="os-price" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        O&apos;rtacha tannarx (UZS)
+                      </label>
+                      <NumericInput
+                        id="os-price"
+                        name="unit_price_uzs"
+                        mode="currency"
+                        min={0}
+                        value={stockForm.unit_price_uzs}
+                        onValueChange={(v) => setStockForm({ ...stockForm, unit_price_uzs: v })}
+                        className="excel-input w-full text-right"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="os-date" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Sana *
+                      </label>
+                      <input
+                        id="os-date"
+                        name="date"
+                        type="date"
+                        required
+                        value={stockForm.date}
+                        onChange={(e) => setStockForm({ ...stockForm, date: e.target.value })}
+                        className="excel-input w-full"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      id="os-notes"
+                      name="notes"
+                      type="text"
+                      aria-label="Izoh"
+                      placeholder="Izoh..."
+                      value={stockForm.notes}
+                      onChange={(e) => setStockForm({ ...stockForm, notes: e.target.value })}
+                      className="excel-input flex-1 min-w-[200px]"
+                    />
+                    <button type="submit" disabled={stockMut.isPending} className="excel-btn-primary">
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{stockMut.isPending ? "Saqlanmoqda..." : "Saqlash"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingStockId(null);
+                        setFormOpen(null);
+                        setStockForm((p) => ({ ...p, material: "", input_unit: "", quantity: "", unit_price_uzs: "0", notes: "" }));
+                      }}
+                      className="excel-btn-secondary"
+                    >
+                      Bekor
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setErr("");
+                    if (!(bulkStockHeader.project || defaultProj)) return setErr("Loyihani tanlang.");
+                    if (!bulkStockHeader.date) return setErr("Sanani kiriting.");
+                    if (filledBulkStockItems.length === 0) {
+                      return setErr("Kamida bitta material uchun qoldiq miqdorini kiriting.");
+                    }
+                    bulkStockMut.mutate();
+                  }}
+                  className="space-y-3"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[#F8FAFC] p-2.5 rounded-[5px] border border-[#E2E8F0]">
+                    <div>
+                      <label htmlFor="os-bulk-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Loyiha *
+                      </label>
+                      <CatalogSelect
+                        kind="project"
+                        id="os-bulk-project"
+                        ariaLabel="Loyiha"
+                        variant="form"
+                        value={bulkStockHeader.project || defaultProj}
+                        onChange={(v) => setBulkStockHeader((p) => ({ ...p, project: v }))}
+                        options={projectOptions}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="os-bulk-date" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Sana *
+                      </label>
+                      <input
+                        id="os-bulk-date"
+                        type="date"
+                        required
+                        value={bulkStockHeader.date}
+                        onChange={(e) => setBulkStockHeader((p) => ({ ...p, date: e.target.value }))}
+                        className="excel-input w-full"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="os-bulk-notes" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Izoh
+                      </label>
+                      <input
+                        id="os-bulk-notes"
+                        type="text"
+                        placeholder="Daftardagi boshlang'ich ombor qoldig'i"
+                        value={bulkStockHeader.notes}
+                        onChange={(e) => setBulkStockHeader((p) => ({ ...p, notes: e.target.value }))}
+                        className="excel-input w-full"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[200px]">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" aria-hidden="true" />
+                      <input
+                        type="text"
+                        aria-label="Material qidirish"
+                        placeholder="Material nomi yoki turi bo'yicha qidirish..."
+                        value={bulkStockSearch}
+                        onChange={(e) => setBulkStockSearch(e.target.value)}
+                        className="excel-input w-full pl-8 text-[12px]"
+                      />
+                    </div>
+                    <select
+                      aria-label="Kategoriya bo'yicha filtr"
+                      value={bulkStockCat}
+                      onChange={(e) => setBulkStockCat(e.target.value)}
+                      className="excel-input text-[12px] min-w-[170px]"
+                    >
+                      <option value="">Barcha kategoriyalar ({matList.length})</option>
+                      {catList.map((c) => (
+                        <option key={c.id} value={c.code}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="max-h-[48vh] overflow-auto border border-[#CBD5E1] rounded-[5px]">
+                    <table className="excel-table">
+                      <thead className="sticky top-0 z-10 bg-[#F8FAFC]">
+                        <tr>
+                          <th className="w-10 text-center">№</th>
+                          <th className="min-w-[120px]">Kategoriya</th>
+                          <th className="min-w-[220px]">Material</th>
+                          <th className="min-w-[170px]">Qoldiq miqdor (Soni) *</th>
+                          <th className="min-w-[140px] text-right">Tannarx (UZS)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredBulkMats.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="text-center py-6 text-slate-500">
+                              Mos material topilmadi.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredBulkMats.map((m, idx) => {
+                            const entry = bulkStockEntries[m.id];
+                            const hasVal = Boolean(entry && Number(entry.quantity) > 0);
+                            return (
+                              <tr key={m.id} className={hasVal ? "bg-emerald-50/70" : ""}>
+                                <td className="excel-row-num">{idx + 1}</td>
+                                <td className="text-[11.5px] text-slate-600">{m.category_name}</td>
+                                <td className="font-semibold text-slate-900">
+                                  {m.name}{" "}
+                                  <span className="text-[11px] font-normal text-slate-500">({m.unit})</span>
+                                </td>
+                                <td className="p-0 align-middle">
+                                  <UnitQtyCell
+                                    mat={m}
+                                    value={entry?.quantity ?? ""}
+                                    inputUnit={entry?.input_unit ?? m.unit}
+                                    ariaLabel={`${m.name} miqdori`}
+                                    unitAriaLabel={`${m.name} birligi`}
+                                    onQtyChange={(v) =>
+                                      setBulkStockEntries((prev) => ({
+                                        ...prev,
+                                        [m.id]: {
+                                          quantity: v,
+                                          input_unit: prev[m.id]?.input_unit ?? m.unit,
+                                          unit_price_uzs: prev[m.id]?.unit_price_uzs ?? "",
+                                        },
+                                      }))
+                                    }
+                                    onUnitChange={(u) =>
+                                      setBulkStockEntries((prev) => ({
+                                        ...prev,
+                                        [m.id]: {
+                                          quantity: prev[m.id]?.quantity ?? "",
+                                          input_unit: u,
+                                          unit_price_uzs: prev[m.id]?.unit_price_uzs ?? "",
+                                        },
+                                      }))
+                                    }
+                                  />
+                                </td>
+                                <td className="p-0 align-middle">
+                                  <NumericInput
+                                    aria-label={`${m.name} tannarxi`}
+                                    mode="currency"
+                                    min={0}
+                                    placeholder="0"
+                                    value={entry?.unit_price_uzs ?? ""}
+                                    onValueChange={(v) =>
+                                      setBulkStockEntries((prev) => ({
+                                        ...prev,
+                                        [m.id]: {
+                                          quantity: prev[m.id]?.quantity ?? "",
+                                          input_unit: prev[m.id]?.input_unit ?? m.unit,
+                                          unit_price_uzs: v,
+                                        },
+                                      }))
+                                    }
+                                    className="excel-cell-input text-right"
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]">
+                    <div className="text-[12px] text-slate-600">
+                      Jami: <strong className="text-slate-900">{matList.length}</strong> ta material ·{" "}
+                      Kiritilgan: <strong className="text-[#107C41]">{filledBulkStockItems.length}</strong> ta
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {filledBulkStockItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setBulkStockEntries({})}
+                          className="excel-btn-secondary"
+                        >
+                          Tozalash
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingStockId(null);
+                          setFormOpen(null);
+                        }}
+                        className="excel-btn-secondary"
+                      >
+                        Bekor
+                      </button>
+                      <button type="submit" disabled={bulkStockMut.isPending} className="excel-btn-primary">
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {bulkStockMut.isPending
+                            ? "Saqlanmoqda..."
+                            : `Saqlash (${filledBulkStockItems.length} ta)`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
             </FormaModal>
           )}
 

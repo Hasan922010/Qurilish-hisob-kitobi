@@ -120,12 +120,13 @@ test("ListShell, FormaModal, and CommandPalette render 1C structure and ARIA con
   assert.match(listHtml, /value="beton"/);
 
   const modalHtml = renderToStaticMarkup(
-    <FormaModal open={true} title="Hujjat #1" onClose={() => {}}>
+    <FormaModal open={true} title="Hujjat #1" maxWidthClass="max-w-5xl" onClose={() => {}}>
       <div>Forma</div>
     </FormaModal>
   );
   assert.match(modalHtml, /role="dialog"/);
   assert.match(modalHtml, /aria-modal="true"/);
+  assert.match(modalHtml, /max-w-5xl/);
   assert.match(modalHtml, /Hujjat #1/);
 
   const paletteHtml = renderToStaticMarkup(

@@ -159,8 +159,6 @@ HEADER_CREATE_DEFAULTS = {
         "currency": h.get("currency", Currency.UZS),
         "exchange_rate": h.get("exchange_rate", "1.00"),
         "payment_method": h.get("payment_method", "CASH"),
-        "brigade": h.get("brigade"),
-        "worker_or_brigade_name": h.get("worker_or_brigade_name") or "",
         "notes": h.get("notes") or "",
     },
     DocumentType.EXTRA: lambda h: {

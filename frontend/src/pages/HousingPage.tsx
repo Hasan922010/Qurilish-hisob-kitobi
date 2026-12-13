@@ -21,7 +21,7 @@ import type {
 
 type HousingTab = "purchases" | "allowance";
 
-export function HousingPage() {
+export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
@@ -29,8 +29,12 @@ export function HousingPage() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const addToast = useUIStore((s) => s.addToast);
 
-  const tab: HousingTab = searchParams.get("tab") === "allowance" ? "allowance" : "purchases";
+  const tab: HousingTab = mode ?? (searchParams.get("tab") === "allowance" ? "allowance" : "purchases");
   const setTab = (next: HousingTab) => {
+    if (mode) {
+      navigate(next === "allowance" ? "/rent" : "/houses");
+      return;
+    }
     setSearchParams(next === "allowance" ? { tab: "allowance" } : {});
   };
 
@@ -66,7 +70,7 @@ export function HousingPage() {
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   useInsertHotkey(
-    () => navigate(`/operator-desk?tab=housing&sub=${tab === "allowance" ? "allowance" : "house_purchase"}&mode=form`),
+    () => navigate(tab === "allowance" ? "/operator-desk?tab=rent&mode=form" : "/operator-desk?tab=houses&sub=house_purchase&mode=form"),
     canWrite
   );
 
@@ -193,42 +197,46 @@ export function HousingPage() {
       <div className="surface-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-[17px] font-bold text-slate-900">
-            Uylar va kvartira puli
+            {tab === "purchases" ? "Sotib olingan uylar va to'lovlar" : "Kvartira puli (Ijara xarajatlari)"}
           </h1>
           <p className="text-[12px] text-slate-600">
-            Sotib olingan uylar (kelishuv va qarzlar) hamda odamlarga berilgan ijara / kvartira pullari
+            {tab === "purchases"
+              ? "Obyektlar uchun sotib olingan uylar, kelishuv summalari va bosqichma-bosqich to'lovlar"
+              : "Uyi buzilgan fuqarolarga vaqtincha yashash uchun oylik ijara va kompensatsiya to'lovlari"}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-0.5" role="tablist" aria-label="Uylar va ijara bo'limlari">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "purchases"}
-              onClick={() => setTab("purchases")}
-              className={`px-3 py-1 rounded text-[12px] font-semibold transition-colors ${
-                tab === "purchases"
-                  ? "bg-[#107C41] text-white"
-                  : "text-slate-700 hover:text-slate-900"
-              }`}
-            >
-              Sotib olingan uylar
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "allowance"}
-              onClick={() => setTab("allowance")}
-              className={`px-3 py-1 rounded text-[12px] font-semibold transition-colors ${
-                tab === "allowance"
-                  ? "bg-[#107C41] text-white"
-                  : "text-slate-700 hover:text-slate-900"
-              }`}
-            >
-              Kvartira puli
-            </button>
-          </div>
+          {!mode && (
+            <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-0.5" role="tablist" aria-label="Uylar va ijara bo'limlari">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "purchases"}
+                onClick={() => setTab("purchases")}
+                className={`px-3 py-1 rounded text-[12px] font-semibold transition-colors ${
+                  tab === "purchases"
+                    ? "bg-[#107C41] text-white"
+                    : "text-slate-700 hover:text-slate-900"
+                }`}
+              >
+                Sotib olingan uylar
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "allowance"}
+                onClick={() => setTab("allowance")}
+                className={`px-3 py-1 rounded text-[12px] font-semibold transition-colors ${
+                  tab === "allowance"
+                    ? "bg-[#107C41] text-white"
+                    : "text-slate-700 hover:text-slate-900"
+                }`}
+              >
+                Kvartira puli
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -253,8 +261,8 @@ export function HousingPage() {
               onClick={() =>
                 navigate(
                   tab === "purchases"
-                    ? "/operator-desk?tab=housing&sub=house_purchase&mode=form"
-                    : "/operator-desk?tab=housing&sub=allowance&mode=form"
+                    ? "/operator-desk?tab=houses&sub=house_purchase&mode=form"
+                    : "/operator-desk?tab=rent&mode=form"
                 )
               }
               className="excel-btn-primary"
@@ -474,7 +482,7 @@ export function HousingPage() {
                       <tr
                         key={h.id}
                         onDoubleClick={() =>
-                          navigate(`/operator-desk?tab=housing&sub=house_purchase&${h.doc_group ? `doc_group=${h.doc_group}` : `doc=${h.id}`}`)
+                          navigate(`/operator-desk?tab=houses&sub=house_purchase&${h.doc_group ? `doc_group=${h.doc_group}` : `doc=${h.id}`}`)
                         }
                         className={`cursor-pointer ${h.is_cancelled ? "row-cancelled" : ""}`}
                       >
@@ -525,7 +533,7 @@ export function HousingPage() {
                                     type="button"
                                     onClick={() =>
                                       navigate(
-                                        `/operator-desk?tab=housing&sub=house_payment&house=${h.id}`
+                                        `/operator-desk?tab=houses&sub=house_payment&house=${h.id}`
                                       )
                                     }
                                     className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11.5px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
@@ -606,7 +614,7 @@ export function HousingPage() {
                     <tr
                       key={p.id}
                       onDoubleClick={() =>
-                        navigate(`/operator-desk?tab=housing&sub=house_payment&${p.doc_group ? `doc_group=${p.doc_group}` : `doc=${p.id}`}`)
+                        navigate(`/operator-desk?tab=houses&sub=house_payment&${p.doc_group ? `doc_group=${p.doc_group}` : `doc=${p.id}`}`)
                       }
                       className={`cursor-pointer ${p.is_cancelled ? "row-cancelled" : ""}`}
                     >
@@ -705,7 +713,7 @@ export function HousingPage() {
                   <tr
                     key={a.id}
                     onDoubleClick={() =>
-                      navigate(`/operator-desk?tab=housing&sub=allowance&${a.doc_group ? `doc_group=${a.doc_group}` : `doc=${a.id}`}`)
+                      navigate(`/operator-desk?tab=rent&${a.doc_group ? `doc_group=${a.doc_group}` : `doc=${a.id}`}`)
                     }
                     className={`cursor-pointer ${a.is_cancelled ? "row-cancelled" : ""}`}
                   >

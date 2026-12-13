@@ -16,13 +16,14 @@ export type DeskTabKey =
   | "transfer"
   | "payment"
   | "payroll"
-  | "housing"
+  | "houses"
+  | "rent"
   | "revenue";
 
 interface DeskRecentSheetProps {
   tab: DeskTabKey;
   payrollMode: "payroll" | "extra";
-  housingSub: "house_purchase" | "house_payment" | "allowance";
+  housingSub: "house_purchase" | "house_payment";
   subHeader?: React.ReactNode;
   onOpenDoc?: (id: number, docGroupId?: number | null) => void;
   onOpenGroupDoc?: (groupId: number) => void;
@@ -36,9 +37,9 @@ const VIEW_TO_DOC_TYPE: Record<string, DocumentGroup["doc_type"]> = {
   payment: "PAYMENT",
   "payroll:payroll": "PAYROLL",
   "payroll:extra": "EXTRA",
-  "housing:house_purchase": "HOUSE_PURCHASE",
-  "housing:house_payment": "HOUSE_PAYMENT",
-  "housing:allowance": "ALLOWANCE",
+  "houses:house_purchase": "HOUSE_PURCHASE",
+  "houses:house_payment": "HOUSE_PAYMENT",
+  rent: "ALLOWANCE",
   revenue: "REVENUE",
 };
 
@@ -71,8 +72,8 @@ export function DeskRecentSheet({
   const viewKey =
     tab === "payroll"
       ? `payroll:${payrollMode}`
-      : tab === "housing"
-      ? `housing:${housingSub}`
+      : tab === "houses"
+      ? `houses:${housingSub}`
       : tab;
 
   // Derive view-scoped pagination/filter state synchronously so tab switches never query stale page numbers
@@ -97,9 +98,9 @@ export function DeskRecentSheet({
     payment: "Yetkazib beruvchi to'lovlari — Forma spiska",
     "payroll:payroll": "Ishchilar haqi — Forma spiska",
     "payroll:extra": "Qo'shimcha xarajatlar — Forma spiska",
-    "housing:house_purchase": "Sotib olingan uylar — Forma spiska",
-    "housing:house_payment": "Uy bo'yicha to'lovlar — Forma spiska",
-    "housing:allowance": "Kvartira puli to'lovlari — Forma spiska",
+    "houses:house_purchase": "Sotib olingan uylar — Forma spiska",
+    "houses:house_payment": "Uy bo'yicha to'lovlar — Forma spiska",
+    rent: "Kvartira puli to'lovlari — Forma spiska",
     revenue: "Pul yig'imi / tushumlar — Forma spiska",
   };
 

@@ -1019,7 +1019,7 @@ def get_dashboard_cards(
         "agreed_uzs": f"{houses_agreed:.2f}",
         "paid_uzs": f"{houses_paid:.2f}",
         "debt_uzs": f"{houses_debt:.2f}",
-        "route": "/housing",
+        "route": "/houses",
     }
 
     # Apartment allowances card (1 query for count + cash + bank)
@@ -1038,7 +1038,7 @@ def get_dashboard_cards(
         "title": "Odamlarga berilgan kvartira puli",
         "payments_count": allowances_count,
         "total_uzs": f"{allowances_total:.2f}",
-        "route": "/housing?tab=allowance",
+        "route": "/rent",
     }
 
     # Cash & Bank financial summaries (1 conditional aggregate per table)

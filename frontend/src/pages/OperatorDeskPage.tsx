@@ -59,7 +59,8 @@ const TAB_LABELS: [DeskTabKey, string][] = [
   ["transfer", "Ko'chirish"],
   ["payment", "To'lov"],
   ["payroll", "Ish haqi / Xarajat"],
-  ["housing", "Uylar / Ijara"],
+  ["houses", "Sotib olingan uylar"],
+  ["rent", "Kvartira puli (Ijara)"],
   ["revenue", "Pul yig'imi"],
 ];
 
@@ -77,11 +78,19 @@ export function OperatorDeskPage() {
   const [cancelErr, setCancelErr] = useState("");
   const [printPayload, setPrintPayload] = useState<DocPrintPayload | null>(null);
 
-  const rawTab = searchParams.get("tab") as DeskTabKey | null;
+  const rawParamTab = searchParams.get("tab");
+  const rawParamSub = searchParams.get("sub");
+  const rawTab = (
+    rawParamTab === "housing"
+      ? rawParamSub === "allowance"
+        ? "rent"
+        : "houses"
+      : rawParamTab
+  ) as DeskTabKey | null;
   const tab: DeskTabKey = rawTab && TAB_LABELS.some(([k]) => k === rawTab) ? rawTab : "income";
   const categoryFilter = (searchParams.get("category") || "").trim().toUpperCase();
   const [payrollMode, setPayrollMode] = useState<"payroll" | "extra">("payroll");
-  const [housingSub, setHousingSub] = useState<"house_purchase" | "house_payment" | "allowance">("house_purchase");
+  const [housingSub, setHousingSub] = useState<"house_purchase" | "house_payment">("house_purchase");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [restoredNotice, setRestoredNotice] = useState(false);
@@ -312,8 +321,8 @@ export function OperatorDeskPage() {
   const activeViewKey =
     tab === "payroll"
       ? `payroll:${payrollMode}`
-      : tab === "housing"
-      ? `housing:${housingSub}`
+      : tab === "houses"
+      ? `houses:${housingSub}`
       : tab;
 
   const VIEW_DOC_TYPE: Partial<Record<string, DocumentGroup["doc_type"]>> = {
@@ -323,9 +332,9 @@ export function OperatorDeskPage() {
     payment: "PAYMENT",
     "payroll:payroll": "PAYROLL",
     "payroll:extra": "EXTRA",
-    "housing:house_purchase": "HOUSE_PURCHASE",
-    "housing:house_payment": "HOUSE_PAYMENT",
-    "housing:allowance": "ALLOWANCE",
+    "houses:house_purchase": "HOUSE_PURCHASE",
+    "houses:house_payment": "HOUSE_PAYMENT",
+    rent: "ALLOWANCE",
     revenue: "REVENUE",
   };
   const currentDocType = VIEW_DOC_TYPE[activeViewKey];
@@ -391,14 +400,14 @@ export function OperatorDeskPage() {
 
   const goToList = (nextTab: DeskTabKey = tab) => {
     const p: Record<string, string> = { tab: nextTab };
-    if (nextTab === "housing") p.sub = housingSub;
+    if (nextTab === "houses") p.sub = housingSub;
     if (nextTab === "payroll") p.payroll_mode = payrollMode;
     setSearchParams(p);
   };
 
   const goToNewForm = (nextTab: DeskTabKey = tab) => {
     const p: Record<string, string> = { tab: nextTab, mode: "form" };
-    if (nextTab === "housing") p.sub = housingSub;
+    if (nextTab === "houses") p.sub = housingSub;
     if (nextTab === "payroll") p.payroll_mode = payrollMode;
     setSearchParams(p);
   };
@@ -410,14 +419,14 @@ export function OperatorDeskPage() {
     } else {
       p.doc = String(id);
     }
-    if (tab === "housing") p.sub = housingSub;
+    if (tab === "houses") p.sub = housingSub;
     if (tab === "payroll") p.payroll_mode = payrollMode;
     setSearchParams(p);
   };
 
   const goToGroupDoc = (groupId: number) => {
     const p: Record<string, string> = { tab, doc_group: String(groupId) };
-    if (tab === "housing") p.sub = housingSub;
+    if (tab === "houses") p.sub = housingSub;
     if (tab === "payroll") p.payroll_mode = payrollMode;
     setSearchParams(p);
   };
@@ -427,23 +436,23 @@ export function OperatorDeskPage() {
       ? payrollMode === "payroll"
         ? "sheet_payroll"
         : "sheet_extra"
-      : tab === "housing"
+      : tab === "houses"
       ? housingSub === "house_purchase"
         ? "sheet_house"
-        : housingSub === "house_payment"
-        ? "sheet_house_pay"
-        : "sheet_allowance"
+        : "sheet_house_pay"
+      : tab === "rent"
+      ? "sheet_allowance"
       : `sheet_${tab}`;
 
   useEffect(() => {
-    const qTab = searchParams.get("tab") as DeskTabKey | null;
+    const qTab = searchParams.get("tab");
     const qPayroll = searchParams.get("payroll_mode");
     if (qTab === "payroll" && (qPayroll === "payroll" || qPayroll === "extra")) {
       setPayrollMode(qPayroll);
     }
     const qSub = searchParams.get("sub");
     const qHouse = searchParams.get("house");
-    if (qTab === "housing" && (qSub === "house_purchase" || qSub === "house_payment" || qSub === "allowance")) {
+    if ((qTab === "houses" || qTab === "housing") && (qSub === "house_purchase" || qSub === "house_payment")) {
       setHousingSub(qSub);
       if (qSub === "house_payment" && qHouse) {
         setHousePayRows((prev) => prev.map((r, i) => (i === 0 ? { ...r, house_purchase: qHouse } : r)));
@@ -457,7 +466,6 @@ export function OperatorDeskPage() {
     else if (openedGroup.doc_type === "EXTRA") setPayrollMode("extra");
     else if (openedGroup.doc_type === "HOUSE_PURCHASE") setHousingSub("house_purchase");
     else if (openedGroup.doc_type === "HOUSE_PAYMENT") setHousingSub("house_payment");
-    else if (openedGroup.doc_type === "ALLOWANCE") setHousingSub("allowance");
   }, [openedGroup]);
 
   // Only strip off-category draft rows when that category actually has materials, and sync localStorage cleanly
@@ -885,7 +893,7 @@ export function OperatorDeskPage() {
       setExtraRows(
         rawDocs.map((r) => ({ expense_category: s(r, "category") || "EXTRA", title: s(r, "title"), amount: s(r, "amount") }))
       );
-    } else if (activeViewKey === "housing:house_purchase") {
+    } else if (activeViewKey === "houses:house_purchase") {
       setHouseRows(
         rawDocs.map((r) => ({
           project: s(r, "project") || s(hdr, "project"),
@@ -902,7 +910,7 @@ export function OperatorDeskPage() {
           notes: s(r, "notes"),
         }))
       );
-    } else if (activeViewKey === "housing:house_payment") {
+    } else if (activeViewKey === "houses:house_payment") {
       setHousePayRows(
         rawDocs.map((r) => ({
           house_purchase: s(r, "house_purchase"),
@@ -914,7 +922,7 @@ export function OperatorDeskPage() {
           notes: s(r, "notes"),
         }))
       );
-    } else if (activeViewKey === "housing:allowance") {
+    } else if (activeViewKey === "rent") {
       setAllowanceRows(
         rawDocs.map((r) => ({
           project: s(r, "project") || s(hdr, "project"),
@@ -976,12 +984,12 @@ export function OperatorDeskPage() {
     if (activeViewKey === "payment") return { date: paymentDoc.date, header: { ...paymentDoc }, rows: paymentRows.map((r) => ({ ...r })) };
     if (activeViewKey === "payroll:payroll") return { date: payrollDoc.date, header: { ...payrollDoc }, rows: payrollRows.map((r) => ({ ...r })) };
     if (activeViewKey === "payroll:extra") return { date: extraDoc.date, header: { ...extraDoc }, rows: extraRows.map((r) => ({ ...r, category: r.expense_category })) };
-    if (activeViewKey === "housing:house_purchase") return { date: houseRows[0]?.date || todayISO(), header: { project: houseRows[0]?.project, date: houseRows[0]?.date || todayISO() }, rows: houseRows.map((r) => ({ ...r })) };
-    if (activeViewKey === "housing:house_payment") {
+    if (activeViewKey === "houses:house_purchase") return { date: houseRows[0]?.date || todayISO(), header: { project: houseRows[0]?.project, date: houseRows[0]?.date || todayISO() }, rows: houseRows.map((r) => ({ ...r })) };
+    if (activeViewKey === "houses:house_payment") {
       const h = houseList.find((x) => String(x.id) === housePayRows[0]?.house_purchase);
       return { date: housePayRows[0]?.date || todayISO(), header: { project: h?.project, date: housePayRows[0]?.date || todayISO() }, rows: housePayRows.map((r) => ({ ...r })) };
     }
-    if (activeViewKey === "housing:allowance") return { date: allowanceRows[0]?.date || todayISO(), header: { project: allowanceRows[0]?.project, date: allowanceRows[0]?.date || todayISO() }, rows: allowanceRows.map((r) => ({ ...r })) };
+    if (activeViewKey === "rent") return { date: allowanceRows[0]?.date || todayISO(), header: { project: allowanceRows[0]?.project, date: allowanceRows[0]?.date || todayISO() }, rows: allowanceRows.map((r) => ({ ...r })) };
     if (activeViewKey === "revenue") return { date: revenueDoc.date, header: { ...revenueDoc }, rows: revenueRows.map((r) => ({ ...r })) };
     return null;
   };
@@ -1188,7 +1196,7 @@ export function OperatorDeskPage() {
       if (openedDoc.doc_group) {
         const p: Record<string, string> = { tab, doc_group: String(openedDoc.doc_group) };
         if (tab === "payroll") p.payroll_mode = payrollMode;
-        if (tab === "housing") p.sub = housingSub;
+        if (tab === "houses") p.sub = housingSub;
         setSearchParams(p, { replace: true });
         return;
       }
@@ -1373,13 +1381,12 @@ export function OperatorDeskPage() {
                   Qo&apos;shimcha xarajat
                 </button>
               </div>
-            ) : tab === "housing" ? (
+            ) : tab === "houses" ? (
               <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-white p-0.5" role="radiogroup" aria-label="Uylar jurnali">
                 {(
                   [
                     ["house_purchase", "Sotib olingan uy"],
                     ["house_payment", "Uyga bo'lib to'lash"],
-                    ["allowance", "Kvartira puli"],
                   ] as const
                 ).map(([k, lbl]) => (
                   <button
@@ -1659,8 +1666,9 @@ export function OperatorDeskPage() {
         />
       )}
 
-      {viewMode === "form" && (!isAnyOpened || Boolean(openedDoc) || Boolean(openedGroup)) && tab === "housing" && (
+      {viewMode === "form" && (!isAnyOpened || Boolean(openedDoc) || Boolean(openedGroup)) && (tab === "houses" || tab === "rent") && (
         <DeskHousingSheets
+          mode={tab}
           housingSub={housingSub}
           setHousingSub={setHousingSub}
           saving={saving}

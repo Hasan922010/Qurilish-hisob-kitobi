@@ -121,7 +121,7 @@ export function DashboardPage() {
       cost: totals?.houses_agreed_uzs ?? 0,
       paid: totals?.houses_paid_uzs ?? 0,
       debt: Number(totals?.houses_debt_uzs ?? 0),
-      route: "/housing",
+      route: "/houses",
       icon: Home,
     },
     {
@@ -131,7 +131,7 @@ export function DashboardPage() {
       cost: totals?.apartment_allowance_uzs ?? 0,
       paid: totals?.apartment_allowance_uzs ?? 0,
       debt: 0,
-      route: "/housing?tab=allowance",
+      route: "/rent",
       icon: KeyRound,
     },
     {

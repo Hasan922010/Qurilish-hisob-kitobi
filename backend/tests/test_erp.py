@@ -2838,6 +2838,167 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(pdf_res.status_code, status.HTTP_200_OK)
         self.assertEqual(pdf_res["Content-Type"], "application/pdf")
 
+    def test_payroll_multirole_brigades_and_all_materials_opening_stock_and_split_routes(self):
+        from apps.finance.models import Brigade, WorkerPayroll
+        from apps.warehouse.models import OpeningStock, ProjectStock
+
+        # 1. Payroll 2-row draft post + 3rd row sync must preserve per-row brigade IDs (not wipe via header defaults)
+        self._auth(self.superadmin)
+        b1 = Brigade.objects.create(name="Suvoqchilar 1", specialty="Suvoq")
+        b2 = Brigade.objects.create(name="G'ishtchi 2", specialty="Terish")
+        b3 = Brigade.objects.create(name="Kafelchi 3", specialty="Kafel")
+
+        draft_res = self.client.post(
+            "/api/warehouse/documents/",
+            {
+                "doc_type": "PAYROLL",
+                "project": self.proj_a.id,
+                "date": "2026-12-13",
+                "status": "DRAFT",
+                "header_payload": {"project": self.proj_a.id, "date": "2026-12-13", "payment_method": "CASH"},
+                "rows_payload": [
+                    {
+                        "brigade": b1.id,
+                        "worker_or_brigade_name": b1.name,
+                        "work_description": "1-qavat suvoq",
+                        "accrued_amount_uzs": "1000000.00",
+                        "paid_amount_uzs": "500000.00",
+                    },
+                    {
+                        "brigade": b2.id,
+                        "worker_or_brigade_name": b2.name,
+                        "work_description": "2-qavat g'isht",
+                        "accrued_amount_uzs": "2000000.00",
+                        "paid_amount_uzs": "1000000.00",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(draft_res.status_code, status.HTTP_201_CREATED)
+        pr_grp_id = draft_res.data["id"]
+
+        post_res = self.client.post(f"/api/warehouse/documents/{pr_grp_id}/post/", {}, format="json")
+        self.assertEqual(post_res.status_code, status.HTTP_200_OK, post_res.data)
+        self.assertEqual(WorkerPayroll.objects.filter(doc_group_id=pr_grp_id).count(), 2)
+        self.assertEqual(
+            list(WorkerPayroll.objects.filter(doc_group_id=pr_grp_id).order_by("id").values_list("brigade_id", flat=True)),
+            [b1.id, b2.id],
+        )
+
+        # Adding 3rd row to existing posted doc via sync must preserve existing & new brigade IDs
+        sync_res = self.client.post(
+            f"/api/warehouse/documents/{pr_grp_id}/sync/",
+            {
+                "date": "2026-12-13",
+                "header_payload": {"project": self.proj_a.id, "date": "2026-12-13", "payment_method": "CASH"},
+                "rows_payload": [
+                    {
+                        "brigade": b1.id,
+                        "worker_or_brigade_name": b1.name,
+                        "work_description": "1-qavat suvoq",
+                        "accrued_amount_uzs": "1000000.00",
+                        "paid_amount_uzs": "500000.00",
+                    },
+                    {
+                        "brigade": b2.id,
+                        "worker_or_brigade_name": b2.name,
+                        "work_description": "2-qavat g'isht",
+                        "accrued_amount_uzs": "2000000.00",
+                        "paid_amount_uzs": "1000000.00",
+                    },
+                    {
+                        "brigade": b3.id,
+                        "worker_or_brigade_name": b3.name,
+                        "work_description": "3-qavat kafel",
+                        "accrued_amount_uzs": "1500000.00",
+                        "paid_amount_uzs": "0.00",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(sync_res.status_code, status.HTTP_200_OK, sync_res.data)
+        self.assertEqual(
+            list(
+                WorkerPayroll.objects.filter(doc_group_id=pr_grp_id, is_cancelled=False)
+                .order_by("id")
+                .values_list("brigade_id", flat=True)
+            ),
+            [b1.id, b2.id, b3.id],
+        )
+
+        # 2. All-materials opening stock batch create (quantity-only default price 0 + positive price)
+        cat_arm, _ = MaterialCategory.objects.get_or_create(code="ARMATURA", defaults={"name": "Armatura"})
+        mat_arm = Material.objects.create(category=cat_arm, name="Armatura d12", unit="tonna", min_stock_alert=Decimal("2.00"))
+        os_batch = self.client.post(
+            "/api/warehouse/opening-stocks/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-13",
+                "notes": "Omborni bir martada kiritish",
+                "items": [
+                    {"material": self.mat_beton.id, "quantity": "15.00", "unit_price_uzs": "0"},
+                    {"material": mat_arm.id, "quantity": "4.50", "unit_price_uzs": "9000000.00"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(os_batch.status_code, status.HTTP_201_CREATED, os_batch.data)
+        self.assertEqual(os_batch.data["count"], 2)
+        self.assertEqual(OpeningStock.objects.filter(project=self.proj_a, is_cancelled=False).count(), 2)
+        self.assertEqual(ProjectStock.objects.get(project=self.proj_a, material=mat_arm).quantity_remaining, Decimal("4.50"))
+
+        # 3. Dashboard housing cards and GlobalSearchView link separately to /houses and /rent (tab=houses vs tab=rent)
+        from apps.finance.services import get_dashboard_cards
+        from apps.finance.models import ApartmentAllowance, HousePurchase
+
+        cards = {c["kind"]: c for c in get_dashboard_cards()}
+        self.assertEqual(cards["house_purchase"]["route"], "/houses")
+        self.assertEqual(cards["apartment_allowance"]["route"], "/rent")
+
+        hp = HousePurchase.objects.create(
+            project=self.proj_a,
+            owner_name="Test Uy Egasi",
+            house_address="Chilonzor 1",
+            agreed_price=Decimal("100000000.00"),
+            agreed_price_uzs=Decimal("100000000.00"),
+            date="2026-12-13",
+            created_by=self.superadmin,
+        )
+        al = ApartmentAllowance.objects.create(
+            project=self.proj_a,
+            recipient_name="Test Ijarachi",
+            period_month="2026-12",
+            amount=Decimal("3000000.00"),
+            amount_uzs=Decimal("3000000.00"),
+            date="2026-12-13",
+            created_by=self.superadmin,
+        )
+        from apps.warehouse.document_service import create_posted_group_for_records
+
+        hp_grp = create_posted_group_for_records(
+            doc_type="HOUSE_PURCHASE",
+            header_data={"project": self.proj_a.id, "date": "2026-12-13"},
+            raw_rows=[],
+            records=[hp],
+            user=self.superadmin,
+        )
+        al_grp = create_posted_group_for_records(
+            doc_type="ALLOWANCE",
+            header_data={"project": self.proj_a.id, "date": "2026-12-13"},
+            raw_rows=[],
+            records=[al],
+            user=self.superadmin,
+        )
+        gs_hp = self.client.get(f"/api/finance/global-search/?q={hp_grp.doc_number}")
+        gs_al = self.client.get(f"/api/finance/global-search/?q={al_grp.doc_number}")
+        self.assertEqual(gs_hp.status_code, status.HTTP_200_OK)
+        self.assertIn("tab=houses", gs_hp.data["results"][0]["route"])
+        self.assertEqual(gs_al.status_code, status.HTTP_200_OK)
+        self.assertIn("tab=rent", gs_al.data["results"][0]["route"])
+
+
 
 
 

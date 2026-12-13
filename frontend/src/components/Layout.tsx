@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FileSpreadsheet,
   Home,
+  KeyRound,
   LayoutGrid,
   LogOut,
   Menu,
@@ -70,7 +71,8 @@ const NAV_GROUPS: NavGroup[] = [
     title: "Kadrlar va Uylar",
     items: [
       { to: "/payroll", label: "Ishchilar haqi", icon: Users },
-      { to: "/housing", label: "Uylar va ijara", icon: Home },
+      { to: "/houses", label: "Sotib olingan uylar", icon: Home },
+      { to: "/rent", label: "Kvartira puli (Ijara)", icon: KeyRound },
     ],
   },
   {
@@ -93,7 +95,8 @@ const ROUTE_TITLES: Record<string, string> = {
   "/director-cash": "Boshliqlar kassa",
   "/opening-balances": "Boshlang'ich qoldiq",
   "/payroll": "Ishchilar haqi",
-  "/housing": "Uylar va ijara",
+  "/houses": "Sotib olingan uylar",
+  "/rent": "Kvartira puli (Ijara)",
   "/reports": "Hisobotlar",
   "/monthly-charts": "Oylik grafik",
   "/settings": "Sozlanmalar",
@@ -202,6 +205,8 @@ export function Layout() {
         ["transfer", "Obyektlararo ko'chirish"],
         ["payment", "Yetkazib beruvchiga to'lov"],
         ["payroll", "Ish haqi / Xarajat hujjati"],
+        ["houses", "Uylar xaridi / to'lovi"],
+        ["rent", "Kvartira puli (Ijara)"],
         ["revenue", "Pul yig'imi / Tushum"],
       ] as const) {
         items.push({

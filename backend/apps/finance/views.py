@@ -953,9 +953,9 @@ class GlobalSearchView(APIView):
             "PAYROLL": "payroll",
             "EXTRA": "payroll",
             "REVENUE": "revenue",
-            "HOUSE_PURCHASE": "housing",
-            "HOUSE_PAYMENT": "housing",
-            "ALLOWANCE": "housing",
+            "HOUSE_PURCHASE": "houses",
+            "HOUSE_PAYMENT": "houses",
+            "ALLOWANCE": "rent",
         }
         items: list[dict] = []
 

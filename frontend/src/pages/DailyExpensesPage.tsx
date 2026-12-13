@@ -22,9 +22,9 @@ function docRouteForDailyExpense(item: DailyExpensesResponse["items"][number]): 
     case "PROJECT_EXPENSE":
       return `/operator-desk?tab=payroll&payroll_mode=extra&${docParam}`;
     case "HOUSE_PURCHASE_PAYMENT":
-      return `/operator-desk?tab=housing&sub=house_payment&${docParam}`;
+      return `/operator-desk?tab=houses&sub=house_payment&${docParam}`;
     case "APARTMENT_ALLOWANCE":
-      return `/operator-desk?tab=housing&sub=allowance&${docParam}`;
+      return `/operator-desk?tab=rent&${docParam}`;
     default:
       return null;
   }

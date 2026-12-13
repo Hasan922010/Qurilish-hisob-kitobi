@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, FileText } from "lucide-react";
 import { todayISO } from "../utils/format";
 import {
@@ -37,15 +38,48 @@ export function DatePeriodPicker({
 }: DatePeriodPickerProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [coords, setCoords] = useState({ top: 0, left: 8, width: 310 });
   const dialogId = useId();
   const today = todayISO();
   const anchor = value.dateFrom || value.dateTo || today;
   const currentYear = Number(anchor.slice(0, 4)) || new Date().getFullYear();
 
+  const updatePosition = () => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const width = Math.min(325, Math.max(260, window.innerWidth - 16));
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const estHeight = 270;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top =
+      spaceBelow >= estHeight || spaceBelow >= rect.top
+        ? rect.bottom + 4
+        : Math.max(8, rect.top - estHeight - 4);
+    setCoords({ top, left, width });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+    const onScrollOrResize = () => updatePosition();
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onOutside = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!rootRef.current?.contains(target) && !dialogRef.current?.contains(target)) {
+        setOpen(false);
+      }
     };
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -76,6 +110,7 @@ export function DatePeriodPicker({
       )}
 
       <button
+        ref={triggerRef}
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="dialog"
@@ -101,13 +136,22 @@ export function DatePeriodPicker({
         </button>
       )}
 
-      {open && (
-        <div
-          id={dialogId}
-          role="dialog"
-          aria-label="Kalendar va hisobot davri"
-          className="absolute right-0 top-full mt-1 z-40 w-[300px] sm:w-[325px] bg-white border border-[#94A3B8] rounded-[3px] shadow-xl p-2.5 space-y-2.5"
-        >
+      {open &&
+        createPortal(
+          <div
+            ref={dialogRef}
+            id={dialogId}
+            role="dialog"
+            aria-label="Kalendar va hisobot davri"
+            style={{
+              position: "fixed",
+              top: coords.top,
+              left: coords.left,
+              width: coords.width,
+              zIndex: 9999,
+            }}
+            className="bg-white border border-[#94A3B8] rounded-[3px] shadow-xl p-2.5 space-y-2.5"
+          >
           {/* Period Mode Selector */}
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 bg-[#F1F5F9] p-1 rounded-[3px] border border-[#CBD5E1]">
             {modes.map((m) => (
@@ -330,8 +374,9 @@ export function DatePeriodPicker({
               </div>
             )}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }

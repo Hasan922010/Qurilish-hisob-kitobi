@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Download, FileText, Plus, Search, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { useInsertHotkey } from "../components/ListShell";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
@@ -61,6 +62,10 @@ export function HousingPage() {
   } | null>(null);
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
+  useInsertHotkey(
+    () => navigate(`/operator-desk?tab=housing&sub=${tab === "allowance" ? "allowance" : "house_purchase"}&mode=form`),
+    canWrite
+  );
 
   const { data: housesData, isLoading: loadingHouses } = useQuery<HousePurchaseResponse>({
     queryKey: ["house-purchases", selectedProjectId, showCancelled, onlyDebt, search, housesOrder, housesPage],

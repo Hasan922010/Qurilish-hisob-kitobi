@@ -38,16 +38,24 @@ function savePrefs(prefs: UIPreferences) {
   }
 }
 
+export interface OpenWindowTab {
+  path: string;
+  label: string;
+}
+
 interface UIState {
   selectedProjectId: number | null;
   wsConnected: boolean;
   toasts: ToastMessage[];
   prefs: UIPreferences;
+  openTabs: OpenWindowTab[];
   setSelectedProjectId: (id: number | null) => void;
   setWsConnected: (connected: boolean) => void;
   setPref: <K extends keyof UIPreferences>(key: K, value: UIPreferences[K]) => void;
   addToast: (type: ToastMessage["type"], text: string) => void;
   removeToast: (id: string) => void;
+  pushOpenTab: (path: string, label: string) => void;
+  closeOpenTab: (path: string) => void;
 }
 
 const initialPrefs = loadPrefs();
@@ -57,6 +65,7 @@ export const useUIStore = create<UIState>((set) => ({
   wsConnected: false,
   toasts: [],
   prefs: initialPrefs,
+  openTabs: [{ path: "/", label: "Asosiy panel" }],
   setSelectedProjectId: (selectedProjectId) => set({ selectedProjectId }),
   setWsConnected: (wsConnected) => set({ wsConnected }),
   setPref: (key, value) =>
@@ -73,4 +82,21 @@ export const useUIStore = create<UIState>((set) => ({
     }, 5000);
   },
   removeToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  pushOpenTab: (path, label) =>
+    set((s) => {
+      const existing = s.openTabs.find((t) => t.path === path);
+      if (existing) {
+        if (existing.label === label) return s;
+        return { openTabs: s.openTabs.map((t) => (t.path === path ? { path, label } : t)) };
+      }
+      const next = [...s.openTabs, { path, label }];
+      // Keep home "/" pinned first and cap total open windows at 6
+      return {
+        openTabs: next.length > 6 ? [next[0], ...next.slice(-5)] : next,
+      };
+    }),
+  closeOpenTab: (path) =>
+    set((s) => ({
+      openTabs: path === "/" ? s.openTabs : s.openTabs.filter((t) => t.path !== path),
+    })),
 }));

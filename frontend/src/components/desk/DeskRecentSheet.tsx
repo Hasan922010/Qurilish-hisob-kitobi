@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, FolderOpen, Plus, Search } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../../api/client";
@@ -99,6 +99,21 @@ export function DeskRecentSheet({
   };
 
   const endpoint = endpointMap[viewKey];
+
+  useEffect(() => {
+    if (!onCreateNew) return;
+    const onInsert = (e: KeyboardEvent) => {
+      if (e.key !== "Insert" || document.querySelector('[role="dialog"]')) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) {
+        return;
+      }
+      e.preventDefault();
+      onCreateNew();
+    };
+    window.addEventListener("keydown", onInsert);
+    return () => window.removeEventListener("keydown", onInsert);
+  }, [onCreateNew]);
 
   const { data, isLoading } = useQuery<Paginated<unknown>>({
     queryKey: ["desk-recent", viewKey, selectedProjectId, showCancelled, page, search, ordering],

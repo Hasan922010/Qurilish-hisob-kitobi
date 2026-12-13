@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -21,10 +22,33 @@ import { useUIStore } from "../store/useUIStore";
 import { formatMoney } from "../utils/format";
 import type { DashboardResponse, FinanceMethodCard, FinanceTotalCard, MaterialCard } from "../types";
 
+type DashTab = "summary" | "materials" | "brigades" | "projects" | "all";
+const DASH_TAB_KEY = "qurilish_dash_tab_v1";
+
+function loadDashTab(): DashTab {
+  try {
+    const v = localStorage.getItem(DASH_TAB_KEY) as DashTab | null;
+    if (v && ["summary", "materials", "brigades", "projects", "all"].includes(v)) return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "summary";
+}
+
 export function DashboardPage() {
   const navigate = useNavigate();
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const setSelectedProjectId = useUIStore((s) => s.setSelectedProjectId);
+  const [dashTab, setDashTab] = useState<DashTab>(loadDashTab);
+
+  const selectDashTab = (next: DashTab) => {
+    setDashTab(next);
+    try {
+      localStorage.setItem(DASH_TAB_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const { data, isLoading, isError, refetch } = useQuery<DashboardResponse>({
     queryKey: ["dashboard", selectedProjectId],
@@ -292,7 +316,41 @@ export function DashboardPage() {
         </section>
       )}
 
+      {/* 1C Dashboard Section Switcher */}
+      <div className="surface-card px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Asosiy panel bo'limlari">
+          {(
+            [
+              ["summary", `Bo'limlar jamlanmasi (${sectionCards.length})`],
+              ["materials", `Qurilish mahsulotlari (${materialCards.length})`],
+              ["brigades", `Brigadalar (${data?.brigade_cards?.length ?? 0})`],
+              ["projects", `Loyihalar (${data?.project_comparison?.length ?? 0})`],
+              ["all", "Barchasi"],
+            ] as [DashTab, string][]
+          ).map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={dashTab === k}
+              onClick={() => selectDashTab(k)}
+              className={`px-2.5 py-1 rounded-[4px] text-[12px] font-semibold transition-colors ${
+                dashTab === k
+                  ? "bg-[#107C41] text-white"
+                  : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] text-slate-500 hidden sm:inline">
+          Tez o&apos;tish: <kbd className="px-1 py-0.5 bg-slate-50 border border-[#CBD5E1] rounded">Ctrl+K</kbd>
+        </span>
+      </div>
+
       {/* Section Summary Cards (Full Width 3x2 grid) */}
+      {(dashTab === "summary" || dashTab === "all") && (
       <section className="surface-card">
         <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
           <h2 className="font-bold text-[13px] text-slate-900">
@@ -392,9 +450,10 @@ export function DashboardPage() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Brigade Summary Cards */}
-      {(data?.brigade_cards?.length ?? 0) > 0 && (
+      {(dashTab === "brigades" || dashTab === "all") && (data?.brigade_cards?.length ?? 0) > 0 && (
         <section className="surface-card">
           <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
             <h2 className="font-bold text-[13px] text-slate-900">
@@ -461,7 +520,7 @@ export function DashboardPage() {
       )}
 
       {/* Construction Materials Summary Cards */}
-      {materialCards.length > 0 && (
+      {(dashTab === "materials" || dashTab === "all") && materialCards.length > 0 && (
         <section className="surface-card">
           <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
             <h2 className="font-bold text-[13px] text-slate-900">
@@ -480,6 +539,7 @@ export function DashboardPage() {
       )}
 
       {/* Full-Width Project Comparison Table (0 horizontal clipping on desktop) */}
+      {(dashTab === "projects" || dashTab === "all") && (
       <section className="surface-card">
         <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
           <h2 className="font-bold text-[13px] text-slate-900">Loyihalar solishtirma jadvali (UZS)</h2>
@@ -556,6 +616,7 @@ export function DashboardPage() {
           </table>
         </div>
       </section>
+      )}
     </div>
   );
 }

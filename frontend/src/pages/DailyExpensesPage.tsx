@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Download, FileText, Plus, Search } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
 import { SortableTh, sortRowsClient } from "../components/SortableTh";
+import { useInsertHotkey } from "../components/ListShell";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney, paymentMethodLabel, shiftDateISO, todayISO } from "../utils/format";
@@ -19,6 +20,7 @@ export function DailyExpensesPage() {
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const today = todayISO();
+  useInsertHotkey(() => navigate("/operator-desk?tab=payroll&payroll_mode=extra&mode=form"), canWrite);
 
   const { data, isLoading } = useQuery<DailyExpensesResponse>({
     queryKey: ["daily-expenses", selectedDate, selectedProjectId],

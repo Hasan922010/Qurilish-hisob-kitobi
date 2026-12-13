@@ -4,7 +4,7 @@
 
 @layer base {
   body {
-    background-color: #f8fafc;
+    background-color: #f6f7f9;
     color: #0f172a;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     font-size: 13.5px;
@@ -38,6 +38,9 @@
   }
   .excel-table tbody tr:hover {
     @apply bg-[#ECFDF5];
+  }
+  .excel-table tbody tr.row-selected {
+    @apply bg-[#DCFCE7]/80 outline outline-1 -outline-offset-1 outline-[#107C41];
   }
   .excel-table tfoot td {
     @apply border border-[#94A3B8] border-t-2 bg-[#E2E8F0]/70 px-2.5 py-2 font-bold text-slate-900;
@@ -77,6 +80,15 @@
   }
   .row-cancelled {
     @apply opacity-55 line-through bg-red-50/40;
+  }
+  .nav-group-label {
+    @apply px-2.5 pt-2.5 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-500 select-none;
+  }
+  .window-tab {
+    @apply inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] rounded-t-[4px] border border-b-0 border-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap transition-colors;
+  }
+  .window-tab-active {
+    @apply bg-[#F6F7F9] border-[#CBD5E1] text-[#0B5C2F] font-semibold;
   }
   .compact-mode .excel-table {
     @apply text-[12px];

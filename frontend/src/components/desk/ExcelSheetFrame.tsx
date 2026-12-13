@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { ArrowLeft, CopyPlus, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 
 export function calcUzs(amount: string, currency: "UZS" | "USD", rate: string): number {
@@ -74,15 +74,58 @@ export function ExcelSheetFrame({
   onBackToList,
   children,
 }: ExcelSheetFrameProps) {
+  useEffect(() => {
+    if (!onBackToList) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const expanded = document.querySelector('[aria-expanded="true"]');
+      if (expanded) return;
+      onBackToList();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [onBackToList]);
+
+  const handleGridKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !saving) {
+      e.preventDefault();
+      e.currentTarget.requestSubmit();
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const tr = target.closest("tbody tr");
+    if (!tr) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+      const dupBtn = tr.querySelector<HTMLButtonElement>('button[title*="nusxalash"]');
+      if (dupBtn) {
+        e.preventDefault();
+        dupBtn.click();
+      }
+      return;
+    }
+
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && target.tagName === "INPUT" && !e.defaultPrevented) {
+      if (target.getAttribute("aria-expanded") === "true") return;
+      const td = target.closest("td");
+      if (!td) return;
+      const colIdx = Array.from(tr.children).indexOf(td);
+      const nextTr = (e.key === "ArrowDown" ? tr.nextElementSibling : tr.previousElementSibling) as HTMLElement | null;
+      const nextTd = nextTr?.children[colIdx] as HTMLElement | undefined;
+      const focusable = nextTd?.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled]), select:not([disabled])");
+      if (focusable) {
+        e.preventDefault();
+        focusable.focus();
+      }
+    }
+  };
+
   return (
     <form
       onSubmit={onSubmit}
-      onKeyDown={(e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !saving) {
-          e.preventDefault();
-          e.currentTarget.requestSubmit();
-        }
-      }}
+      onKeyDown={handleGridKeyDown}
       className="surface-card"
     >
       {/* Excel Sheet Toolbar */}
@@ -160,7 +203,16 @@ export function ExcelSheetFrame({
 
       <div className="px-3.5 py-2 bg-[#F8FAFC] border-t border-[#CBD5E1] flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-slate-600">
         <span>
-          <strong>Maslahat:</strong> Kataklar orasida <kbd className="px-1 py-0.5 bg-white border border-[#CBD5E1] rounded">Tab</kbd> bilan o&apos;ting · Tez saqlash: <kbd className="px-1 py-0.5 bg-white border border-[#CBD5E1] rounded">Ctrl+Enter</kbd>
+          <strong>Maslahat:</strong>{" "}
+          <kbd className="px-1 py-0.5 bg-white border border-[#CBD5E1] rounded">Tab</kbd> /{" "}
+          <kbd className="px-1 py-0.5 bg-white border border-[#CBD5E1] rounded">↑↓</kbd> kataklar ·{" "}
+          <kbd className="px-1 py-0.5 bg-white border border-[#CBD5E1] rounded">Ctrl+D</kbd> nusxa ·{" "}
+          <kbd className="px-1 py-0.5 bg-white border border-[#CBD5E1] rounded">Ctrl+Enter</kbd> saqlash
+          {onBackToList && (
+            <>
+              {" "}· <kbd className="px-1 py-0.5 bg-white border border-[#CBD5E1] rounded">Esc</kbd> ro&apos;yxatga
+            </>
+          )}
         </span>
         <span className="tabular-nums">
           Jami qator: <strong>{rowCount}</strong> · To&apos;ldirilgan: <strong className="text-[#107C41]">{readyCount}</strong>

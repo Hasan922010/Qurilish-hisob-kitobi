@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
   BookOpenCheck,
   Calculator,
   CalendarDays,
+  ClipboardList,
   FileSpreadsheet,
   Home,
   LayoutGrid,
@@ -13,6 +14,7 @@ import {
   Menu,
   Package,
   Plus,
+  Search,
   Settings,
   ShieldCheck,
   Users,
@@ -25,25 +27,85 @@ import { useUIStore } from "../store/useUIStore";
 import { useRealtimeDashboard } from "../hooks/useRealtimeDashboard";
 import { roleLabel } from "../utils/format";
 import { CatalogSelect } from "./CatalogSelect";
+import { CommandPalette, type QuickJumpItem } from "./CommandPalette";
 import { ToastStack } from "./ToastStack";
-import type { ConstructionProject, Paginated, SystemSettings } from "../types";
+import type { ConstructionProject, MaterialCategory, Paginated, SystemSettings } from "../types";
 
-const PRIMARY_NAV = [
-  { to: "/", label: "Asosiy panel", icon: LayoutGrid, exact: true },
-  { to: "/materials", label: "Qurilish mahsulotlari", icon: Package, exact: false },
-  { to: "/calculator", label: "Kalkulyator", icon: Calculator, exact: false },
-  { to: "/payroll", label: "Ishchilar haqi", icon: Users, exact: false },
-  { to: "/housing", label: "Uylar va ijara", icon: Home, exact: false },
-  { to: "/daily-expenses", label: "Kunlik xarajat", icon: CalendarDays, exact: false },
-  { to: "/director-cash", label: "Boshliqlar kassa", icon: Wallet, exact: false },
-  { to: "/opening-balances", label: "Boshlang'ich qoldiq", icon: BookOpenCheck, exact: false },
-  { to: "/monthly-charts", label: "Oylik grafik", icon: BarChart3, exact: false },
+interface NavGroup {
+  title: string;
+  items: {
+    to: string;
+    label: string;
+    icon: typeof LayoutGrid;
+    exact?: boolean;
+    requiresWrite?: boolean;
+    requiresAdmin?: boolean;
+  }[];
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    title: "Asosiy",
+    items: [
+      { to: "/", label: "Asosiy panel", icon: LayoutGrid, exact: true },
+      { to: "/operator-desk", label: "1C Kirim / Chiqim", icon: ClipboardList, requiresWrite: true },
+    ],
+  },
+  {
+    title: "Ombor va Materiallar",
+    items: [
+      { to: "/materials", label: "Qurilish mahsulotlari", icon: Package },
+      { to: "/calculator", label: "Kalkulyator", icon: Calculator },
+    ],
+  },
+  {
+    title: "Moliya va Kassa",
+    items: [
+      { to: "/daily-expenses", label: "Kunlik xarajat", icon: CalendarDays },
+      { to: "/director-cash", label: "Boshliqlar kassa", icon: Wallet },
+      { to: "/opening-balances", label: "Boshlang'ich qoldiq", icon: BookOpenCheck },
+    ],
+  },
+  {
+    title: "Kadrlar va Uylar",
+    items: [
+      { to: "/payroll", label: "Ishchilar haqi", icon: Users },
+      { to: "/housing", label: "Uylar va ijara", icon: Home },
+    ],
+  },
+  {
+    title: "Tahlil va Tizim",
+    items: [
+      { to: "/reports", label: "Hisobotlar", icon: FileSpreadsheet },
+      { to: "/monthly-charts", label: "Oylik grafik", icon: BarChart3 },
+      { to: "/settings", label: "Sozlanmalar", icon: Settings },
+      { to: "/admin-panel", label: "Ma'lumotnomalar", icon: ShieldCheck, requiresAdmin: true },
+    ],
+  },
 ];
+
+const ROUTE_TITLES: Record<string, string> = {
+  "/": "Asosiy panel",
+  "/operator-desk": "1C Kirim / Chiqim",
+  "/materials": "Qurilish mahsulotlari",
+  "/calculator": "Kalkulyator",
+  "/daily-expenses": "Kunlik xarajat",
+  "/director-cash": "Boshliqlar kassa",
+  "/opening-balances": "Boshlang'ich qoldiq",
+  "/payroll": "Ishchilar haqi",
+  "/housing": "Uylar va ijara",
+  "/reports": "Hisobotlar",
+  "/monthly-charts": "Oylik grafik",
+  "/settings": "Sozlanmalar",
+  "/admin-panel": "Ma'lumotnomalar",
+};
 
 export function Layout() {
   useRealtimeDashboard();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const user = useAuthStore((s) => s.user);
@@ -52,10 +114,25 @@ export function Layout() {
   const setSelectedProjectId = useUIStore((s) => s.setSelectedProjectId);
   const wsConnected = useUIStore((s) => s.wsConnected);
   const compactTables = useUIStore((s) => s.prefs.compactTables);
+  const openTabs = useUIStore((s) => s.openTabs);
+  const pushOpenTab = useUIStore((s) => s.pushOpenTab);
+  const closeOpenTab = useUIStore((s) => s.closeOpenTab);
 
   useEffect(() => {
     document.documentElement.classList.toggle("compact-mode", compactTables);
   }, [compactTables]);
+
+  // Global Ctrl+K quick jump hotkey
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, []);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -75,6 +152,11 @@ export function Layout() {
     queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
   });
 
+  const { data: categories = [] } = useQuery<MaterialCategory[]>({
+    queryKey: ["categories"],
+    queryFn: async () => (await apiClient.get("/warehouse/categories/")).data,
+  });
+
   const { data: sysSettings } = useQuery<SystemSettings>({
     queryKey: ["system-settings"],
     queryFn: async () => (await apiClient.get("/auth/settings/")).data,
@@ -87,6 +169,70 @@ export function Layout() {
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const isSuperAdmin = user?.role === "SUPERADMIN";
 
+  // Sync active route into the 1C open-windows strip
+  useEffect(() => {
+    const path = location.pathname;
+    let label = ROUTE_TITLES[path];
+    if (!label && path.startsWith("/materials/")) {
+      const code = path.replace("/materials/", "");
+      const cat = categories.find((c) => c.code === code);
+      label = cat ? cat.name : code;
+    }
+    if (label) pushOpenTab(path, label);
+  }, [location.pathname, categories, pushOpenTab]);
+
+  const quickJumpItems = useMemo<QuickJumpItem[]>(() => {
+    const items: QuickJumpItem[] = [];
+    for (const grp of NAV_GROUPS) {
+      for (const it of grp.items) {
+        if (it.requiresWrite && !canWrite) continue;
+        if (it.requiresAdmin && !isSuperAdmin) continue;
+        items.push({
+          id: `nav:${it.to}`,
+          group: grp.title,
+          label: it.label,
+          onSelect: () => navigate(it.to),
+        });
+      }
+    }
+    if (canWrite) {
+      for (const [k, lbl] of [
+        ["income", "Yangi Kirim hujjati"],
+        ["expense", "Yangi Material sarfi"],
+        ["transfer", "Obyektlararo ko'chirish"],
+        ["payment", "Yetkazib beruvchiga to'lov"],
+        ["payroll", "Ish haqi / Xarajat hujjati"],
+        ["revenue", "Pul yig'imi / Tushum"],
+      ] as const) {
+        items.push({
+          id: `desk:${k}`,
+          group: "1C Hujjat",
+          label: lbl,
+          onSelect: () => navigate(`/operator-desk?tab=${k}&mode=form`),
+        });
+      }
+    }
+    for (const cat of categories) {
+      items.push({
+        id: `cat:${cat.code}`,
+        group: "Material",
+        label: cat.name,
+        keywords: cat.code,
+        onSelect: () => navigate(`/materials/${cat.code}`),
+      });
+    }
+    for (const proj of projects) {
+      items.push({
+        id: `proj:${proj.id}`,
+        group: "Loyiha filtri",
+        label: proj.name,
+        keywords: `${proj.code} ${proj.address}`,
+        onSelect: () => setSelectedProjectId(proj.id),
+      });
+    }
+    return items;
+  }, [canWrite, isSuperAdmin, categories, projects, navigate, setSelectedProjectId]);
+
   const handleLogout = async () => {
     try {
       await apiClient.post("/auth/logout/");
@@ -98,28 +244,28 @@ export function Layout() {
   };
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2.5 px-3 py-2 rounded-[5px] text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 ${
+    `flex items-center gap-2 px-2.5 py-1.5 rounded-[4px] text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-1 ${
       isActive
         ? "bg-[#107C41] text-white font-semibold"
         : "text-slate-700 hover:bg-[#F1F5F9] hover:text-slate-900"
     }`;
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white border-r border-[#E2E8F0] w-56 select-none">
+    <div className="flex flex-col h-full bg-white border-r border-[#CBD5E1] w-56 select-none">
       {/* Brand header */}
-      <div className="h-12 px-3 bg-[#107C41] text-white flex items-center justify-between shrink-0">
+      <div className="h-11 px-3 bg-[#107C41] text-white flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <img
             src="/logo.svg"
             alt=""
             aria-hidden="true"
-            width={28}
-            height={28}
-            className="w-7 h-7 rounded-[6px] shrink-0 ring-1 ring-white/25"
+            width={26}
+            height={26}
+            className="w-6.5 h-6.5 rounded-[5px] shrink-0 ring-1 ring-white/25"
           />
           <div className="leading-tight min-w-0">
-            <div className="font-bold text-[14px] tracking-tight truncate">{companyName}</div>
-            <div className="text-[11px] text-white truncate">{companySubtitle}</div>
+            <div className="font-bold text-[13.5px] tracking-tight truncate">{companyName}</div>
+            <div className="text-[10.5px] text-white/90 truncate">{companySubtitle}</div>
           </div>
         </div>
         <button
@@ -128,70 +274,52 @@ export function Layout() {
             setMobileOpen(false);
             menuBtnRef.current?.focus();
           }}
-          className="lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-[5px] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className="lg:hidden min-w-[38px] min-h-[38px] flex items-center justify-center rounded-[4px] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           aria-label="Menyuni yopish"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Primary Navigation */}
-      <nav className="flex-1 overflow-y-auto p-2 space-y-0.5" aria-label="Asosiy bo'limlar">
-        {PRIMARY_NAV.map((item) => {
-          const Icon = item.icon;
+      {/* Grouped 1C Navigation */}
+      <nav className="flex-1 overflow-y-auto px-2 pb-2" aria-label="Asosiy bo'limlar">
+        {NAV_GROUPS.map((group) => {
+          const visible = group.items.filter(
+            (it) => (!it.requiresWrite || canWrite) && (!it.requiresAdmin || isSuperAdmin)
+          );
+          if (visible.length === 0) return null;
           return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.exact}
-              onClick={() => setMobileOpen(false)}
-              className={navLinkClass}
-            >
-              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">{item.label}</span>
-            </NavLink>
+            <div key={group.title} className="mb-1">
+              <div className="nav-group-label">{group.title}</div>
+              <div className="space-y-0.5">
+                {visible.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.exact}
+                      onClick={() => setMobileOpen(false)}
+                      className={navLinkClass}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
-
-        <div className="my-2 border-t border-[#E2E8F0]" />
-
-        <NavLink
-          to="/reports"
-          onClick={() => setMobileOpen(false)}
-          className={navLinkClass}
-        >
-          <FileSpreadsheet className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Hisobotlar</span>
-        </NavLink>
-
-        <NavLink
-          to="/settings"
-          onClick={() => setMobileOpen(false)}
-          className={navLinkClass}
-        >
-          <Settings className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Sozlanmalar</span>
-        </NavLink>
-
-        {isSuperAdmin && (
-          <NavLink
-            to="/admin-panel"
-            onClick={() => setMobileOpen(false)}
-            className={navLinkClass}
-          >
-            <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Boshqaruv</span>
-          </NavLink>
-        )}
       </nav>
 
       {/* User Footer */}
-      <div className="p-2.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between gap-2">
+      <div className="p-2 border-t border-[#CBD5E1] bg-[#F8FAFC] flex items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="text-[12px] font-semibold text-slate-900 truncate">
             {user?.full_name || user?.username}
           </div>
-          <div className="text-[11px] text-slate-600 truncate">
+          <div className="text-[10.5px] text-slate-600 truncate">
             {user ? roleLabel(user.role) : ""}
           </div>
         </div>
@@ -200,16 +328,16 @@ export function Layout() {
           onClick={handleLogout}
           title="Chiqish"
           aria-label="Tizimdan chiqish"
-          className="min-w-[32px] min-h-[32px] rounded-[5px] flex items-center justify-center border border-[#CBD5E1] bg-white hover:bg-red-50 hover:text-[#B91C1C] text-slate-700"
+          className="min-w-[30px] min-h-[30px] rounded-[4px] flex items-center justify-center border border-[#CBD5E1] bg-white hover:bg-red-50 hover:text-[#B91C1C] text-slate-700"
         >
-          <LogOut className="w-4 h-4" />
+          <LogOut className="w-3.5 h-3.5" />
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC] text-slate-900">
+    <div className="min-h-screen flex bg-[#F6F7F9] text-slate-900">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-[#107C41] focus:text-white focus:px-3 focus:py-2 focus:rounded-[5px] focus:text-[13px] focus:font-semibold"
@@ -237,20 +365,20 @@ export function Layout() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Global Sticky Top Bar: Project Selector + Quick CTA + Live Status */}
-        <header className="h-12 bg-white border-b border-[#E2E8F0] px-3 lg:px-5 flex items-center justify-between gap-2 sticky top-0 z-20">
+        {/* Global Sticky Top Bar */}
+        <header className="h-11 bg-white border-b border-[#CBD5E1] px-3 lg:px-5 flex items-center justify-between gap-2 sticky top-0 z-20">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               ref={menuBtnRef}
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden min-w-[40px] min-h-[40px] shrink-0 rounded-[5px] flex items-center justify-center border border-[#CBD5E1] bg-white text-slate-700"
+              className="lg:hidden min-w-[38px] min-h-[38px] shrink-0 rounded-[4px] flex items-center justify-center border border-[#CBD5E1] bg-white text-slate-700"
               aria-label="Menyuni ochish"
             >
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="max-w-[270px] w-full min-w-0 flex-1">
+            <div className="max-w-[260px] w-full min-w-0 flex-1">
               <CatalogSelect
                 kind="project"
                 id="topbar-project-filter"
@@ -267,6 +395,19 @@ export function Layout() {
                 }))}
               />
             </div>
+
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 rounded-[4px] border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-slate-100 text-[12px] text-slate-600"
+              title="Tezkor o'tish (Ctrl+K)"
+            >
+              <Search className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+              <span>Tezkor o&apos;tish...</span>
+              <kbd className="px-1 py-0.5 text-[10px] rounded bg-white border border-[#CBD5E1] text-slate-500">
+                Ctrl+K
+              </kbd>
+            </button>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -275,7 +416,7 @@ export function Layout() {
                 type="button"
                 onClick={() => navigate(isSuperAdmin ? "/settings?tab=system" : "/settings")}
                 title="Sinov (Test) rejimi faol — tayyor bo'lgach Sozlanmalardan Real rejimga o'tkazing"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] text-[11px] font-semibold border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors"
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors"
               >
                 <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
                 <span>Sinov rejimi</span>
@@ -285,7 +426,7 @@ export function Layout() {
               <button
                 type="button"
                 onClick={() => navigate("/operator-desk")}
-                className="excel-btn-primary text-[12.5px] py-1.5"
+                className="excel-btn-primary text-[12px] py-1"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Kirim / Chiqim</span>
@@ -293,27 +434,62 @@ export function Layout() {
               </button>
             )}
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] text-[11px] font-semibold border ${
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-[4px] text-[11px] font-semibold border ${
                 wsConnected
                   ? "border-[#15803D]/30 bg-emerald-50 text-[#15803D]"
                   : "border-[#CBD5E1] bg-[#F8FAFC] text-slate-600"
               }`}
             >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  wsConnected ? "bg-[#15803D]" : "bg-slate-400"
-                }`}
-              />
+              <span className={`w-2 h-2 rounded-full ${wsConnected ? "bg-[#15803D]" : "bg-slate-400"}`} />
               {wsConnected ? "Jonli" : "Ulanmoqda"}
             </span>
           </div>
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 p-3 lg:p-5 max-w-[1440px] w-full mx-auto focus:outline-none">
+        {/* 1C Open Windows Tab Strip */}
+        {openTabs.length > 1 && (
+          <div
+            className="hidden sm:flex items-end gap-1 px-3 lg:px-5 pt-1 bg-white border-b border-[#CBD5E1] overflow-x-auto"
+            role="navigation"
+            aria-label="Ochiq oynalar"
+          >
+            {openTabs.map((t) => {
+              const active = location.pathname === t.path;
+              return (
+                <div key={t.path} className={`window-tab ${active ? "window-tab-active" : ""}`}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(t.path)}
+                    className="focus:outline-none truncate max-w-[160px]"
+                  >
+                    {t.label}
+                  </button>
+                  {t.path !== "/" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const fallback = openTabs.filter((x) => x.path !== t.path).slice(-1)[0]?.path || "/";
+                        closeOpenTab(t.path);
+                        if (active) navigate(fallback);
+                      }}
+                      aria-label={`${t.label} oynasini yopish`}
+                      className="rounded p-0.5 hover:bg-slate-200 text-slate-500 hover:text-slate-800"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <main id="main-content" tabIndex={-1} className="flex-1 p-3 lg:p-4 max-w-[1440px] w-full mx-auto focus:outline-none">
           <Outlet />
         </main>
       </div>
 
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={quickJumpItems} />
       <ToastStack />
     </div>
   );

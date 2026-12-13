@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, Download, FileText, Minus, Plus, Search } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { useInsertHotkey } from "../components/ListShell";
 import { PaginationBar } from "../components/PaginationBar";
 import { SearchableSelect } from "../components/SearchableSelect";
 import { SortableTh } from "../components/SortableTh";
@@ -54,6 +55,15 @@ export function MaterialCategoryPage() {
   const [cancelError, setCancelError] = useState("");
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
+  useInsertHotkey(
+    () =>
+      navigate(
+        `/operator-desk?tab=${
+          tab === "expenses" ? "expense" : tab === "transfers" ? "transfer" : tab === "payments" ? "payment" : "income"
+        }&category=${code}&mode=form`
+      ),
+    canWrite
+  );
 
   const { data: summary } = useQuery<CategorySummaryResponse>({
     queryKey: ["category-summary", code, selectedProjectId],

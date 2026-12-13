@@ -5,6 +5,7 @@ import { Ban, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, T
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect, QuickCatalogModal } from "../components/CatalogSelect";
+import { useInsertHotkey } from "../components/ListShell";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
 import { NumericInput } from "../components/NumericInput";
@@ -43,6 +44,7 @@ export function PayrollPage() {
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const isSuperAdmin = user?.role === "SUPERADMIN";
+  useInsertHotkey(() => navigate("/operator-desk?tab=payroll&mode=form"), canWrite);
   const today = todayISO();
   const yesterday = shiftDateISO(today, -1);
   const monthStart = `${today.slice(0, 7)}-01`;

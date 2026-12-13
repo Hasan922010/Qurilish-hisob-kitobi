@@ -1,0 +1,134 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, Search, X } from "lucide-react";
+
+export interface QuickJumpItem {
+  id: string;
+  group: string;
+  label: string;
+  keywords?: string;
+  onSelect: () => void;
+}
+
+export function CommandPalette({
+  open,
+  onClose,
+  items,
+}: {
+  open: boolean;
+  onClose: () => void;
+  items: QuickJumpItem[];
+}) {
+  const [query, setQuery] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActiveIdx(0);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return items.slice(0, 14);
+    return items
+      .filter((it) => `${it.group} ${it.label} ${it.keywords || ""}`.toLowerCase().includes(q))
+      .slice(0, 14);
+  }, [items, query]);
+
+  if (!open) return null;
+
+  const safeIdx = Math.min(activeIdx, Math.max(0, filtered.length - 1));
+
+  const runItem = (it: QuickJumpItem | undefined) => {
+    if (!it) return;
+    onClose();
+    it.onSelect();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tezkor o'tish (1C Qidiruv)"
+      className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center pt-[10vh] p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-[6px] border border-[#CBD5E1] bg-white shadow-xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            onClose();
+          } else if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setActiveIdx((i) => Math.min(Math.max(0, filtered.length - 1), i + 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setActiveIdx((i) => Math.max(0, i - 1));
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            runItem(filtered[safeIdx]);
+          }
+        }}
+      >
+        <div className="flex items-center gap-2 px-3 py-2.5 border-b border-[#E2E8F0] bg-[#F8FAFC]">
+          <Search className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActiveIdx(0);
+            }}
+            placeholder="Bo'lim, material, hujjat yoki loyihani izlang..."
+            aria-label="Tezkor o'tish qidiruvi"
+            className="flex-1 bg-transparent text-[13.5px] text-slate-900 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Yopish"
+            className="p-1 rounded hover:bg-slate-200 text-slate-600"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[340px] overflow-y-auto divide-y divide-[#F1F5F9]">
+          {filtered.length === 0 ? (
+            <div className="px-4 py-6 text-center text-[12.5px] text-slate-500">Hech narsa topilmadi</div>
+          ) : (
+            filtered.map((it, idx) => (
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => runItem(it)}
+                onMouseEnter={() => setActiveIdx(idx)}
+                className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-2 text-[13px] ${
+                  idx === safeIdx ? "bg-[#ECFDF5] text-[#0B5C2F]" : "text-slate-800 hover:bg-slate-50"
+                }`}
+              >
+                <div className="min-w-0">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mr-2">
+                    {it.group}
+                  </span>
+                  <span className="font-medium">{it.label}</span>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="px-3.5 py-1.5 bg-[#F8FAFC] border-t border-[#E2E8F0] text-[11px] text-slate-500 flex justify-between">
+          <span>↑↓ tanlash · Enter ochish · Esc yopish</span>
+          <span>Ctrl+K</span>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CancelModal } from "../src/components/CancelModal";
+import { CommandPalette } from "../src/components/CommandPalette";
+import { FormaModal, ListShell } from "../src/components/ListShell";
 import { NumericInput } from "../src/components/NumericInput";
 import { PaginationBar } from "../src/components/PaginationBar";
 import { SearchableSelect } from "../src/components/SearchableSelect";
@@ -96,4 +98,40 @@ test("QuickCatalogModal renders supplier and project forms with dialog semantics
   );
   assert.match(projHtml, /Yangi loyiha/);
   assert.match(projHtml, /value="MEGA_CITY"/);
+});
+
+test("ListShell, FormaModal, and CommandPalette render 1C structure and ARIA contracts", () => {
+  const listHtml = renderToStaticMarkup(
+    <ListShell
+      title="Kirim hujjatlari"
+      createLabel="Yaratish"
+      onCreate={() => {}}
+      search="beton"
+      onSearchChange={() => {}}
+    >
+      <div>Jadval</div>
+    </ListShell>
+  );
+  assert.match(listHtml, /Kirim hujjatlari/);
+  assert.match(listHtml, /Yaratish/);
+  assert.match(listHtml, /value="beton"/);
+
+  const modalHtml = renderToStaticMarkup(
+    <FormaModal open={true} title="Hujjat #1" onClose={() => {}}>
+      <div>Forma</div>
+    </FormaModal>
+  );
+  assert.match(modalHtml, /role="dialog"/);
+  assert.match(modalHtml, /aria-modal="true"/);
+  assert.match(modalHtml, /Hujjat #1/);
+
+  const paletteHtml = renderToStaticMarkup(
+    <CommandPalette
+      open={true}
+      onClose={() => {}}
+      items={[{ id: "1", group: "Asosiy", label: "Asosiy panel", onSelect: () => {} }]}
+    />
+  );
+  assert.match(paletteHtml, /role="dialog"/);
+  assert.match(paletteHtml, /Asosiy panel/);
 });

@@ -4,6 +4,7 @@ import { ArrowDownLeft, ArrowUpRight, Ban, Download, FileText, Pencil, Plus, Rot
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect } from "../components/CatalogSelect";
+import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
@@ -45,6 +46,15 @@ export function DirectorCashPage() {
   const [cancelTarget, setCancelTarget] = useState<{ id: number; label: string } | null>(null);
   const [cancelErr, setCancelErr] = useState("");
   const [formErr, setFormErr] = useState("");
+
+  useInsertHotkey(
+    () => {
+      setFormErr("");
+      setEditingId(null);
+      setShowForm(true);
+    },
+    canWrite && !showForm
+  );
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
     queryKey: ["projects"],
@@ -298,8 +308,18 @@ export function DirectorCashPage() {
         </div>
       </div>
 
-      {/* Entry Form */}
-      {canWrite && showForm && (
+      {/* Entry Form Modal (1C Forma Elementa) */}
+      <FormaModal
+        open={Boolean(canWrite && showForm)}
+        title={editingId ? `Boshliq kassa #${editingId} — Tahrirlash` : "Boshliq kassa harakati (Yangi)"}
+        subtitle="Ctrl+Enter — saqlash · Esc — yopish"
+        maxWidthClass="max-w-4xl"
+        onClose={() => {
+          setShowForm(false);
+          setEditingId(null);
+          setFormErr("");
+        }}
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -309,12 +329,16 @@ export function DirectorCashPage() {
             if (!(Number(form.amount) > 0)) return setFormErr("Summa 0 dan katta bo'lishi kerak.");
             createMut.mutate();
           }}
-          className="surface-card p-4 space-y-3"
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !createMut.isPending) {
+              e.preventDefault();
+              e.currentTarget.requestSubmit();
+            }
+          }}
+          className="space-y-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0]">
-            <h2 className="font-bold text-[14px] text-slate-900">
-              {editingId ? `Boshliq kassa #${editingId} tahrirlash` : "Boshliq kassa harakatini kiritish"}
-            </h2>
+            <span className="text-[12px] font-semibold text-slate-700">Amal yo&apos;nalishi:</span>
             <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-0.5" role="group" aria-label="Amal turi">
               <button
                 type="button"
@@ -339,7 +363,7 @@ export function DirectorCashPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
             <div>
               <label htmlFor="dc-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Loyiha *
@@ -456,20 +480,19 @@ export function DirectorCashPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div>
+            <label htmlFor="dc-notes" className="block text-[11px] font-semibold text-slate-700 mb-1">
+              Izoh
+            </label>
             <input
               id="dc-notes"
               name="notes"
               type="text"
-              aria-label="Izoh"
-              placeholder="Izoh (masalan: vaqtincha xarajatga oldi / qaytarildi)..."
+              placeholder="Masalan: vaqtincha xarajatga oldi / qaytarildi..."
               value={form.notes}
               onChange={(e) => setForm({ ...form, notes: e.target.value })}
-              className="excel-input flex-1 min-w-[200px]"
+              className="excel-input w-full"
             />
-            <button type="submit" disabled={createMut.isPending} className="excel-btn-primary">
-              {createMut.isPending ? "Saqlanmoqda..." : "Saqlash"}
-            </button>
           </div>
 
           {formErr && (
@@ -477,8 +500,24 @@ export function DirectorCashPage() {
               {formErr}
             </div>
           )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+              className="excel-btn-secondary"
+            >
+              Bekor qilish
+            </button>
+            <button type="submit" disabled={createMut.isPending} className="excel-btn-primary">
+              {createMut.isPending ? "Saqlanmoqda..." : "Saqlash (Ctrl+Enter)"}
+            </button>
+          </div>
         </form>
-      )}
+      </FormaModal>
 
       {/* Per-Director Cards */}
       {byDirector.length > 0 && (
@@ -669,7 +708,27 @@ export function DirectorCashPage() {
               </tr>
             ) : (
               rows.map((r, idx) => (
-                <tr key={r.id} className={r.is_cancelled ? "row-cancelled" : ""}>
+                <tr
+                  key={r.id}
+                  onDoubleClick={() => {
+                    if (!isSuperAdmin || r.is_cancelled) return;
+                    setFormErr("");
+                    setEditingId(r.id);
+                    setForm({
+                      project: String(r.project),
+                      director_name: r.director_name,
+                      direction: r.direction,
+                      amount: r.amount,
+                      currency: r.currency,
+                      exchange_rate: String(Number(r.exchange_rate || defaultRate)),
+                      payment_method: r.payment_method,
+                      date: r.date,
+                      notes: r.notes || "",
+                    });
+                    setShowForm(true);
+                  }}
+                  className={`${isSuperAdmin && !r.is_cancelled ? "cursor-pointer " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                >
                   <td className="excel-row-num">{(page - 1) * 50 + idx + 1}</td>
                   <td className="whitespace-nowrap tabular-nums">{r.date}</td>
                   <td>{r.project_name}</td>

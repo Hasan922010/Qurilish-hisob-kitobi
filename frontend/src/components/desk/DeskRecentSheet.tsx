@@ -7,14 +7,8 @@ import { PaginationBar } from "../PaginationBar";
 import { SortableTh } from "../SortableTh";
 import { DESK_ENDPOINT_MAP } from "./DeskCommon";
 import { useUIStore } from "../../store/useUIStore";
-import { formatMoney, paymentMethodLabel } from "../../utils/format";
-import type {
-  ApartmentAllowance,
-  DocumentGroup,
-  HousePurchase,
-  HousePurchasePayment,
-  Paginated,
-} from "../../types";
+import { formatMoney } from "../../utils/format";
+import type { DocumentGroup, Paginated } from "../../types";
 
 export type DeskTabKey =
   | "income"
@@ -42,6 +36,9 @@ const VIEW_TO_DOC_TYPE: Record<string, DocumentGroup["doc_type"]> = {
   payment: "PAYMENT",
   "payroll:payroll": "PAYROLL",
   "payroll:extra": "EXTRA",
+  "housing:house_purchase": "HOUSE_PURCHASE",
+  "housing:house_payment": "HOUSE_PAYMENT",
+  "housing:allowance": "ALLOWANCE",
   revenue: "REVENUE",
 };
 
@@ -143,11 +140,7 @@ export function DeskRecentSheet({
   const selectedSum = activeSelection.reduce((acc, idx) => {
     const r = rows[idx] as Record<string, unknown> | undefined;
     if (!r || r.is_cancelled) return acc;
-    const raw = docType
-      ? r.total_sum_uzs
-      : viewKey === "housing:house_purchase"
-      ? r.agreed_price_uzs
-      : r.amount_uzs;
+    const raw = r.total_sum_uzs;
     return acc + Number(raw ?? 0);
   }, 0);
 
@@ -231,52 +224,6 @@ export function DeskRecentSheet({
     },
     onError: (err) => setCancelErr(extractErrorMessage(err)),
   });
-
-  const renderCancelBtn = (
-    id: number,
-    isCancelled: boolean,
-    cancelReason: string,
-    cancelUrl: string,
-    label: string,
-    docGroupId?: number | null,
-    docNumber?: string
-  ) => (
-    <div className="inline-flex items-center gap-1 whitespace-nowrap">
-      {docNumber && (
-        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10.5px]">
-          {docNumber}
-        </span>
-      )}
-      {onOpenDoc && (
-        <button
-          type="button"
-          onClick={() => onOpenDoc(id, docGroupId)}
-          title="Hujjatni ochish (Forma elementa)"
-          className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
-        >
-          <FolderOpen className="w-3 h-3" aria-hidden="true" />
-          <span>Ochish</span>
-        </button>
-      )}
-      {isCancelled ? (
-        <span className="text-[11px] text-[#B91C1C]" title={cancelReason}>
-          Bekor
-        </span>
-      ) : (
-        <button
-          type="button"
-          onClick={() => {
-            setCancelErr("");
-            setCancelTarget({ endpoint: cancelUrl, title: `${label} #${id}` });
-          }}
-          className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
-        >
-          <Ban className="w-3 h-3" aria-hidden="true" />
-          <span>Bekor</span>
-        </button>
-      )}
-    </div>
-  );
 
   return (
     <section className="surface-card">
@@ -425,173 +372,6 @@ export function DeskRecentSheet({
                     <td colSpan={6}>SAHIFA JAMI (faol hujjatlar):</td>
                     <td className="num-cell font-bold">{formatMoney(sum)}</td>
                     <td colSpan={3} />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          );
-        })()}
-
-        {viewKey === "housing:house_purchase" && (() => {
-          const list = rows as HousePurchase[];
-          const active = list.filter((r) => !r.is_cancelled);
-          const sAgr = active.reduce((a, b) => a + Number(b.agreed_price_uzs), 0);
-          const sPaid = active.reduce((a, b) => a + Number(b.paid_uzs), 0);
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Uy egasi" field="owner_name" ordering={ordering} onSort={handleSort} />
-                  <th>Manzil</th>
-                  <SortableTh label="Kelishilgan" field="agreed_price_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <SortableTh label="To'langan" field="paid_uzs_agg" ordering={ordering} onSort={handleSort} align="right" />
-                  <th className="text-right">Qarz</th>
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={(e) => handleRowClick(i, e)}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${
-                      safeSelectedIdx === i || activeSelection.includes(i) ? "row-selected " : ""
-                    }${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td className="font-medium">{r.owner_name}</td>
-                    <td>{r.house_address}</td>
-                    <td className="num-cell">{formatMoney(r.agreed_price_uzs)}</td>
-                    <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.paid_uzs)}</td>
-                    <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(r.debt_uzs)}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/house-purchases/${r.id}/cancel/`, r.owner_name)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {list.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={5}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell">{formatMoney(sAgr)}</td>
-                    <td className="num-cell text-[#15803D]">{formatMoney(sPaid)}</td>
-                    <td className="num-cell text-[#B91C1C]">{formatMoney(sAgr - sPaid)}</td>
-                    <td />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          );
-        })()}
-
-        {viewKey === "housing:house_payment" && (() => {
-          const list = rows as HousePurchasePayment[];
-          const sum = list.filter((r) => !r.is_cancelled).reduce((a, b) => a + Number(b.amount_uzs), 0);
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Uy egasi / Manzil" field="house_purchase__owner_name" ordering={ordering} onSort={handleSort} />
-                  <th>Usul</th>
-                  <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <th>Izoh</th>
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={8} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={8} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={(e) => handleRowClick(i, e)}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${
-                      safeSelectedIdx === i || activeSelection.includes(i) ? "row-selected " : ""
-                    }${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td className="font-medium">{r.owner_name} — {r.house_address}</td>
-                    <td>{paymentMethodLabel(r.payment_method)}</td>
-                    <td className="num-cell font-semibold text-[#15803D]">{formatMoney(r.amount_uzs)}</td>
-                    <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/house-purchase-payments/${r.id}/cancel/`, r.owner_name)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {list.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={5}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell text-[#15803D]">{formatMoney(sum)}</td>
-                    <td colSpan={2} />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          );
-        })()}
-
-        {viewKey === "housing:allowance" && (() => {
-          const list = rows as ApartmentAllowance[];
-          const sum = list.filter((r) => !r.is_cancelled).reduce((a, b) => a + Number(b.amount_uzs), 0);
-          return (
-            <table className="excel-table">
-              <thead>
-                <tr>
-                  <th>№</th>
-                  <SortableTh label="Sana" field="date" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Loyiha" field="project__name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Oluvchi" field="recipient_name" ordering={ordering} onSort={handleSort} />
-                  <SortableTh label="Qaysi oy" field="period_month" ordering={ordering} onSort={handleSort} />
-                  <th>Usul</th>
-                  <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={ordering} onSort={handleSort} align="right" />
-                  <th>Izoh</th>
-                  <th>Holat</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoading && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yuklanmoqda...</td></tr>}
-                {!isLoading && list.length === 0 && <tr><td colSpan={9} className="text-center py-5 text-slate-500">Yozuvlar topilmadi</td></tr>}
-                {list.map((r, i) => (
-                  <tr
-                    key={r.id}
-                    onClick={(e) => handleRowClick(i, e)}
-                    onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${
-                      safeSelectedIdx === i || activeSelection.includes(i) ? "row-selected " : ""
-                    }${r.is_cancelled ? "row-cancelled" : ""}`}
-                  >
-                    <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
-                    <td className="whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td>{r.project_name}</td>
-                    <td className="font-medium">{r.recipient_name}</td>
-                    <td>{r.period_month || "-"}</td>
-                    <td>{paymentMethodLabel(r.payment_method)}</td>
-                    <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(r.amount_uzs)}</td>
-                    <td className="text-[12px] text-slate-600">{r.notes || "-"}</td>
-                    <td>{renderCancelBtn(r.id, r.is_cancelled, r.cancel_reason, `/finance/apartment-allowances/${r.id}/cancel/`, r.recipient_name)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              {list.length > 0 && (
-                <tfoot>
-                  <tr>
-                    <td colSpan={6}>SAHIFA JAMI (faol):</td>
-                    <td className="num-cell text-[#B91C1C]">{formatMoney(sum)}</td>
-                    <td colSpan={2} />
                   </tr>
                 </tfoot>
               )}

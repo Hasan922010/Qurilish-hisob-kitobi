@@ -463,11 +463,16 @@ export function HousingPage() {
                     return (
                       <tr
                         key={h.id}
-                        onDoubleClick={() => navigate(`/operator-desk?tab=housing&sub=house_purchase&doc=${h.id}`)}
+                        onDoubleClick={() =>
+                          navigate(`/operator-desk?tab=housing&sub=house_purchase&${h.doc_group ? `doc_group=${h.doc_group}` : `doc=${h.id}`}`)
+                        }
                         className={`cursor-pointer ${h.is_cancelled ? "row-cancelled" : ""}`}
                       >
                         <td className="whitespace-nowrap">
                           <div className="font-medium text-slate-900">{h.date}</div>
+                          {h.doc_number && (
+                            <div className="font-mono text-[10.5px] text-[#0B5C2F] font-semibold">{h.doc_number}</div>
+                          )}
                           {h.cadastral_number && (
                             <div className="text-[11px] text-slate-500">{h.cadastral_number}</div>
                           )}
@@ -590,10 +595,17 @@ export function HousingPage() {
                   payments.map((p) => (
                     <tr
                       key={p.id}
-                      onDoubleClick={() => navigate(`/operator-desk?tab=housing&sub=house_payment&doc=${p.id}`)}
+                      onDoubleClick={() =>
+                        navigate(`/operator-desk?tab=housing&sub=house_payment&${p.doc_group ? `doc_group=${p.doc_group}` : `doc=${p.id}`}`)
+                      }
                       className={`cursor-pointer ${p.is_cancelled ? "row-cancelled" : ""}`}
                     >
-                      <td className="whitespace-nowrap">{p.date}</td>
+                      <td className="whitespace-nowrap">
+                        {p.date}
+                        {p.doc_number && (
+                          <div className="font-mono text-[10.5px] text-[#0B5C2F] font-semibold">{p.doc_number}</div>
+                        )}
+                      </td>
                       <td className="text-[12px] text-slate-700">{p.project_name}</td>
                       <td>
                         <div className="font-medium text-slate-900">{p.owner_name}</div>
@@ -682,10 +694,17 @@ export function HousingPage() {
                 filteredAllowances.map((a) => (
                   <tr
                     key={a.id}
-                    onDoubleClick={() => navigate(`/operator-desk?tab=housing&sub=allowance&doc=${a.id}`)}
+                    onDoubleClick={() =>
+                      navigate(`/operator-desk?tab=housing&sub=allowance&${a.doc_group ? `doc_group=${a.doc_group}` : `doc=${a.id}`}`)
+                    }
                     className={`cursor-pointer ${a.is_cancelled ? "row-cancelled" : ""}`}
                   >
-                    <td className="whitespace-nowrap">{a.date}</td>
+                    <td className="whitespace-nowrap">
+                      {a.date}
+                      {a.doc_number && (
+                        <div className="font-mono text-[10.5px] text-[#0B5C2F] font-semibold">{a.doc_number}</div>
+                      )}
+                    </td>
                     <td className="text-[12px] text-slate-700">{a.project_name}</td>
                     <td>
                       <div className="font-semibold text-slate-900">{a.recipient_name}</div>

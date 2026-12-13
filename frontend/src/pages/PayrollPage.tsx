@@ -564,11 +564,18 @@ export function PayrollPage() {
             {rows.map((r, idx) => (
               <tr
                 key={r.id}
-                onDoubleClick={() => navigate(`/operator-desk?tab=payroll&doc=${r.id}`)}
+                onDoubleClick={() =>
+                  navigate(`/operator-desk?tab=payroll&${r.doc_group ? `doc_group=${r.doc_group}` : `doc=${r.id}`}`)
+                }
                 className={`cursor-pointer ${r.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
               >
                 <td className="excel-row-num">{(page - 1) * 50 + idx + 1}</td>
-                <td className="tabular-nums">{r.date}</td>
+                <td className="tabular-nums">
+                  {r.date}
+                  {r.doc_number && (
+                    <div className="font-mono text-[10.5px] text-[#0B5C2F] font-semibold">{r.doc_number}</div>
+                  )}
+                </td>
                 <td>{r.project_name}</td>
                 <td className="font-medium">{r.worker_or_brigade_name}</td>
                 <td>{r.work_description || "-"}</td>
@@ -582,7 +589,9 @@ export function PayrollPage() {
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => navigate(`/operator-desk?tab=payroll&doc=${r.id}`)}
+                        onClick={() =>
+                          navigate(`/operator-desk?tab=payroll&${r.doc_group ? `doc_group=${r.doc_group}` : `doc=${r.id}`}`)
+                        }
                         className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
                       >
                         <FolderOpen className="w-3 h-3" aria-hidden="true" />

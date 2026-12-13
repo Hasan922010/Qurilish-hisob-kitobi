@@ -253,6 +253,8 @@ class ProjectRevenueSerializer(serializers.ModelSerializer):
 
 
 class HousePurchaseSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     paid_amount_uzs = serializers.DecimalField(
         max_digits=18, decimal_places=2, required=False, default=Decimal("0.00"), write_only=True
@@ -268,6 +270,9 @@ class HousePurchaseSerializer(serializers.ModelSerializer):
         model = HousePurchase
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "owner_name",
@@ -313,6 +318,8 @@ class HousePurchaseSerializer(serializers.ModelSerializer):
 
 
 class HousePurchasePaymentSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     owner_name = serializers.CharField(source="house_purchase.owner_name", read_only=True)
     house_address = serializers.CharField(source="house_purchase.house_address", read_only=True)
@@ -322,6 +329,9 @@ class HousePurchasePaymentSerializer(serializers.ModelSerializer):
         model = HousePurchasePayment
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "house_purchase",
@@ -347,6 +357,8 @@ class HousePurchasePaymentSerializer(serializers.ModelSerializer):
 
 
 class ApartmentAllowanceSerializer(serializers.ModelSerializer):
+    doc_number = serializers.CharField(source="doc_group.doc_number", read_only=True, default="")
+    doc_status = serializers.CharField(source="doc_group.status", read_only=True, default="")
     project_name = serializers.CharField(source="project.name", read_only=True)
     house_label = serializers.SerializerMethodField()
     created_by_name = serializers.SerializerMethodField()
@@ -355,6 +367,9 @@ class ApartmentAllowanceSerializer(serializers.ModelSerializer):
         model = ApartmentAllowance
         fields = [
             "id",
+            "doc_group",
+            "doc_number",
+            "doc_status",
             "project",
             "project_name",
             "house_purchase",

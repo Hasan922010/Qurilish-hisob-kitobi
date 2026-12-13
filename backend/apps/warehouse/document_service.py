@@ -5,8 +5,19 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.base import Currency, quantize_money, validate_period_open
-from apps.finance.models import ProjectExpense, ProjectRevenue, SupplierPayment, WorkerPayroll
+from apps.finance.models import (
+    ApartmentAllowance,
+    HousePurchase,
+    HousePurchasePayment,
+    ProjectExpense,
+    ProjectRevenue,
+    SupplierPayment,
+    WorkerPayroll,
+)
 from apps.finance.serializers import (
+    ApartmentAllowanceSerializer,
+    HousePurchasePaymentSerializer,
+    HousePurchaseSerializer,
     ProjectExpenseSerializer,
     ProjectRevenueSerializer,
     SupplierPaymentSerializer,
@@ -14,6 +25,10 @@ from apps.finance.serializers import (
 )
 from apps.finance.services import (
     cancel_finance_record,
+    cancel_house_purchase,
+    create_apartment_allowance,
+    create_house_purchase,
+    create_house_purchase_payment,
     create_project_expense,
     create_project_revenue,
     create_supplier_payment,
@@ -89,6 +104,24 @@ CHILD_MODEL_CONFIG = {
         lambda g: cancel_finance_record,
         "Pul yig'imi",
     ),
+    DocumentType.HOUSE_PURCHASE: (
+        HousePurchaseSerializer,
+        "house_purchases",
+        lambda g: cancel_house_purchase,
+        "",
+    ),
+    DocumentType.HOUSE_PAYMENT: (
+        HousePurchasePaymentSerializer,
+        "house_payments",
+        lambda g: cancel_finance_record,
+        "Uy to'lovi",
+    ),
+    DocumentType.ALLOWANCE: (
+        ApartmentAllowanceSerializer,
+        "apartment_allowances",
+        lambda g: cancel_finance_record,
+        "Kvartira puli",
+    ),
 }
 
 HEADER_CREATE_DEFAULTS = {
@@ -146,6 +179,9 @@ HEADER_CREATE_DEFAULTS = {
         "payment_method": h.get("payment_method", "CASH"),
         "notes": h.get("notes") or "",
     },
+    DocumentType.HOUSE_PURCHASE: lambda h: {},
+    DocumentType.HOUSE_PAYMENT: lambda h: {},
+    DocumentType.ALLOWANCE: lambda h: {},
 }
 
 SINGLE_CREATOR = {
@@ -155,6 +191,9 @@ SINGLE_CREATOR = {
     DocumentType.PAYROLL: create_worker_payroll,
     DocumentType.EXTRA: create_project_expense,
     DocumentType.REVENUE: create_project_revenue,
+    DocumentType.HOUSE_PURCHASE: create_house_purchase,
+    DocumentType.HOUSE_PAYMENT: create_house_purchase_payment,
+    DocumentType.ALLOWANCE: create_apartment_allowance,
 }
 
 
@@ -210,6 +249,10 @@ def create_posted_group_for_records(
     """Create a POSTED DocumentGroup alongside batch records and link all child rows."""
     doc_date = records[0].date if records else header_data.get("date")
     proj_id, sec_proj_id = _extract_group_projects(doc_type, header_data)
+    if proj_id is None and records:
+        proj_id = getattr(records[0], "project_id", None) or getattr(records[0], "from_project_id", None)
+    if sec_proj_id is None and records:
+        sec_proj_id = getattr(records[0], "to_project_id", None)
     doc_number = (header_data.get("doc_number") or "").strip() or generate_doc_number(doc_type, doc_date)
     clean_header = _sanitize_json({k: v for k, v in header_data.items() if k != "items"})
     group = DocumentGroup.objects.create(
@@ -276,6 +319,46 @@ def _child_to_row_dict(doc_type: str, c) -> dict:
         }
     if doc_type == DocumentType.EXTRA:
         return {"category": c.category, "title": c.title, "amount": f"{c.amount}"}
+    if doc_type == DocumentType.HOUSE_PURCHASE:
+        init_pay = c.payments.filter(is_cancelled=False).order_by("id").first()
+        return {
+            "project": c.project_id,
+            "owner_name": c.owner_name,
+            "owner_phone": c.owner_phone,
+            "house_address": c.house_address,
+            "cadastral_number": c.cadastral_number,
+            "agreed_price": f"{c.agreed_price}",
+            "currency": c.currency,
+            "exchange_rate": f"{c.exchange_rate}",
+            "paid_amount_uzs": f"{init_pay.amount_uzs}" if init_pay else "0",
+            "payment_method": init_pay.payment_method if init_pay else "CASH",
+            "date": c.date.isoformat(),
+            "notes": c.notes,
+        }
+    if doc_type == DocumentType.HOUSE_PAYMENT:
+        return {
+            "house_purchase": c.house_purchase_id,
+            "amount": f"{c.amount}",
+            "currency": c.currency,
+            "exchange_rate": f"{c.exchange_rate}",
+            "payment_method": c.payment_method,
+            "date": c.date.isoformat(),
+            "notes": c.notes,
+        }
+    if doc_type == DocumentType.ALLOWANCE:
+        return {
+            "project": c.project_id,
+            "house_purchase": c.house_purchase_id,
+            "recipient_name": c.recipient_name,
+            "recipient_phone": c.recipient_phone,
+            "period_month": c.period_month,
+            "amount": f"{c.amount}",
+            "currency": c.currency,
+            "exchange_rate": f"{c.exchange_rate}",
+            "payment_method": c.payment_method,
+            "date": c.date.isoformat(),
+            "notes": c.notes,
+        }
     return {
         "source_type": c.source_type,
         "payer_name": c.payer_name,

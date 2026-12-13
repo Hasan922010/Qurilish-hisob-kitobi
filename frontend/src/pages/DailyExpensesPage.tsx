@@ -11,17 +11,18 @@ import { formatMoney, paymentMethodLabel, shiftDateISO, todayISO } from "../util
 import type { DailyExpensesResponse } from "../types";
 
 function docRouteForDailyExpense(item: DailyExpensesResponse["items"][number]): string | null {
+  const docParam = item.doc_group ? `doc_group=${item.doc_group}` : `doc=${item.raw_id}`;
   switch (item.source_type) {
     case "SUPPLIER_PAYMENT":
-      return `/operator-desk?tab=payment&doc=${item.raw_id}`;
+      return `/operator-desk?tab=payment&${docParam}`;
     case "WORKER_PAYROLL":
-      return `/operator-desk?tab=payroll&doc=${item.raw_id}`;
+      return `/operator-desk?tab=payroll&${docParam}`;
     case "PROJECT_EXPENSE":
-      return `/operator-desk?tab=payroll&payroll_mode=extra&doc=${item.raw_id}`;
+      return `/operator-desk?tab=payroll&payroll_mode=extra&${docParam}`;
     case "HOUSE_PURCHASE_PAYMENT":
-      return `/operator-desk?tab=housing&sub=house_payment&doc=${item.raw_id}`;
+      return `/operator-desk?tab=housing&sub=house_payment&${docParam}`;
     case "APARTMENT_ALLOWANCE":
-      return `/operator-desk?tab=housing&sub=allowance&doc=${item.raw_id}`;
+      return `/operator-desk?tab=housing&sub=allowance&${docParam}`;
     default:
       return null;
   }
@@ -254,7 +255,14 @@ export function DailyExpensesPage() {
               >
                 <td className="tabular-nums text-slate-600">{idx + 1}</td>
                 <td>{item.project_name}</td>
-                <td className="font-medium">{item.source_label}</td>
+                <td className="font-medium">
+                  {item.doc_number && (
+                    <span className="mr-1.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10.5px]">
+                      {item.doc_number}
+                    </span>
+                  )}
+                  {item.source_label}
+                </td>
                 <td>{item.title}</td>
                 <td>{paymentMethodLabel(item.payment_method)}</td>
                 <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(item.amount_uzs)}</td>

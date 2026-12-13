@@ -84,6 +84,9 @@ class DocumentType(models.TextChoices):
     PAYROLL = "PAYROLL", "Ish haqi"
     EXTRA = "EXTRA", "Xarajat"
     REVENUE = "REVENUE", "Pul yig'imi"
+    HOUSE_PURCHASE = "HOUSE_PURCHASE", "Sotib olingan uy"
+    HOUSE_PAYMENT = "HOUSE_PAYMENT", "Uy to'lovi"
+    ALLOWANCE = "ALLOWANCE", "Kvartira puli"
 
 
 DOC_TYPE_PREFIXES = {
@@ -94,6 +97,9 @@ DOC_TYPE_PREFIXES = {
     DocumentType.PAYROLL: "IH",
     DocumentType.EXTRA: "XR",
     DocumentType.REVENUE: "PY",
+    DocumentType.HOUSE_PURCHASE: "UP",
+    DocumentType.HOUSE_PAYMENT: "UT",
+    DocumentType.ALLOWANCE: "KP",
 }
 
 

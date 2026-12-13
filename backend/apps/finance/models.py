@@ -297,6 +297,13 @@ class ProjectRevenue(TrackedModel):
 
 
 class HousePurchase(TrackedModel):
+    doc_group = models.ForeignKey(
+        "warehouse.DocumentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="house_purchases",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
@@ -337,6 +344,13 @@ class HousePurchase(TrackedModel):
 
 
 class HousePurchasePayment(TrackedModel):
+    doc_group = models.ForeignKey(
+        "warehouse.DocumentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="house_payments",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,
@@ -385,6 +399,13 @@ class HousePurchasePayment(TrackedModel):
 
 
 class ApartmentAllowance(TrackedModel):
+    doc_group = models.ForeignKey(
+        "warehouse.DocumentGroup",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="apartment_allowances",
+    )
     project = models.ForeignKey(
         "projects.ConstructionProject",
         on_delete=models.PROTECT,

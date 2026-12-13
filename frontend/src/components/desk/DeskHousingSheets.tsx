@@ -1,4 +1,3 @@
-import { apiClient } from "../../api/client";
 import { CatalogSelect } from "../CatalogSelect";
 import { NumericInput } from "../NumericInput";
 import { SearchableSelect, type SelectOption } from "../SearchableSelect";
@@ -9,7 +8,7 @@ import type {
   HousePaymentRow,
   HousePurchaseRow,
   SheetOps,
-  SubmitBatchFn,
+  SubmitAtomicDocFn,
 } from "./DeskCommon";
 import type { Currency, HousePurchase, PaymentMethod } from "../../types";
 
@@ -21,22 +20,16 @@ interface DeskHousingSheetsProps {
   projectOptions: SelectOption[];
   houseList: HousePurchase[];
   houseOptions: SelectOption[];
-  submitBatch: SubmitBatchFn;
+  submitAtomicDoc: SubmitAtomicDocFn;
   goToList: () => void;
   houseRows: HousePurchaseRow[];
-  setHouseRows: React.Dispatch<React.SetStateAction<HousePurchaseRow[]>>;
   hpOps: SheetOps<HousePurchaseRow>;
-  makeHouseRow: () => HousePurchaseRow;
   readyHouse: number;
   housePayRows: HousePaymentRow[];
-  setHousePayRows: React.Dispatch<React.SetStateAction<HousePaymentRow[]>>;
   hppOps: SheetOps<HousePaymentRow>;
-  makeHousePayRow: () => HousePaymentRow;
   readyHousePay: number;
   allowanceRows: AllowanceRow[];
-  setAllowanceRows: React.Dispatch<React.SetStateAction<AllowanceRow[]>>;
   aaOps: SheetOps<AllowanceRow>;
-  makeAllowanceRow: () => AllowanceRow;
   readyAllowance: number;
 }
 
@@ -48,22 +41,16 @@ export function DeskHousingSheets({
   projectOptions,
   houseList,
   houseOptions,
-  submitBatch,
+  submitAtomicDoc,
   goToList,
   houseRows,
-  setHouseRows,
   hpOps,
-  makeHouseRow,
   readyHouse,
   housePayRows,
-  setHousePayRows,
   hppOps,
-  makeHousePayRow,
   readyHousePay,
   allowanceRows,
-  setAllowanceRows,
   aaOps,
-  makeAllowanceRow,
   readyAllowance,
 }: DeskHousingSheetsProps) {
   const subHeader = (
@@ -105,18 +92,25 @@ export function DeskHousingSheets({
         onBackToList={goToList}
         onSubmit={(e) => {
           e.preventDefault();
-          submitBatch(
-            houseRows,
-            (r) => Boolean(r.owner_name || r.house_address || r.agreed_price || r.notes),
-            (r, n) => {
-              if (!r.project) return `${n}-qator: Loyihani tanlang.`;
-              if (!r.owner_name.trim()) return `${n}-qator: Uy egasini kiriting.`;
-              if (!r.house_address.trim()) return `${n}-qator: Uy manzilini kiriting.`;
-              if (!(Number(r.agreed_price) > 0)) return `${n}-qator: Kelishilgan narxni kiriting.`;
+          submitAtomicDoc({
+            endpoint: "/finance/house-purchases/batch/",
+            rows: houseRows,
+            isTouched: (r) => Boolean(r.owner_name || r.house_address || r.agreed_price || r.notes),
+            validate: (activeRows) => {
+              for (let i = 0; i < activeRows.length; i++) {
+                const r = activeRows[i];
+                if (!r.project) return `${i + 1}-qator: Loyihani tanlang.`;
+                if (!r.owner_name.trim()) return `${i + 1}-qator: Uy egasini kiriting.`;
+                if (!r.house_address.trim()) return `${i + 1}-qator: Uy manzilini kiriting.`;
+                if (!(Number(r.agreed_price) > 0)) return `${i + 1}-qator: Kelishilgan narxni kiriting.`;
+              }
               return null;
             },
-            async (r, editId) => {
-              const payload = {
+            buildPayload: (activeRows) => ({
+              project: Number(activeRows[0].project),
+              date: activeRows[0].date,
+              notes: activeRows[0].notes || "",
+              items: activeRows.map((r) => ({
                 project: Number(r.project),
                 owner_name: r.owner_name,
                 owner_phone: r.owner_phone,
@@ -129,15 +123,11 @@ export function DeskHousingSheets({
                 payment_method: r.payment_method,
                 date: r.date,
                 notes: r.notes,
-              };
-              if (editId) await apiClient.patch(`/finance/house-purchases/${editId}/`, payload);
-              else await apiClient.post("/finance/house-purchases/", payload);
-            },
-            setHouseRows,
-            "sheet_house",
-            makeHouseRow,
-            "sotib olingan uy"
-          );
+              })),
+            }),
+            clearFn: hpOps.clear,
+            successNoun: "sotib olingan uy",
+          });
         }}
       >
         <thead>
@@ -336,32 +326,38 @@ export function DeskHousingSheets({
         onBackToList={goToList}
         onSubmit={(e) => {
           e.preventDefault();
-          submitBatch(
-            housePayRows,
-            (r) => Boolean(r.house_purchase || r.amount || r.notes),
-            (r, n) => {
-              if (!r.house_purchase) return `${n}-qator: Uyni tanlang.`;
-              if (!(Number(r.amount) > 0)) return `${n}-qator: To'lov summasini kiriting.`;
+          submitAtomicDoc({
+            endpoint: "/finance/house-purchase-payments/batch/",
+            rows: housePayRows,
+            isTouched: (r) => Boolean(r.house_purchase || r.amount || r.notes),
+            validate: (activeRows) => {
+              for (let i = 0; i < activeRows.length; i++) {
+                const r = activeRows[i];
+                if (!r.house_purchase) return `${i + 1}-qator: Uyni tanlang.`;
+                if (!(Number(r.amount) > 0)) return `${i + 1}-qator: To'lov summasini kiriting.`;
+              }
               return null;
             },
-            async (r, editId) => {
-              const payload = {
-                house_purchase: Number(r.house_purchase),
-                amount: r.amount,
-                currency: r.currency,
-                exchange_rate: r.currency === "USD" ? r.exchange_rate : "1.00",
-                payment_method: r.payment_method,
-                date: r.date,
-                notes: r.notes,
+            buildPayload: (activeRows) => {
+              const firstHouse = houseList.find((h) => String(h.id) === activeRows[0].house_purchase);
+              return {
+                project: firstHouse?.project ?? undefined,
+                date: activeRows[0].date,
+                notes: activeRows[0].notes || "",
+                items: activeRows.map((r) => ({
+                  house_purchase: Number(r.house_purchase),
+                  amount: r.amount,
+                  currency: r.currency,
+                  exchange_rate: r.currency === "USD" ? r.exchange_rate : "1.00",
+                  payment_method: r.payment_method,
+                  date: r.date,
+                  notes: r.notes,
+                })),
               };
-              if (editId) await apiClient.patch(`/finance/house-purchase-payments/${editId}/`, payload);
-              else await apiClient.post("/finance/house-purchase-payments/", payload);
             },
-            setHousePayRows,
-            "sheet_house_pay",
-            makeHousePayRow,
-            "uy to'lovi"
-          );
+            clearFn: hppOps.clear,
+            successNoun: "uy to'lovi",
+          });
         }}
       >
         <thead>
@@ -508,17 +504,24 @@ export function DeskHousingSheets({
       onBackToList={goToList}
       onSubmit={(e) => {
         e.preventDefault();
-        submitBatch(
-          allowanceRows,
-          (r) => Boolean(r.recipient_name || r.house_purchase || r.amount || r.notes),
-          (r, n) => {
-            if (!r.project) return `${n}-qator: Loyihani tanlang.`;
-            if (!r.recipient_name.trim() && !r.house_purchase) return `${n}-qator: Oluvchini kiriting.`;
-            if (!(Number(r.amount) > 0)) return `${n}-qator: Summani kiriting.`;
+        submitAtomicDoc({
+          endpoint: "/finance/apartment-allowances/batch/",
+          rows: allowanceRows,
+          isTouched: (r) => Boolean(r.recipient_name || r.house_purchase || r.amount || r.notes),
+          validate: (activeRows) => {
+            for (let i = 0; i < activeRows.length; i++) {
+              const r = activeRows[i];
+              if (!r.project) return `${i + 1}-qator: Loyihani tanlang.`;
+              if (!r.recipient_name.trim() && !r.house_purchase) return `${i + 1}-qator: Oluvchini kiriting.`;
+              if (!(Number(r.amount) > 0)) return `${i + 1}-qator: Summani kiriting.`;
+            }
             return null;
           },
-          async (r, editId) => {
-            const payload = {
+          buildPayload: (activeRows) => ({
+            project: Number(activeRows[0].project),
+            date: activeRows[0].date,
+            notes: activeRows[0].notes || "",
+            items: activeRows.map((r) => ({
               project: Number(r.project),
               house_purchase: r.house_purchase ? Number(r.house_purchase) : null,
               recipient_name: r.recipient_name,
@@ -530,15 +533,11 @@ export function DeskHousingSheets({
               payment_method: r.payment_method,
               date: r.date,
               notes: r.notes,
-            };
-            if (editId) await apiClient.patch(`/finance/apartment-allowances/${editId}/`, payload);
-            else await apiClient.post("/finance/apartment-allowances/", payload);
-          },
-          setAllowanceRows,
-          "sheet_allowance",
-          makeAllowanceRow,
-          "kvartira puli"
-        );
+            })),
+          }),
+          clearFn: aaOps.clear,
+          successNoun: "kvartira puli",
+        });
       }}
     >
       <thead>

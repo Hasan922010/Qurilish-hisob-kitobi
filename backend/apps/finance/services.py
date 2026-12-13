@@ -1417,20 +1417,20 @@ def get_category_summary(user, category_code: str, project_id: int | None = None
 def get_daily_expenses(user, target_date: date, project_id: int | None = None) -> dict:
     project_ids, operator_user = _resolve_scope(user, project_id)
 
-    payments_qs = SupplierPayment.objects.select_related("project", "supplier", "category", "created_by").filter(
+    payments_qs = SupplierPayment.objects.select_related("project", "supplier", "category", "created_by", "doc_group").filter(
         is_cancelled=False, date=target_date
     )
-    payroll_qs = WorkerPayroll.objects.select_related("project", "created_by").filter(
+    payroll_qs = WorkerPayroll.objects.select_related("project", "created_by", "doc_group").filter(
         is_cancelled=False, date=target_date, paid_amount_uzs__gt=ZERO
     )
-    expenses_qs = ProjectExpense.objects.select_related("project", "created_by").filter(
+    expenses_qs = ProjectExpense.objects.select_related("project", "created_by", "doc_group").filter(
         is_cancelled=False, date=target_date
     )
     house_payments_qs = HousePurchasePayment.objects.select_related(
-        "project", "house_purchase", "created_by"
+        "project", "house_purchase", "created_by", "doc_group"
     ).filter(is_cancelled=False, date=target_date)
     allowances_qs = ApartmentAllowance.objects.select_related(
-        "project", "house_purchase", "created_by"
+        "project", "house_purchase", "created_by", "doc_group"
     ).filter(is_cancelled=False, date=target_date)
 
     if project_ids is not None:
@@ -1459,6 +1459,8 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
             {
                 "id": f"sp-{p.id}",
                 "raw_id": p.id,
+                "doc_group": p.doc_group_id,
+                "doc_number": p.doc_group.doc_number if p.doc_group_id else "",
                 "source_type": "SUPPLIER_PAYMENT",
                 "source_label": f"Material to'lovi ({p.category.name})",
                 "project_id": p.project_id,
@@ -1482,6 +1484,8 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
             {
                 "id": f"wp-{w.id}",
                 "raw_id": w.id,
+                "doc_group": w.doc_group_id,
+                "doc_number": w.doc_group.doc_number if w.doc_group_id else "",
                 "source_type": "WORKER_PAYROLL",
                 "source_label": "Ishchilar haqi",
                 "project_id": w.project_id,
@@ -1506,6 +1510,8 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
             {
                 "id": f"pe-{e.id}",
                 "raw_id": e.id,
+                "doc_group": e.doc_group_id,
+                "doc_number": e.doc_group.doc_number if e.doc_group_id else "",
                 "source_type": "PROJECT_EXPENSE",
                 "source_label": exp_type_map.get(e.category) or dict(ExpenseCategory.choices).get(e.category, e.category),
                 "project_id": e.project_id,
@@ -1529,6 +1535,8 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
             {
                 "id": f"hpp-{hp.id}",
                 "raw_id": hp.id,
+                "doc_group": hp.doc_group_id,
+                "doc_number": hp.doc_group.doc_number if hp.doc_group_id else "",
                 "source_type": "HOUSE_PURCHASE_PAYMENT",
                 "source_label": "Sotib olingan uy to'lovi",
                 "project_id": hp.project_id,
@@ -1553,6 +1561,8 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
             {
                 "id": f"aa-{a.id}",
                 "raw_id": a.id,
+                "doc_group": a.doc_group_id,
+                "doc_number": a.doc_group.doc_number if a.doc_group_id else "",
                 "source_type": "APARTMENT_ALLOWANCE",
                 "source_label": "Kvartira puli (ijara)",
                 "project_id": a.project_id,

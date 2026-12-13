@@ -16,7 +16,6 @@ import {
   DEFAULT_RATE,
   DESK_ENDPOINT_MAP,
   loadDocDraft,
-  loadRowsDraft,
   type AllowanceRow,
   type BaseDocHeader,
   type CurrencyDocHeader,
@@ -33,7 +32,6 @@ import {
   type RevenueRow,
   type SheetOps,
   type SubmitAtomicDocFn,
-  type SubmitBatchFn,
   type TransferDocHeader,
   type TransferRow,
 } from "../components/desk/DeskCommon";
@@ -293,9 +291,9 @@ export function OperatorDeskPage() {
   const [revenueDoc, setRevenueDoc] = useState<CurrencyDocHeader>(() => loadDocDraft("sheet_revenue", () => makeCurrencyDoc("CASH"), makeRevenueRow).header);
   const [revenueRows, setRevenueRows] = useState<RevenueRow[]>(() => loadDocDraft("sheet_revenue", () => makeCurrencyDoc("CASH"), makeRevenueRow).rows);
 
-  const [houseRows, setHouseRows] = useState<HousePurchaseRow[]>(() => loadRowsDraft("sheet_house", makeHouseRow).rows);
-  const [housePayRows, setHousePayRows] = useState<HousePaymentRow[]>(() => loadRowsDraft("sheet_house_pay", makeHousePayRow).rows);
-  const [allowanceRows, setAllowanceRows] = useState<AllowanceRow[]>(() => loadRowsDraft("sheet_allowance", makeAllowanceRow).rows);
+  const [houseRows, setHouseRows] = useState<HousePurchaseRow[]>(() => loadDocDraft("sheet_house", makeIncomeDoc, makeHouseRow).rows);
+  const [housePayRows, setHousePayRows] = useState<HousePaymentRow[]>(() => loadDocDraft("sheet_house_pay", makeIncomeDoc, makeHousePayRow).rows);
+  const [allowanceRows, setAllowanceRows] = useState<AllowanceRow[]>(() => loadDocDraft("sheet_allowance", makeIncomeDoc, makeAllowanceRow).rows);
 
   const canEditExisting = isSuperAdmin || Boolean(sysSettings?.allow_operator_edit);
   const qDoc = searchParams.get("doc");
@@ -325,6 +323,9 @@ export function OperatorDeskPage() {
     payment: "PAYMENT",
     "payroll:payroll": "PAYROLL",
     "payroll:extra": "EXTRA",
+    "housing:house_purchase": "HOUSE_PURCHASE",
+    "housing:house_payment": "HOUSE_PAYMENT",
+    "housing:allowance": "ALLOWANCE",
     revenue: "REVENUE",
   };
   const currentDocType = VIEW_DOC_TYPE[activeViewKey];
@@ -416,6 +417,7 @@ export function OperatorDeskPage() {
 
   const goToGroupDoc = (groupId: number) => {
     const p: Record<string, string> = { tab, doc_group: String(groupId) };
+    if (tab === "housing") p.sub = housingSub;
     if (tab === "payroll") p.payroll_mode = payrollMode;
     setSearchParams(p);
   };
@@ -448,6 +450,15 @@ export function OperatorDeskPage() {
       }
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!openedGroup) return;
+    if (openedGroup.doc_type === "PAYROLL") setPayrollMode("payroll");
+    else if (openedGroup.doc_type === "EXTRA") setPayrollMode("extra");
+    else if (openedGroup.doc_type === "HOUSE_PURCHASE") setHousingSub("house_purchase");
+    else if (openedGroup.doc_type === "HOUSE_PAYMENT") setHousingSub("house_payment");
+    else if (openedGroup.doc_type === "ALLOWANCE") setHousingSub("allowance");
+  }, [openedGroup]);
 
   // Only strip off-category draft rows when that category actually has materials, and sync localStorage cleanly
   useEffect(() => {
@@ -574,7 +585,7 @@ export function OperatorDeskPage() {
     updateRow: (idx, patch) =>
       setter((prev) => {
         const next = prev.map((r, i) => (i === idx ? { ...r, ...patch } : r));
-        if (openedDocId === null) saveDraft(draftKey, { rows: next });
+        if (!isAnyOpened) saveDraft(draftKey, { rows: next });
         return next;
       }),
     addRows: (count = 1) =>
@@ -588,24 +599,24 @@ export function OperatorDeskPage() {
           return base as T;
         });
         const next = [...prev, ...extra];
-        if (openedDocId === null) saveDraft(draftKey, { rows: next });
+        if (!isAnyOpened) saveDraft(draftKey, { rows: next });
         return next;
       }),
     duplicateRow: (idx) =>
       setter((prev) => {
         const next = [...prev.slice(0, idx + 1), { ...prev[idx] }, ...prev.slice(idx + 1)];
-        if (openedDocId === null) saveDraft(draftKey, { rows: next });
+        if (!isAnyOpened) saveDraft(draftKey, { rows: next });
         return next;
       }),
     removeRow: (idx) =>
       setter((prev) => {
         if (prev.length <= 1) return prev;
         const next = prev.filter((_, i) => i !== idx);
-        if (openedDocId === null) saveDraft(draftKey, { rows: next });
+        if (!isAnyOpened) saveDraft(draftKey, { rows: next });
         return next;
       }),
     clear: () => {
-      if (openedDocId === null) clearDraft(draftKey);
+      if (!isAnyOpened) clearDraft(draftKey);
       setRestoredNotice(false);
       setter([makeBlank()]);
     },
@@ -783,92 +794,6 @@ export function OperatorDeskPage() {
     }
   };
 
-  const submitBatch: SubmitBatchFn = async (
-    rows,
-    isTouched,
-    validateRow,
-    postRow,
-    setter,
-    draftKey,
-    makeBlank,
-    successNoun
-  ) => {
-    setError("");
-    const activeEntries = rows.map((row, idx) => ({ row, idx })).filter(({ row }) => isTouched(row));
-    const toProcess = activeEntries.length > 0 ? activeEntries : [{ row: rows[0], idx: 0 }];
-    for (const { row, idx } of toProcess) {
-      const msg = validateRow(row, idx + 1);
-      if (msg) {
-        setError(msg);
-        return;
-      }
-    }
-
-    if (openedDocId !== null) {
-      if (openedDoc?.is_cancelled) {
-        setError("Bekor qilingan hujjatni tahrirlab bo'lmaydi.");
-        return;
-      }
-      const extraEntries = toProcess.filter(({ idx }) => idx > 0);
-      if (!isSuperAdmin && extraEntries.length === 0) {
-        setError("Mavjud 1-qatorni tahrirlash faqat Superadmin uchun; yangi qator qo'shish uchun '+ Qator' bosing.");
-        return;
-      }
-      setSaving(true);
-      try {
-        if (isSuperAdmin && toProcess.some(({ idx }) => idx === 0)) {
-          await postRow(rows[0], openedDocId);
-        }
-        for (const { row } of extraEntries) {
-          await postRow(row, null);
-        }
-        addToast(
-          "success",
-          extraEntries.length > 0
-            ? `Hujjat #${openedDocId} saqlandi va +${extraEntries.length} ta yangi qator qo'shildi!`
-            : `Hujjat #${openedDocId} saqlandi!`
-        );
-        queryClient.invalidateQueries();
-        goToList();
-      } catch (err) {
-        setError(extractErrorMessage(err));
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-
-    setSaving(true);
-    const savedIndices = new Set<number>();
-    try {
-      for (const { row, idx } of toProcess) {
-        try {
-          await postRow(row, null);
-          savedIndices.add(idx);
-        } catch (err) {
-          setError(`${idx + 1}-qator xatosi: ${extractErrorMessage(err)}`);
-          break;
-        }
-      }
-      if (savedIndices.size > 0) {
-        const remaining = rows.filter((_, i) => !savedIndices.has(i));
-        if (remaining.length === 0 || remaining.every((r) => !isTouched(r))) {
-          clearDraft(draftKey);
-          setRestoredNotice(false);
-          setter([makeBlank()]);
-        } else {
-          saveDraft(draftKey, { rows: remaining });
-          setter(remaining);
-        }
-        addToast("success", `${savedIndices.size} ta ${successNoun} muvaffaqiyatli saqlandi!`);
-        queryClient.invalidateQueries();
-        if (savedIndices.size === toProcess.length) goToList();
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const hydrateFromRows = (rawDocs: Record<string, unknown>[], groupHeader: Record<string, unknown> | null, isCopy: boolean) => {
     const doc = rawDocs[0] ?? groupHeader ?? {};
     const docDate = isCopy ? todayISO() : String((groupHeader?.date ?? doc.date) || todayISO());
@@ -961,11 +886,50 @@ export function OperatorDeskPage() {
         rawDocs.map((r) => ({ expense_category: s(r, "category") || "EXTRA", title: s(r, "title"), amount: s(r, "amount") }))
       );
     } else if (activeViewKey === "housing:house_purchase") {
-      setHouseRows([{ project: s(doc, "project"), owner_name: s(doc, "owner_name"), owner_phone: s(doc, "owner_phone"), house_address: s(doc, "house_address"), cadastral_number: s(doc, "cadastral_number"), agreed_price: s(doc, "agreed_price"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s(doc, "exchange_rate") || effectiveRate, paid_amount_uzs: isCopy ? "0" : s(doc, "paid_amount_uzs") || "0", payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s(doc, "notes") }]);
+      setHouseRows(
+        rawDocs.map((r) => ({
+          project: s(r, "project") || s(hdr, "project"),
+          owner_name: s(r, "owner_name"),
+          owner_phone: s(r, "owner_phone"),
+          house_address: s(r, "house_address"),
+          cadastral_number: s(r, "cadastral_number"),
+          agreed_price: s(r, "agreed_price"),
+          currency: (r.currency as Currency) || effectiveCurrency,
+          exchange_rate: s(r, "exchange_rate") || effectiveRate,
+          paid_amount_uzs: isCopy ? "0" : s(r, "paid_amount_uzs") || "0",
+          payment_method: (r.payment_method as PaymentMethod) || "CASH",
+          date: isCopy ? todayISO() : s(r, "date") || docDate,
+          notes: s(r, "notes"),
+        }))
+      );
     } else if (activeViewKey === "housing:house_payment") {
-      setHousePayRows([{ house_purchase: s(doc, "house_purchase"), amount: s(doc, "amount"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s(doc, "exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s(doc, "notes") }]);
+      setHousePayRows(
+        rawDocs.map((r) => ({
+          house_purchase: s(r, "house_purchase"),
+          amount: s(r, "amount"),
+          currency: (r.currency as Currency) || effectiveCurrency,
+          exchange_rate: s(r, "exchange_rate") || effectiveRate,
+          payment_method: (r.payment_method as PaymentMethod) || "CASH",
+          date: isCopy ? todayISO() : s(r, "date") || docDate,
+          notes: s(r, "notes"),
+        }))
+      );
     } else if (activeViewKey === "housing:allowance") {
-      setAllowanceRows([{ project: s(doc, "project"), house_purchase: s(doc, "house_purchase"), recipient_name: s(doc, "recipient_name"), recipient_phone: s(doc, "recipient_phone"), period_month: isCopy ? todayISO().slice(0, 7) : s(doc, "period_month") || todayISO().slice(0, 7), amount: s(doc, "amount"), currency: (doc.currency as Currency) || effectiveCurrency, exchange_rate: s(doc, "exchange_rate") || effectiveRate, payment_method: (doc.payment_method as PaymentMethod) || "CASH", date: docDate, notes: s(doc, "notes") }]);
+      setAllowanceRows(
+        rawDocs.map((r) => ({
+          project: s(r, "project") || s(hdr, "project"),
+          house_purchase: s(r, "house_purchase"),
+          recipient_name: s(r, "recipient_name"),
+          recipient_phone: s(r, "recipient_phone"),
+          period_month: isCopy ? todayISO().slice(0, 7) : s(r, "period_month") || todayISO().slice(0, 7),
+          amount: s(r, "amount"),
+          currency: (r.currency as Currency) || effectiveCurrency,
+          exchange_rate: s(r, "exchange_rate") || effectiveRate,
+          payment_method: (r.payment_method as PaymentMethod) || "CASH",
+          date: isCopy ? todayISO() : s(r, "date") || docDate,
+          notes: s(r, "notes"),
+        }))
+      );
     } else if (activeViewKey === "revenue") {
       setRevenueDoc({
         project: s(hdr, "project") || s(doc, "project"),
@@ -1012,6 +976,12 @@ export function OperatorDeskPage() {
     if (activeViewKey === "payment") return { date: paymentDoc.date, header: { ...paymentDoc }, rows: paymentRows.map((r) => ({ ...r })) };
     if (activeViewKey === "payroll:payroll") return { date: payrollDoc.date, header: { ...payrollDoc }, rows: payrollRows.map((r) => ({ ...r })) };
     if (activeViewKey === "payroll:extra") return { date: extraDoc.date, header: { ...extraDoc }, rows: extraRows.map((r) => ({ ...r, category: r.expense_category })) };
+    if (activeViewKey === "housing:house_purchase") return { date: houseRows[0]?.date || todayISO(), header: { project: houseRows[0]?.project, date: houseRows[0]?.date || todayISO() }, rows: houseRows.map((r) => ({ ...r })) };
+    if (activeViewKey === "housing:house_payment") {
+      const h = houseList.find((x) => String(x.id) === housePayRows[0]?.house_purchase);
+      return { date: housePayRows[0]?.date || todayISO(), header: { project: h?.project, date: housePayRows[0]?.date || todayISO() }, rows: housePayRows.map((r) => ({ ...r })) };
+    }
+    if (activeViewKey === "housing:allowance") return { date: allowanceRows[0]?.date || todayISO(), header: { project: allowanceRows[0]?.project, date: allowanceRows[0]?.date || todayISO() }, rows: allowanceRows.map((r) => ({ ...r })) };
     if (activeViewKey === "revenue") return { date: revenueDoc.date, header: { ...revenueDoc }, rows: revenueRows.map((r) => ({ ...r })) };
     return null;
   };
@@ -1145,6 +1115,42 @@ export function OperatorDeskPage() {
         rows: extraRows.filter((r) => r.title).map((r) => [r.expense_category, r.title, `${r.amount} ${extraDoc.currency}`]),
         totalAmount: extTotalSum,
       });
+    } else if (activeViewKey === "housing:house_purchase") {
+      const tot = houseRows.reduce((acc, r) => acc + calcUzs(r.agreed_price, r.currency, r.exchange_rate), 0);
+      setPrintPayload({
+        ...base,
+        title: "Sotib olingan uylar ro'yxati",
+        date: houseRows[0]?.date || todayISO(),
+        projectName: projectNameById(houseRows[0]?.project || ""),
+        notes: houseRows[0]?.notes,
+        headers: ["Uy egasi", "Manzil", "Kelishilgan", "To'landi"],
+        rows: houseRows.filter((r) => r.owner_name).map((r) => [r.owner_name, r.house_address, `${r.agreed_price} ${r.currency}`, r.paid_amount_uzs || "0"]),
+        totalAmount: tot,
+      });
+    } else if (activeViewKey === "housing:house_payment") {
+      const tot = housePayRows.reduce((acc, r) => acc + calcUzs(r.amount, r.currency, r.exchange_rate), 0);
+      setPrintPayload({
+        ...base,
+        title: "Uy to'lovlari",
+        date: housePayRows[0]?.date || todayISO(),
+        projectName: "-",
+        notes: housePayRows[0]?.notes,
+        headers: ["Uy №", "Summa", "Usul", "Izoh"],
+        rows: housePayRows.filter((r) => r.house_purchase).map((r) => [houseList.find((h) => String(h.id) === r.house_purchase)?.owner_name || r.house_purchase, `${r.amount} ${r.currency}`, r.payment_method, r.notes || "-"]),
+        totalAmount: tot,
+      });
+    } else if (activeViewKey === "housing:allowance") {
+      const tot = allowanceRows.reduce((acc, r) => acc + calcUzs(r.amount, r.currency, r.exchange_rate), 0);
+      setPrintPayload({
+        ...base,
+        title: "Kvartira puli (Ijara)",
+        date: allowanceRows[0]?.date || todayISO(),
+        projectName: projectNameById(allowanceRows[0]?.project || ""),
+        notes: allowanceRows[0]?.notes,
+        headers: ["Oluvchi", "Oy", "Summa", "Izoh"],
+        rows: allowanceRows.filter((r) => r.recipient_name || r.house_purchase).map((r) => [r.recipient_name || "-", r.period_month || "-", `${r.amount} ${r.currency}`, r.notes || "-"]),
+        totalAmount: tot,
+      });
     } else {
       setPrintPayload({
         ...base,
@@ -1182,6 +1188,7 @@ export function OperatorDeskPage() {
       if (openedDoc.doc_group) {
         const p: Record<string, string> = { tab, doc_group: String(openedDoc.doc_group) };
         if (tab === "payroll") p.payroll_mode = payrollMode;
+        if (tab === "housing") p.sub = housingSub;
         setSearchParams(p, { replace: true });
         return;
       }
@@ -1218,9 +1225,9 @@ export function OperatorDeskPage() {
         const revD = loadDocDraft("sheet_revenue", () => makeCurrencyDoc("CASH"), makeRevenueRow);
         setRevenueDoc(revD.header);
         setRevenueRows(revD.rows);
-        setHouseRows(loadRowsDraft("sheet_house", makeHouseRow).rows);
-        setHousePayRows(loadRowsDraft("sheet_house_pay", makeHousePayRow).rows);
-        setAllowanceRows(loadRowsDraft("sheet_allowance", makeAllowanceRow).rows);
+        setHouseRows(loadDocDraft("sheet_house", makeIncomeDoc, makeHouseRow).rows);
+        setHousePayRows(loadDocDraft("sheet_house_pay", makeIncomeDoc, makeHousePayRow).rows);
+        setAllowanceRows(loadDocDraft("sheet_allowance", makeIncomeDoc, makeAllowanceRow).rows);
       }
     }
     prevOpenedDocIdRef.current = openedDocGroupId ?? openedDocId;
@@ -1661,22 +1668,16 @@ export function OperatorDeskPage() {
           projectOptions={projectOptions}
           houseList={houseList}
           houseOptions={houseOptions}
-          submitBatch={submitBatch}
+          submitAtomicDoc={submitAtomicDoc}
           goToList={() => goToList()}
           houseRows={houseRows}
-          setHouseRows={setHouseRows}
           hpOps={hpOps}
-          makeHouseRow={makeHouseRow}
           readyHouse={readyHouse}
           housePayRows={housePayRows}
-          setHousePayRows={setHousePayRows}
           hppOps={hppOps}
-          makeHousePayRow={makeHousePayRow}
           readyHousePay={readyHousePay}
           allowanceRows={allowanceRows}
-          setAllowanceRows={setAllowanceRows}
           aaOps={aaOps}
-          makeAllowanceRow={makeAllowanceRow}
           readyAllowance={readyAllowance}
         />
       )}

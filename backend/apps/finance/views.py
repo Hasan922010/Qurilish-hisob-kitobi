@@ -442,7 +442,7 @@ class HousePurchaseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = (
-            HousePurchase.objects.select_related("project", "created_by")
+            HousePurchase.objects.select_related("project", "created_by", "doc_group")
             .annotate(
                 paid_uzs_agg=Coalesce(
                     Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
@@ -477,7 +477,20 @@ class HousePurchaseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         obj = create_house_purchase(serializer.validated_data, request.user)
+        from apps.warehouse.document_service import create_posted_group_for_records
+
+        create_posted_group_for_records(
+            doc_type="HOUSE_PURCHASE",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[obj],
+            user=request.user,
+        )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        return execute_batch_create(self, request, {}, create_house_purchase, doc_type="HOUSE_PURCHASE")
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -508,14 +521,27 @@ class HousePurchasePaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewS
     ordering_fields = ["id", "date", "house_purchase__owner_name", "project__name", "amount_uzs"]
 
     def get_queryset(self):
-        qs = HousePurchasePayment.objects.select_related("project", "house_purchase", "created_by").all()
+        qs = HousePurchasePayment.objects.select_related("project", "house_purchase", "created_by", "doc_group").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         obj = create_house_purchase_payment(serializer.validated_data, request.user)
+        from apps.warehouse.document_service import create_posted_group_for_records
+
+        create_posted_group_for_records(
+            doc_type="HOUSE_PAYMENT",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[obj],
+            user=request.user,
+        )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        return execute_batch_create(self, request, {}, create_house_purchase_payment, doc_type="HOUSE_PAYMENT")
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -546,7 +572,7 @@ class ApartmentAllowanceViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet
     ordering_fields = ["id", "date", "recipient_name", "period_month", "project__name", "amount_uzs"]
 
     def get_queryset(self):
-        qs = ApartmentAllowance.objects.select_related("project", "house_purchase", "created_by").all()
+        qs = ApartmentAllowance.objects.select_related("project", "house_purchase", "created_by", "doc_group").all()
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
 
     def list(self, request, *args, **kwargs):
@@ -571,7 +597,20 @@ class ApartmentAllowanceViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         obj = create_apartment_allowance(serializer.validated_data, request.user)
+        from apps.warehouse.document_service import create_posted_group_for_records
+
+        create_posted_group_for_records(
+            doc_type="ALLOWANCE",
+            header_data=dict(request.data) if isinstance(request.data, dict) else {},
+            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+            records=[obj],
+            user=request.user,
+        )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"])
+    def batch(self, request):
+        return execute_batch_create(self, request, {}, create_apartment_allowance, doc_type="ALLOWANCE")
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
@@ -895,6 +934,9 @@ class GlobalSearchView(APIView):
             "PAYROLL": "payroll",
             "EXTRA": "payroll",
             "REVENUE": "revenue",
+            "HOUSE_PURCHASE": "housing",
+            "HOUSE_PAYMENT": "housing",
+            "ALLOWANCE": "housing",
         }
         items: list[dict] = []
 

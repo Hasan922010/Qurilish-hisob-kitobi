@@ -410,6 +410,9 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
         "PAYROLL": "payrolls",
         "EXTRA": "project_expenses",
         "REVENUE": "project_revenues",
+        "HOUSE_PURCHASE": "house_purchases",
+        "HOUSE_PAYMENT": "house_payments",
+        "ALLOWANCE": "apartment_allowances",
     }
 
     def _active_children(self, obj):
@@ -447,6 +450,8 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
                     total += (c.quantity * c.unit_cost_snapshot).quantize(Decimal("0.01"))
                 elif obj.doc_type == "PAYROLL":
                     total += c.paid_amount_uzs or c.accrued_amount_uzs
+                elif obj.doc_type == "HOUSE_PURCHASE":
+                    total += c.agreed_price_uzs
                 else:
                     total += c.amount_uzs
             return f"{total:.2f}"
@@ -454,14 +459,18 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
         cur = (obj.header_payload or {}).get("currency") or "UZS"
         mul = Decimal("1.00") if cur == "UZS" else rate
         for r in obj.rows_payload or []:
+            row_cur = r.get("currency") or cur
+            row_mul = Decimal("1.00") if row_cur == "UZS" else Decimal(str(r.get("exchange_rate") or rate or "1"))
             if obj.doc_type == "INCOME":
                 q = Decimal(str(r.get("input_quantity") or r.get("quantity") or 0))
                 p = Decimal(str(r.get("input_unit_price") or r.get("unit_price") or 0))
                 total += q * p * mul
             elif obj.doc_type == "PAYROLL":
                 total += Decimal(str(r.get("paid_amount_uzs") or r.get("accrued_amount_uzs") or 0))
+            elif obj.doc_type == "HOUSE_PURCHASE":
+                total += Decimal(str(r.get("agreed_price") or 0)) * row_mul
             else:
-                total += Decimal(str(r.get("amount") or 0)) * mul
+                total += Decimal(str(r.get("amount") or 0)) * row_mul
         return f"{total:.2f}"
 
     def get_items_summary(self, obj):
@@ -479,6 +488,12 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
                     lbl = c.worker_or_brigade_name
                 elif obj.doc_type == "EXTRA":
                     lbl = c.title
+                elif obj.doc_type == "HOUSE_PURCHASE":
+                    lbl = f"{c.owner_name} ({c.house_address})"
+                elif obj.doc_type == "HOUSE_PAYMENT":
+                    lbl = c.house_purchase.owner_name
+                elif obj.doc_type == "ALLOWANCE":
+                    lbl = f"{c.recipient_name} ({c.period_month})" if c.period_month else c.recipient_name
                 else:
                     lbl = c.payer_name
                 if lbl and lbl not in names:

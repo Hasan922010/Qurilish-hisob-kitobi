@@ -2525,6 +2525,101 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(gs.status_code, status.HTTP_200_OK)
         self.assertTrue(any(item["kind"] == "income" for item in gs.data["results"]))
 
+    def test_housing_batch_document_group_search_and_merge_migration(self):
+        self._auth(self.superadmin)
+        res = self.client.post(
+            "/api/finance/apartment-allowances/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-13",
+                "items": [
+                    {
+                        "project": self.proj_a.id,
+                        "recipient_name": "Karimov Dilshod",
+                        "period_month": "2026-12",
+                        "amount": "2000000.00",
+                        "currency": "UZS",
+                        "exchange_rate": "1.00",
+                        "payment_method": "CASH",
+                        "date": "2026-12-13",
+                    },
+                    {
+                        "project": self.proj_a.id,
+                        "recipient_name": "Xolmatov Aziz",
+                        "period_month": "2026-12",
+                        "amount": "1500000.00",
+                        "currency": "UZS",
+                        "exchange_rate": "1.00",
+                        "payment_method": "CASH",
+                        "date": "2026-12-13",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+        self.assertEqual(res.data["count"], 2)
+        self.assertTrue(res.data["doc_number"].startswith("KP-2026-"))
+
+        search_res = self.client.get(
+            "/api/warehouse/documents/", {"doc_type": "ALLOWANCE", "search": "Karimov"}
+        )
+        self.assertEqual(search_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(search_res.data["count"], 1)
+        self.assertEqual(search_res.data["results"][0]["rows_count"], 2)
+        self.assertEqual(search_res.data["results"][0]["total_sum_uzs"], "3500000.00")
+
+        # Simulate split legacy backfill groups created within 2 seconds and verify merge migration combines them
+        import importlib
+        from django.apps import apps
+        from apps.finance.models import ProjectExpense
+        from apps.warehouse.models import DocumentGroup
+
+        g1 = DocumentGroup.objects.create(
+            doc_type="EXTRA",
+            doc_number="XR-2026-9001",
+            status="POSTED",
+            project=self.proj_a,
+            date="2026-12-12",
+            header_payload={"currency": "UZS", "payment_method": "CASH"},
+            rows_payload=[],
+            created_by=self.superadmin,
+        )
+        g2 = DocumentGroup.objects.create(
+            doc_type="EXTRA",
+            doc_number="XR-2026-9002",
+            status="POSTED",
+            project=self.proj_a,
+            date="2026-12-12",
+            header_payload={"currency": "UZS", "payment_method": "CASH"},
+            rows_payload=[],
+            created_by=self.superadmin,
+        )
+        ProjectExpense.objects.create(
+            doc_group=g1,
+            project=self.proj_a,
+            category="FOOD",
+            title="Non",
+            amount=Decimal("20000.00"),
+            date="2026-12-12",
+            created_by=self.superadmin,
+        )
+        ProjectExpense.objects.create(
+            doc_group=g2,
+            project=self.proj_a,
+            category="FOOD",
+            title="Sabzi",
+            amount=Decimal("30000.00"),
+            date="2026-12-12",
+            created_by=self.superadmin,
+        )
+        mig = importlib.import_module("apps.warehouse.migrations.0008_merge_backfill_and_backfill_housing")
+        mig._merge_and_backfill(apps, None)
+        self.assertTrue(DocumentGroup.objects.filter(pk=g1.pk).exists())
+        self.assertFalse(DocumentGroup.objects.filter(pk=g2.pk).exists())
+        self.assertEqual(ProjectExpense.objects.filter(doc_group=g1).count(), 2)
+
+
 
 
 

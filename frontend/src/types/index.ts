@@ -338,6 +338,9 @@ export interface ProjectRevenue {
 
 export interface HousePurchase {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   owner_name: string;
@@ -377,6 +380,9 @@ export interface ApartmentAllowanceResponse extends Paginated<ApartmentAllowance
 
 export interface HousePurchasePayment {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   house_purchase: number;
@@ -396,6 +402,9 @@ export interface HousePurchasePayment {
 
 export interface ApartmentAllowance {
   id: number;
+  doc_group?: number | null;
+  doc_number?: string;
+  doc_status?: string;
   project: number;
   project_name: string;
   house_purchase: number | null;
@@ -721,6 +730,8 @@ export interface CategorySummaryResponse {
 export interface DailyExpenseItem {
   id: string;
   raw_id: number;
+  doc_group?: number | null;
+  doc_number?: string;
   source_type:
     | "SUPPLIER_PAYMENT"
     | "WORKER_PAYROLL"
@@ -783,7 +794,17 @@ export interface Paginated<T> {
 
 export interface DocumentGroup {
   id: number;
-  doc_type: "INCOME" | "EXPENSE" | "TRANSFER" | "PAYMENT" | "PAYROLL" | "EXTRA" | "REVENUE";
+  doc_type:
+    | "INCOME"
+    | "EXPENSE"
+    | "TRANSFER"
+    | "PAYMENT"
+    | "PAYROLL"
+    | "EXTRA"
+    | "REVENUE"
+    | "HOUSE_PURCHASE"
+    | "HOUSE_PAYMENT"
+    | "ALLOWANCE";
   doc_number: string;
   status: "DRAFT" | "POSTED" | "CANCELLED";
   project: number | null;

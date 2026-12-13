@@ -597,11 +597,16 @@ export function MaterialCategoryPage() {
               {incomes.map((row) => (
                 <tr
                   key={row.id}
-                  onDoubleClick={() => navigate(`/operator-desk?tab=income&doc=${row.id}`)}
+                  onDoubleClick={() =>
+                    navigate(`/operator-desk?tab=income&${row.doc_group ? `doc_group=${row.doc_group}` : `doc=${row.id}`}`)
+                  }
                   className={`cursor-pointer ${row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
                 >
                   <td className="whitespace-nowrap">
                     <div className="tabular-nums font-medium">{row.date}</div>
+                    {row.doc_number && (
+                      <div className="font-mono text-[10.5px] text-[#0B5C2F] font-semibold">{row.doc_number}</div>
+                    )}
                     {row.invoice_number && (
                       <div className="text-[11px] text-slate-600">№ {row.invoice_number}</div>
                     )}
@@ -703,11 +708,18 @@ export function MaterialCategoryPage() {
               {expenses.map((row, idx) => (
                 <tr
                   key={row.id}
-                  onDoubleClick={() => navigate(`/operator-desk?tab=expense&doc=${row.id}`)}
+                  onDoubleClick={() =>
+                    navigate(`/operator-desk?tab=expense&${row.doc_group ? `doc_group=${row.doc_group}` : `doc=${row.id}`}`)
+                  }
                   className={`cursor-pointer ${row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
                 >
                   <td>{idx + 1}</td>
-                  <td className="tabular-nums">{row.date}</td>
+                  <td className="tabular-nums">
+                    {row.date}
+                    {row.doc_number && (
+                      <div className="font-mono text-[10.5px] text-[#0B5C2F] font-semibold">{row.doc_number}</div>
+                    )}
+                  </td>
                   <td>{row.project_name}</td>
                   <td className="font-medium">{row.material_name}</td>
                   <td className="num-cell">
@@ -783,11 +795,18 @@ export function MaterialCategoryPage() {
               {transfers.map((row, idx) => (
                 <tr
                   key={row.id}
-                  onDoubleClick={() => navigate(`/operator-desk?tab=transfer&doc=${row.id}`)}
+                  onDoubleClick={() =>
+                    navigate(`/operator-desk?tab=transfer&${row.doc_group ? `doc_group=${row.doc_group}` : `doc=${row.id}`}`)
+                  }
                   className={`cursor-pointer ${row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
                 >
                   <td>{idx + 1}</td>
-                  <td className="tabular-nums">{row.date}</td>
+                  <td className="tabular-nums">
+                    {row.date}
+                    {row.doc_number && (
+                      <div className="font-mono text-[10.5px] text-[#0B5C2F] font-semibold">{row.doc_number}</div>
+                    )}
+                  </td>
                   <td>{row.from_project_name}</td>
                   <td className="font-medium text-[#107C41]">{row.to_project_name}</td>
                   <td>{row.material_name}</td>
@@ -859,11 +878,18 @@ export function MaterialCategoryPage() {
               {payments.map((row, idx) => (
                 <tr
                   key={row.id}
-                  onDoubleClick={() => navigate(`/operator-desk?tab=payment&doc=${row.id}`)}
+                  onDoubleClick={() =>
+                    navigate(`/operator-desk?tab=payment&${row.doc_group ? `doc_group=${row.doc_group}` : `doc=${row.id}`}`)
+                  }
                   className={`cursor-pointer ${row.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
                 >
                   <td>{idx + 1}</td>
-                  <td className="tabular-nums">{row.date}</td>
+                  <td className="tabular-nums">
+                    {row.date}
+                    {row.doc_number && (
+                      <div className="font-mono text-[10.5px] text-[#0B5C2F] font-semibold">{row.doc_number}</div>
+                    )}
+                  </td>
                   <td>{row.project_name}</td>
                   <td className="font-medium">{row.supplier_name}</td>
                   <td>{paymentMethodLabel(row.payment_method)}</td>

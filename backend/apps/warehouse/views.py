@@ -526,7 +526,24 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
     serializer_class = DocumentGroupSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = DocumentGroupFilter
-    search_fields = ["doc_number", "notes", "project__name"]
+    search_fields = [
+        "doc_number",
+        "notes",
+        "project__name",
+        "incomes__material__name",
+        "incomes__supplier__name",
+        "incomes__invoice_number",
+        "expenses__material__name",
+        "transfers__material__name",
+        "supplier_payments__supplier__name",
+        "payrolls__worker_or_brigade_name",
+        "project_expenses__title",
+        "project_revenues__payer_name",
+        "house_purchases__owner_name",
+        "house_purchases__house_address",
+        "house_payments__house_purchase__owner_name",
+        "apartment_allowances__recipient_name",
+    ]
     ordering_fields = ["id", "date", "doc_number", "status"]
 
     def get_queryset(self):
@@ -541,6 +558,9 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
                 "payrolls",
                 "project_expenses",
                 "project_revenues",
+                "house_purchases",
+                "house_payments__house_purchase",
+                "apartment_allowances",
             )
             .all()
         )

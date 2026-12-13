@@ -156,17 +156,6 @@ export type SubmitAtomicDocFn = <H extends object, R extends object>(cfg: {
   _headerType?: H;
 }) => Promise<void>;
 
-export type SubmitBatchFn = <T>(
-  rows: T[],
-  isTouched: (r: T) => boolean,
-  validateRow: (r: T, rowNum: number) => string | null,
-  postRow: (r: T, editId?: number | null) => Promise<void>,
-  setter: React.Dispatch<React.SetStateAction<T[]>>,
-  draftKey: string,
-  makeBlank: () => T,
-  successNoun: string
-) => Promise<void>;
-
 export function loadDocDraft<H extends object, R extends object>(
   key: string,
   makeHeader: () => H,
@@ -179,14 +168,6 @@ export function loadDocDraft<H extends object, R extends object>(
       ? value.rows.map((r) => ({ ...makeRow(), ...r }))
       : [makeRow()];
   return { header, rows, restored };
-}
-
-export function loadRowsDraft<T>(key: string, makeDefault: () => T): { rows: T[]; restored: boolean } {
-  const { value, restored } = loadDraft<{ rows?: T[] }>(key, {});
-  if (Array.isArray(value.rows) && value.rows.length > 0) {
-    return { rows: value.rows.map((r) => ({ ...makeDefault(), ...r })), restored };
-  }
-  return { rows: [makeDefault()], restored: false };
 }
 
 export function calcSecondary(qty: string, mat?: Material): string {

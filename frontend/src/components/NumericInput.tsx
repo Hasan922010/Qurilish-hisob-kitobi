@@ -28,11 +28,13 @@ export const NumericInput: React.FC<NumericInputProps> = ({
   max,
   className = "",
   onBlur,
+  onFocus,
   onKeyDown,
   ...rest
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
+  const focusSnapshotRef = useRef<string | null>(null);
   const [caretTick, setCaretTick] = useState(0);
 
   const canonicalValue = value === null || value === undefined ? "" : String(value);
@@ -101,7 +103,25 @@ export const NumericInput: React.FC<NumericInputProps> = ({
     onValueChange(nextCanonical);
   };
 
+  const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+    focusSnapshotRef.current = canonicalValue;
+    e.currentTarget.select();
+    onFocus?.(e);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "F2" && inputRef.current) {
+      e.preventDefault();
+      inputRef.current.select();
+      return;
+    }
+    if (e.key === "Escape" && focusSnapshotRef.current !== null && focusSnapshotRef.current !== canonicalValue) {
+      e.preventDefault();
+      e.stopPropagation();
+      onValueChange(focusSnapshotRef.current);
+      requestAnimationFrame(() => inputRef.current?.select());
+      return;
+    }
     if (e.key === "Backspace" && inputRef.current) {
       const start = inputRef.current.selectionStart;
       const end = inputRef.current.selectionEnd;
@@ -123,6 +143,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
   };
 
   const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    focusSnapshotRef.current = null;
     if (spec.allowDecimal && canonicalValue.endsWith(".")) {
       onValueChange(canonicalValue.slice(0, -1));
     }
@@ -141,6 +162,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
       autoComplete="off"
       value={displayValue}
       onChange={handleChange}
+      onFocus={handleFocus}
       onKeyDown={handleKeyDown}
       onBlur={handleBlur}
       className={mergedClassName}

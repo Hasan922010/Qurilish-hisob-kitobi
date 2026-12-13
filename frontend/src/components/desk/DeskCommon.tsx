@@ -405,7 +405,7 @@ export function OneCHeaderStrip({
       : "lg:grid-cols-3";
 
   return (
-    <div className={`px-3.5 py-2.5 bg-[#F1F5F9] border-b border-[#CBD5E1] grid grid-cols-1 sm:grid-cols-2 ${cols} gap-2.5 items-end`}>
+    <div className={`px-3 py-2 bg-[#F1F5F9] border-b border-[#CBD5E1] grid grid-cols-1 sm:grid-cols-2 ${cols} gap-2 items-end`}>
       <div>
         <label htmlFor={`${idPrefix}-project`} className="block text-[11px] font-semibold text-slate-700 mb-1">
           Loyiha *

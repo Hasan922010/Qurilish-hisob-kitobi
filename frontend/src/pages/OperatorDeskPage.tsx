@@ -1410,12 +1410,12 @@ export function OperatorDeskPage() {
       )}
 
       {viewMode === "form" && currentDocType && !isAnyOpened && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="surface-card px-3 py-1.5 bg-[#F8FAFC] flex flex-wrap items-center justify-start gap-1.5">
           <button
             type="button"
             disabled={saving}
             onClick={handleSaveServerDraft}
-            className="excel-btn-secondary text-[12px] py-1"
+            className="excel-btn-secondary text-[12px]"
           >
             <FileDown className="w-3.5 h-3.5 text-amber-700" aria-hidden="true" />
             <span>Qoralama saqlash</span>
@@ -1423,7 +1423,7 @@ export function OperatorDeskPage() {
           <button
             type="button"
             onClick={handlePrintCurrent}
-            className="excel-btn-secondary text-[12px] py-1"
+            className="excel-btn-secondary text-[12px]"
           >
             <Printer className="w-3.5 h-3.5 text-slate-700" aria-hidden="true" />
             <span>Chop etish</span>

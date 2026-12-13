@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CancelModal } from "../src/components/CancelModal";
 import { CommandPalette } from "../src/components/CommandPalette";
 import { DocPrintModal } from "../src/components/desk/DocPrintModal";
+import { ExcelSheetFrame } from "../src/components/desk/ExcelSheetFrame";
 import { FormaModal, ListShell } from "../src/components/ListShell";
 import { NumericInput } from "../src/components/NumericInput";
 import { PaginationBar } from "../src/components/PaginationBar";
@@ -154,4 +155,33 @@ test("ListShell, FormaModal, and CommandPalette render 1C structure and ARIA con
   assert.match(printHtml, /KR-2026-0001/);
   assert.match(printHtml, /Nakladnoy M-4/);
   assert.match(printHtml, /Beton M350/);
+});
+
+test("ExcelSheetFrame renders 3-zone 1C layout with primary Save action on the left and keyboard hints", () => {
+  const frameHtml = renderToStaticMarkup(
+    <ExcelSheetFrame
+      title="Mahsulot kirimi"
+      rowCount={3}
+      readyCount={2}
+      saving={false}
+      error=""
+      onAddRow={() => {}}
+      onClear={() => {}}
+      onBackToList={() => {}}
+      onSubmit={() => {}}
+    >
+      <tbody>
+        <tr><td>1</td></tr>
+      </tbody>
+    </ExcelSheetFrame>
+  );
+  const saveIdx = frameHtml.indexOf('type="submit"');
+  const addRowIdx = frameHtml.indexOf("Qator");
+  assert.ok(saveIdx > 0 && addRowIdx > saveIdx, "Primary Saqlash button must appear before Qator on far left");
+  assert.match(frameHtml, /sticky top-0/);
+  assert.match(frameHtml, /sticky bottom-0/);
+  assert.match(frameHtml, /Insert/);
+  assert.match(frameHtml, /F2/);
+  assert.match(frameHtml, /F4/);
+  assert.match(frameHtml, /Ctrl\+Del/);
 });

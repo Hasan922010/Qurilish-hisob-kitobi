@@ -148,6 +148,16 @@ export function SearchableSelect({
         onClick={() => !disabled && setOpen((o) => !o)}
         onKeyDown={(e) => {
           if (disabled) return;
+          if (e.key === "F4") {
+            e.preventDefault();
+            if (onCreateNew) {
+              setOpen(false);
+              onCreateNew("");
+            } else {
+              setOpen(true);
+            }
+            return;
+          }
           if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             setOpen(true);
@@ -183,7 +193,7 @@ export function SearchableSelect({
               width: coords.width,
               zIndex: 9999,
             }}
-            className="bg-white border border-[#94A3B8] rounded-[6px] shadow-lg overflow-hidden"
+            className="bg-white border border-[#94A3B8] rounded-[3px] shadow-lg overflow-hidden"
           >
             <div className="p-1.5 border-b border-[#E2E8F0] bg-[#F8FAFC] flex items-center gap-1.5">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
@@ -211,6 +221,11 @@ export function SearchableSelect({
                     e.preventDefault();
                     setOpen(false);
                     triggerRef.current?.focus();
+                  } else if (e.key === "F4" && onCreateNew) {
+                    e.preventDefault();
+                    const q = query.trim();
+                    setOpen(false);
+                    onCreateNew(q);
                   } else if (e.key === "Tab") {
                     setOpen(false);
                   }
@@ -244,9 +259,9 @@ export function SearchableSelect({
                       aria-selected={isSelected}
                       onMouseEnter={() => setActiveIdx(idx)}
                       onClick={() => commit(opt.value)}
-                      className={`w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors ${
+                      className={`w-full text-left px-2.5 py-1 flex items-center justify-between gap-2 transition-none ${
                         isActive
-                          ? "bg-[#E6F4EA] text-[#0F5132]"
+                          ? "bg-amber-50 text-slate-900 font-medium"
                           : isSelected
                           ? "bg-slate-100 font-semibold text-slate-900"
                           : "text-slate-800 hover:bg-slate-50"

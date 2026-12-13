@@ -67,6 +67,7 @@ export function DeskRecentSheet({
   });
   const [showCancelled, setShowCancelled] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
+  const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
   const [cancelTarget, setCancelTarget] = useState<{ endpoint: string; title: string } | null>(null);
   const [cancelErr, setCancelErr] = useState("");
 
@@ -138,9 +139,45 @@ export function DeskRecentSheet({
 
   const rows = (data?.results ?? []) as { id: number }[];
   const safeSelectedIdx = selectedIdx >= 0 && selectedIdx < rows.length ? selectedIdx : -1;
+  const activeSelection = selectedIndices.filter((i) => i >= 0 && i < rows.length);
+  const selectedSum = activeSelection.reduce((acc, idx) => {
+    const r = rows[idx] as Record<string, unknown> | undefined;
+    if (!r || r.is_cancelled) return acc;
+    const raw = docType
+      ? r.total_sum_uzs
+      : viewKey === "housing:house_purchase"
+      ? r.agreed_price_uzs
+      : r.amount_uzs;
+    return acc + Number(raw ?? 0);
+  }, 0);
+
+  const selectRowRange = (from: number, to: number) => {
+    const lo = Math.min(from, to);
+    const hi = Math.max(from, to);
+    const range: number[] = [];
+    for (let k = lo; k <= hi; k++) range.push(k);
+    setSelectedIndices(range);
+  };
+
+  const handleRowClick = (idx: number, e: React.MouseEvent) => {
+    if (e.shiftKey && safeSelectedIdx >= 0) {
+      selectRowRange(safeSelectedIdx, idx);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      setSelectedIndices((prev) =>
+        prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]
+      );
+      setSelectedIdx(idx);
+      return;
+    }
+    setSelectedIdx(idx);
+    setSelectedIndices([idx]);
+  };
 
   useEffect(() => {
     setSelectedIdx(-1);
+    setSelectedIndices([]);
   }, [viewKey, page, search, showCancelled, selectedProjectId]);
 
   useEffect(() => {
@@ -154,10 +191,22 @@ export function DeskRecentSheet({
       if (rows.length === 0) return;
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSelectedIdx((i) => Math.min(rows.length - 1, i < 0 ? 0 : i + 1));
+        const next = Math.min(rows.length - 1, safeSelectedIdx < 0 ? 0 : safeSelectedIdx + 1);
+        if (e.shiftKey && safeSelectedIdx >= 0) {
+          setSelectedIndices((prev) => (prev.includes(next) ? prev : [...prev, next]));
+        } else {
+          setSelectedIndices([next]);
+        }
+        setSelectedIdx(next);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedIdx((i) => Math.max(0, i < 0 ? 0 : i - 1));
+        const next = Math.max(0, safeSelectedIdx < 0 ? 0 : safeSelectedIdx - 1);
+        if (e.shiftKey && safeSelectedIdx >= 0) {
+          setSelectedIndices((prev) => (prev.includes(next) ? prev : [...prev, next]));
+        } else {
+          setSelectedIndices([next]);
+        }
+        setSelectedIdx(next);
       } else if (e.key === "Enter" && safeSelectedIdx >= 0) {
         e.preventDefault();
         const item = rows[safeSelectedIdx];
@@ -284,7 +333,7 @@ export function DeskRecentSheet({
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="overflow-auto max-h-[68vh]">
         {Boolean(docType) && (() => {
           const list = rows as DocumentGroup[];
           const sum = list.filter((r) => !r.is_cancelled).reduce((a, b) => a + Number(b.total_sum_uzs ?? 0), 0);
@@ -310,9 +359,11 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onClick={() => setSelectedIdx(i)}
+                    onClick={(e) => handleRowClick(i, e)}
                     onDoubleClick={() => onOpenGroupDoc?.(r.id)}
-                    className={`${onOpenGroupDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    className={`${onOpenGroupDoc ? "cursor-pointer " : ""}${
+                      safeSelectedIdx === i || activeSelection.includes(i) ? "row-selected " : ""
+                    }${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="font-mono font-bold text-[#0B5C2F] whitespace-nowrap">{r.doc_number}</td>
@@ -407,9 +458,11 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onClick={() => setSelectedIdx(i)}
+                    onClick={(e) => handleRowClick(i, e)}
                     onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${
+                      safeSelectedIdx === i || activeSelection.includes(i) ? "row-selected " : ""
+                    }${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -461,9 +514,11 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onClick={() => setSelectedIdx(i)}
+                    onClick={(e) => handleRowClick(i, e)}
                     onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${
+                      safeSelectedIdx === i || activeSelection.includes(i) ? "row-selected " : ""
+                    }${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -513,9 +568,11 @@ export function DeskRecentSheet({
                 {list.map((r, i) => (
                   <tr
                     key={r.id}
-                    onClick={() => setSelectedIdx(i)}
+                    onClick={(e) => handleRowClick(i, e)}
                     onDoubleClick={() => onOpenDoc?.(r.id)}
-                    className={`${onOpenDoc ? "cursor-pointer " : ""}${safeSelectedIdx === i ? "row-selected " : ""}${r.is_cancelled ? "row-cancelled" : ""}`}
+                    className={`${onOpenDoc ? "cursor-pointer " : ""}${
+                      safeSelectedIdx === i || activeSelection.includes(i) ? "row-selected " : ""
+                    }${r.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="excel-row-num">{(page - 1) * 25 + i + 1}</td>
                     <td className="whitespace-nowrap tabular-nums">{r.date}</td>
@@ -543,6 +600,17 @@ export function DeskRecentSheet({
         })()}
 
       </div>
+
+      {activeSelection.length > 0 && (
+        <div className="px-3 py-1 bg-amber-50 border-t border-[#CBD5E1] flex items-center justify-between text-[12px] text-slate-800">
+          <span className="font-semibold tabular-nums">
+            Tanlangan: {activeSelection.length} | Jami: {formatMoney(selectedSum)} so&apos;m
+          </span>
+          <span className="text-[11px] text-slate-500 hidden sm:inline">
+            Shift+Bosish / Ctrl+Bosish — ko&apos;p qatorli hisoblash · Enter — ochish · Insert — yangi hujjat
+          </span>
+        </div>
+      )}
 
       <PaginationBar page={page} pageSize={25} totalCount={data?.count ?? 0} onPageChange={setPage} />
 

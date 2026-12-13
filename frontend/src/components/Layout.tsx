@@ -337,7 +337,7 @@ export function Layout() {
   );
 
   return (
-    <div className="min-h-screen flex bg-[#F6F7F9] text-slate-900">
+    <div className="min-h-screen flex bg-[#F3F4F6] text-slate-900">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-[#107C41] focus:text-white focus:px-3 focus:py-2 focus:rounded-[5px] focus:text-[13px] focus:font-semibold"

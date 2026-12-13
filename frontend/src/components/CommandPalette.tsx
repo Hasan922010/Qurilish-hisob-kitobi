@@ -117,6 +117,8 @@ export function CommandPalette({
           <Search className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
           <input
             ref={inputRef}
+            id="command-palette-search"
+            name="command_palette_search"
             type="text"
             value={query}
             onChange={(e) => {

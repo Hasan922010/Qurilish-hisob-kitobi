@@ -1073,8 +1073,10 @@ export function MaterialCategoryPage() {
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11.5px] font-semibold mb-1">Loyiha *</label>
+              <label htmlFor="ret-project" className="block text-[11.5px] font-semibold mb-1">Loyiha *</label>
               <select
+                id="ret-project"
+                name="ret_project"
                 required
                 value={retForm.project}
                 onChange={(e) => setRetForm({ ...retForm, project: e.target.value })}
@@ -1088,8 +1090,10 @@ export function MaterialCategoryPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold mb-1">Sana *</label>
+              <label htmlFor="ret-date" className="block text-[11.5px] font-semibold mb-1">Sana *</label>
               <input
+                id="ret-date"
+                name="ret_date"
                 type="date"
                 required
                 value={retForm.date}
@@ -1098,8 +1102,10 @@ export function MaterialCategoryPage() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold mb-1">Material *</label>
+              <label htmlFor="ret-material" className="block text-[11.5px] font-semibold mb-1">Material *</label>
               <select
+                id="ret-material"
+                name="ret_material"
                 required
                 value={retForm.material}
                 onChange={(e) => setRetForm({ ...retForm, material: e.target.value })}
@@ -1114,8 +1120,10 @@ export function MaterialCategoryPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold mb-1">Yetkazib beruvchi *</label>
+              <label htmlFor="ret-supplier" className="block text-[11.5px] font-semibold mb-1">Yetkazib beruvchi *</label>
               <select
+                id="ret-supplier"
+                name="ret_supplier"
                 required
                 value={retForm.supplier}
                 onChange={(e) => setRetForm({ ...retForm, supplier: e.target.value })}
@@ -1149,8 +1157,10 @@ export function MaterialCategoryPage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[11.5px] font-semibold mb-1">Hisob-kitob usuli *</label>
+              <label htmlFor="ret-refund-method" className="block text-[11.5px] font-semibold mb-1">Hisob-kitob usuli *</label>
               <select
+                id="ret-refund-method"
+                name="ret_refund_method"
                 value={retForm.refund_method}
                 onChange={(e) =>
                   setRetForm({
@@ -1166,8 +1176,10 @@ export function MaterialCategoryPage() {
               </select>
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[11.5px] font-semibold mb-1">Izoh</label>
+              <label htmlFor="ret-notes" className="block text-[11.5px] font-semibold mb-1">Izoh</label>
               <input
+                id="ret-notes"
+                name="ret_notes"
                 type="text"
                 value={retForm.notes}
                 onChange={(e) => setRetForm({ ...retForm, notes: e.target.value })}
@@ -1201,8 +1213,10 @@ export function MaterialCategoryPage() {
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11.5px] font-semibold mb-1">Loyiha *</label>
+              <label htmlFor="audit-project" className="block text-[11.5px] font-semibold mb-1">Loyiha *</label>
               <select
+                id="audit-project"
+                name="audit_project"
                 required
                 value={auditForm.project}
                 onChange={(e) => setAuditForm({ ...auditForm, project: e.target.value })}
@@ -1216,8 +1230,10 @@ export function MaterialCategoryPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold mb-1">Sana *</label>
+              <label htmlFor="audit-date" className="block text-[11.5px] font-semibold mb-1">Sana *</label>
               <input
+                id="audit-date"
+                name="audit_date"
                 type="date"
                 required
                 value={auditForm.date}
@@ -1226,8 +1242,10 @@ export function MaterialCategoryPage() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold mb-1">Material *</label>
+              <label htmlFor="audit-material" className="block text-[11.5px] font-semibold mb-1">Material *</label>
               <select
+                id="audit-material"
+                name="audit_material"
                 required
                 value={auditForm.material}
                 onChange={(e) => setAuditForm({ ...auditForm, material: e.target.value })}
@@ -1252,8 +1270,10 @@ export function MaterialCategoryPage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[11.5px] font-semibold mb-1">Dalolatnoma izohi</label>
+              <label htmlFor="audit-notes" className="block text-[11.5px] font-semibold mb-1">Dalolatnoma izohi</label>
               <input
+                id="audit-notes"
+                name="audit_notes"
                 type="text"
                 value={auditForm.notes}
                 onChange={(e) => setAuditForm({ ...auditForm, notes: e.target.value })}

@@ -561,6 +561,8 @@ export function DeskWarehouseSheets({
                 </td>
                 <td>
                   <input
+                    id={`exp-block-${idx}`}
+                    name={`exp-block-${idx}`}
                     aria-label={`Blok / Qavat (${idx + 1}-qator)`}
                     type="text"
                     placeholder="A-blok, 5-qavat"

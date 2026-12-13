@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -114,6 +114,8 @@ export function QuickCatalogModal({
     standard_length_m: "",
   }));
 
+  const modalRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
     setErr("");
@@ -145,11 +147,24 @@ export function QuickCatalogModal({
 
   useEffect(() => {
     if (!open) return;
+    const timer = window.setTimeout(() => {
+      const el = modalRef.current?.querySelector<HTMLElement>(
+        "input:not([type=hidden]), select, textarea, button"
+      );
+      el?.focus();
+    }, 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey, true);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -266,8 +281,15 @@ export function QuickCatalogModal({
 
   const modalContent = (
     <div
+      ref={modalRef}
       className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
-      onKeyDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onClose();
+        }
+        e.stopPropagation();
+      }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

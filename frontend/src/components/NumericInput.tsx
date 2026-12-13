@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   NUMERIC_MODE_SPECS,
   countSignificantBeforeCaret,
@@ -30,8 +30,11 @@ export const NumericInput: React.FC<NumericInputProps> = ({
   onBlur,
   onFocus,
   onKeyDown,
+  id,
+  name,
   ...rest
 }) => {
+  const autoId = useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
   const focusSnapshotRef = useRef<string | null>(null);
@@ -157,6 +160,8 @@ export const NumericInput: React.FC<NumericInputProps> = ({
   return (
     <input
       ref={inputRef}
+      id={id ?? autoId}
+      name={name ?? autoId}
       type="text"
       inputMode={spec.inputMode}
       autoComplete="off"

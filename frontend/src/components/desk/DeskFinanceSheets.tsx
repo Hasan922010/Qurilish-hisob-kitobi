@@ -365,6 +365,8 @@ export function DeskFinanceSheets({
                 </td>
                 <td>
                   <input
+                    id={`pr-work-${idx}`}
+                    name={`pr-work-${idx}`}
                     aria-label={`Bajarilgan ish (${idx + 1}-qator)`}
                     type="text"
                     placeholder="G'isht terish..."
@@ -541,6 +543,8 @@ export function DeskFinanceSheets({
                 </td>
                 <td>
                   <input
+                    id={`ext-title-${idx}`}
+                    name={`ext-title-${idx}`}
                     aria-label={`Xarajat nomi (${idx + 1}-qator)`}
                     type="text"
                     placeholder="Avtokran ijarasi..."
@@ -669,6 +673,8 @@ export function DeskFinanceSheets({
               <td className="excel-row-num">{idx + 1}</td>
               <td>
                 <select
+                  id={`rev-source-${idx}`}
+                  name={`rev-source-${idx}`}
                   aria-label={`Tushum manbai (${idx + 1}-qator)`}
                   value={row.source_type}
                   onChange={(e) => revOps.updateRow(idx, { source_type: e.target.value })}
@@ -682,6 +688,8 @@ export function DeskFinanceSheets({
               </td>
               <td>
                 <input
+                  id={`rev-payer-${idx}`}
+                  name={`rev-payer-${idx}`}
                   aria-label={`To'lovchi (${idx + 1}-qator)`}
                   type="text"
                   placeholder="F.I.Sh / Investor *"
@@ -692,6 +700,8 @@ export function DeskFinanceSheets({
               </td>
               <td>
                 <input
+                  id={`rev-apt-${idx}`}
+                  name={`rev-apt-${idx}`}
                   aria-label={`Kvartira / Shartnoma (${idx + 1}-qator)`}
                   type="text"
                   placeholder="B-blok, 7-qavat, 38-kv"

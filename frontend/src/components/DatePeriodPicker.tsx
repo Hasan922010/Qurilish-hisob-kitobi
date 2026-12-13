@@ -112,7 +112,7 @@ export function DatePeriodPicker({
       <button
         ref={triggerRef}
         type="button"
-        aria-label={ariaLabel}
+        aria-label={`${formatPeriodSummary(value, today)} — ${ariaLabel}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? dialogId : undefined}
@@ -158,7 +158,17 @@ export function DatePeriodPicker({
               <button
                 key={m.mode}
                 type="button"
-                onClick={() => onChange(buildPeriod(m.mode, anchor))}
+                onClick={() => {
+                  const todayInsideActive =
+                    !value.dateFrom ||
+                    !value.dateTo ||
+                    (today >= value.dateFrom && today <= value.dateTo);
+                  const nextAnchor =
+                    (m.mode === "day" || m.mode === "week") && todayInsideActive
+                      ? today
+                      : anchor;
+                  onChange(buildPeriod(m.mode, nextAnchor));
+                }}
                 className={`py-1 px-1 text-[11px] font-semibold rounded-[3px] transition-none ${
                   value.mode === m.mode
                     ? "bg-[#107C41] text-white"
@@ -176,6 +186,8 @@ export function DatePeriodPicker({
               <label className="block text-[11px] font-semibold text-slate-700">
                 Kunni tanlang
                 <input
+                  id={`${dialogId}-day`}
+                  name="period_day"
                   type="date"
                   value={anchor}
                   onChange={(e) => e.target.value && onChange(buildPeriod("day", e.target.value))}
@@ -206,6 +218,8 @@ export function DatePeriodPicker({
               <label className="block text-[11px] font-semibold text-slate-700">
                 Hafta ichidan istalgan kunni tanlang (Du–Ya)
                 <input
+                  id={`${dialogId}-week`}
+                  name="period_week"
                   type="date"
                   value={anchor}
                   onChange={(e) => e.target.value && onChange(buildPeriod("week", e.target.value))}
@@ -236,6 +250,8 @@ export function DatePeriodPicker({
               <label className="block text-[11px] font-semibold text-slate-700">
                 Oyni tanlang
                 <input
+                  id={`${dialogId}-month`}
+                  name="period_month"
                   type="month"
                   value={anchor.slice(0, 7)}
                   onChange={(e) => e.target.value && onChange(buildPeriod("month", `${e.target.value}-01`))}
@@ -266,6 +282,8 @@ export function DatePeriodPicker({
               <label className="block text-[11px] font-semibold text-slate-700">
                 Yilni tanlang
                 <select
+                  id={`${dialogId}-year`}
+                  name="period_year"
                   value={currentYear}
                   onChange={(e) => onChange(buildPeriod("year", `${e.target.value}-01-01`))}
                   className="excel-input w-full mt-1 bg-white"
@@ -301,6 +319,8 @@ export function DatePeriodPicker({
               <label className="block text-[11px] font-semibold text-slate-700">
                 Dan:
                 <input
+                  id={`${dialogId}-from`}
+                  name="period_from"
                   type="date"
                   value={value.dateFrom}
                   onChange={(e) => onChange({ mode: "range", dateFrom: e.target.value, dateTo: value.dateTo })}
@@ -310,6 +330,8 @@ export function DatePeriodPicker({
               <label className="block text-[11px] font-semibold text-slate-700">
                 Gacha:
                 <input
+                  id={`${dialogId}-to`}
+                  name="period_to"
                   type="date"
                   value={value.dateTo}
                   onChange={(e) => onChange({ mode: "range", dateFrom: value.dateFrom, dateTo: e.target.value })}

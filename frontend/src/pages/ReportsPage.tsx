@@ -366,6 +366,8 @@ export function ReportsPage() {
               <td className="font-semibold">8. Solishtirma dalolatnoma (Akt sverki)</td>
               <td className="space-x-1.5">
                 <select
+                  id="report-akt-supplier"
+                  name="report_akt_supplier"
                   aria-label="Yetkazib beruvchi bo'yicha akt sverki"
                   value={supplierId}
                   onChange={(e) => {
@@ -382,6 +384,8 @@ export function ReportsPage() {
                   ))}
                 </select>
                 <select
+                  id="report-akt-brigade"
+                  name="report_akt_brigade"
                   aria-label="Brigada bo'yicha akt sverki"
                   value={brigadeId}
                   onChange={(e) => {
@@ -456,6 +460,8 @@ export function ReportsPage() {
               <td className="font-semibold">9. Kassa kitobi (PKO / RKO registri)</td>
               <td>
                 <select
+                  id="report-kassa-method"
+                  name="report_kassa_method"
                   aria-label="Kassa usuli"
                   value={kassaMethod}
                   onChange={(e) => setKassaMethod(e.target.value)}

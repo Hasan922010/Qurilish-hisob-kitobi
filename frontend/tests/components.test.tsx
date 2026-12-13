@@ -197,6 +197,7 @@ test("DatePeriodPicker renders weekly/monthly/yearly/day summary and stepper con
     />
   );
   assert.match(html, /Hafta: 07\.12 – 13\.12\.2026/);
+  assert.match(html, /aria-label="Hafta: 07\.12 – 13\.12\.2026 — Davr va kalendar tanlash"/);
   assert.match(html, /aria-haspopup="dialog"/);
   assert.match(html, /aria-label="Oldingi davr"/);
   assert.match(html, /aria-label="Keyingi davr"/);

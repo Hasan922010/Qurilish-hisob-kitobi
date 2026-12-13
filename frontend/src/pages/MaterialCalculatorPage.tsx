@@ -584,6 +584,8 @@ export function MaterialCalculatorPage() {
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             <select
+              id="calc-catalog-category-filter"
+              name="calc_catalog_category"
               aria-label="Kategoriya bo'yicha filtr"
               value={catFilter}
               onChange={(e) => setCatFilter(e.target.value)}
@@ -599,6 +601,8 @@ export function MaterialCalculatorPage() {
             <div className="relative min-w-[200px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" aria-hidden="true" />
               <input
+                id="calc-catalog-search"
+                name="calc_catalog_search"
                 type="text"
                 aria-label="Material bazasidan qidirish"
                 placeholder="Nomi yoki xususiyati..."

@@ -148,17 +148,7 @@ export function SearchableSelect({
         onClick={() => !disabled && setOpen((o) => !o)}
         onKeyDown={(e) => {
           if (disabled) return;
-          if (e.key === "F4") {
-            e.preventDefault();
-            if (onCreateNew) {
-              setOpen(false);
-              onCreateNew("");
-            } else {
-              setOpen(true);
-            }
-            return;
-          }
-          if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+          if (e.key === "F4" || e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             setOpen(true);
           }

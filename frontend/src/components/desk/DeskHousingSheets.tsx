@@ -165,6 +165,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <input
+                    id={`hp-owner-${idx}`}
+                    name={`hp-owner-${idx}`}
                     aria-label={`Uy egasi (${idx + 1}-qator)`}
                     type="text"
                     placeholder="F.I.Sh *"
@@ -185,6 +187,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <input
+                    id={`hp-addr-${idx}`}
+                    name={`hp-addr-${idx}`}
                     aria-label={`Uy manzili (${idx + 1}-qator)`}
                     type="text"
                     placeholder="Hovli manzili *"
@@ -195,6 +199,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <input
+                    id={`hp-cadastral-${idx}`}
+                    name={`hp-cadastral-${idx}`}
                     aria-label={`Kadastr (${idx + 1}-qator)`}
                     type="text"
                     value={row.cadastral_number}
@@ -216,6 +222,8 @@ export function DeskHousingSheets({
                 <td>
                   <div className="flex items-center">
                     <select
+                      id={`hp-currency-${idx}`}
+                      name={`hp-currency-${idx}`}
                       aria-label={`Valyuta (${idx + 1}-qator)`}
                       value={row.currency}
                       onChange={(e) => hpOps.updateRow(idx, { currency: e.target.value as Currency })}
@@ -269,6 +277,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <select
+                    id={`hp-method-${idx}`}
+                    name={`hp-method-${idx}`}
                     aria-label={`To'lov usuli (${idx + 1}-qator)`}
                     value={row.payment_method}
                     onChange={(e) => hpOps.updateRow(idx, { payment_method: e.target.value as PaymentMethod })}
@@ -280,6 +290,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <input
+                    id={`hp-date-${idx}`}
+                    name={`hp-date-${idx}`}
                     aria-label={`Sana (${idx + 1}-qator)`}
                     type="date"
                     value={row.date}
@@ -289,6 +301,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <input
+                    id={`hp-notes-${idx}`}
+                    name={`hp-notes-${idx}`}
                     aria-label={`Izoh (${idx + 1}-qator)`}
                     type="text"
                     value={row.notes}
@@ -421,6 +435,8 @@ export function DeskHousingSheets({
                 <td>
                   <div className="flex items-center">
                     <select
+                      id={`hpp-currency-${idx}`}
+                      name={`hpp-currency-${idx}`}
                       aria-label={`Valyuta (${idx + 1}-qator)`}
                       value={row.currency}
                       onChange={(e) => hppOps.updateRow(idx, { currency: e.target.value as Currency })}
@@ -448,6 +464,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <select
+                    id={`hpp-method-${idx}`}
+                    name={`hpp-method-${idx}`}
                     aria-label={`To'lov usuli (${idx + 1}-qator)`}
                     value={row.payment_method}
                     onChange={(e) => hppOps.updateRow(idx, { payment_method: e.target.value as PaymentMethod })}
@@ -459,6 +477,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <input
+                    id={`hpp-date-${idx}`}
+                    name={`hpp-date-${idx}`}
                     aria-label={`Sana (${idx + 1}-qator)`}
                     type="date"
                     value={row.date}
@@ -468,6 +488,8 @@ export function DeskHousingSheets({
                 </td>
                 <td>
                   <input
+                    id={`hpp-notes-${idx}`}
+                    name={`hpp-notes-${idx}`}
                     aria-label={`Izoh (${idx + 1}-qator)`}
                     type="text"
                     value={row.notes}
@@ -604,6 +626,8 @@ export function DeskHousingSheets({
               </td>
               <td>
                 <input
+                  id={`aa-recipient-${idx}`}
+                  name={`aa-recipient-${idx}`}
                   aria-label={`Oluvchi F.I.Sh (${idx + 1}-qator)`}
                   type="text"
                   placeholder="F.I.Sh *"
@@ -624,6 +648,8 @@ export function DeskHousingSheets({
               </td>
               <td>
                 <input
+                  id={`aa-month-${idx}`}
+                  name={`aa-month-${idx}`}
                   aria-label={`Qaysi oy (${idx + 1}-qator)`}
                   type="month"
                   value={row.period_month}
@@ -645,6 +671,8 @@ export function DeskHousingSheets({
               <td>
                 <div className="flex items-center">
                   <select
+                    id={`aa-currency-${idx}`}
+                    name={`aa-currency-${idx}`}
                     aria-label={`Valyuta (${idx + 1}-qator)`}
                     value={row.currency}
                     onChange={(e) => aaOps.updateRow(idx, { currency: e.target.value as Currency })}
@@ -672,6 +700,8 @@ export function DeskHousingSheets({
               </td>
               <td>
                 <select
+                  id={`aa-method-${idx}`}
+                  name={`aa-method-${idx}`}
                   aria-label={`To'lov usuli (${idx + 1}-qator)`}
                   value={row.payment_method}
                   onChange={(e) => aaOps.updateRow(idx, { payment_method: e.target.value as PaymentMethod })}
@@ -683,6 +713,8 @@ export function DeskHousingSheets({
               </td>
               <td>
                 <input
+                  id={`aa-date-${idx}`}
+                  name={`aa-date-${idx}`}
                   aria-label={`Sana (${idx + 1}-qator)`}
                   type="date"
                   value={row.date}
@@ -692,6 +724,8 @@ export function DeskHousingSheets({
               </td>
               <td>
                 <input
+                  id={`aa-notes-${idx}`}
+                  name={`aa-notes-${idx}`}
                   aria-label={`Izoh (${idx + 1}-qator)`}
                   type="text"
                   value={row.notes}

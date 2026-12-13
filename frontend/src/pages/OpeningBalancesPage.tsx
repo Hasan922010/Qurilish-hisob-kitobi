@@ -5,6 +5,7 @@ import { Ban, BookOpenCheck, Download, FileText, Package, Pencil, Plus, Search, 
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect } from "../components/CatalogSelect";
+import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
 import { PaginationBar } from "../components/PaginationBar";
@@ -12,6 +13,7 @@ import { SortableTh } from "../components/SortableTh";
 import { UnitQtyCell } from "../components/desk/DeskCommon";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
+import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney, formatQty, paymentMethodLabel, todayISO } from "../utils/format";
 import type {
   Brigade,
@@ -62,6 +64,7 @@ export function OpeningBalancesPage() {
   const setPage = (next: number) => setPageState({ tab, project: selectedProjectId, page: next });
 
   const [debtorSearch, setDebtorSearch] = useState("");
+  const [debtorPeriod, setDebtorPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
   const [onlyDebt, setOnlyDebt] = useState(false);
   const [debtorOrder, setDebtorOrder] = useState("");
 
@@ -200,13 +203,15 @@ export function OpeningBalancesPage() {
   });
 
   const { data: debtorsData } = useQuery<DebtorResponse>({
-    queryKey: ["debtors", selectedProjectId, debtorSearch, onlyDebt, debtorOrder, page],
+    queryKey: ["debtors", selectedProjectId, debtorPeriod.dateFrom, debtorPeriod.dateTo, debtorSearch, onlyDebt, debtorOrder, page],
     queryFn: async () =>
       (
         await apiClient.get("/finance/debtors/", {
           params: {
             page,
             project: selectedProjectId || undefined,
+            date_from: debtorPeriod.dateFrom || undefined,
+            date_to: debtorPeriod.dateTo || undefined,
             search: debtorSearch.trim() || undefined,
             only_debt: onlyDebt ? true : undefined,
             ordering: debtorOrder || undefined,
@@ -1291,10 +1296,37 @@ export function OpeningBalancesPage() {
                   </button>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <DatePeriodPicker
+                  value={debtorPeriod}
+                  onChange={(next) => {
+                    setPage(1);
+                    setDebtorPeriod(next);
+                  }}
+                  onExportExcel={() =>
+                    downloadReport(
+                      "excel",
+                      { report: "debtors", project: selectedProjectId, date_from: debtorPeriod.dateFrom || undefined, date_to: debtorPeriod.dateTo || undefined },
+                      `qarzdorlar_${periodFileSuffix(debtorPeriod)}.xlsx`
+                    )
+                  }
+                  onExportPdf={() =>
+                    downloadReport(
+                      "pdf",
+                      { report: "debtors", project: selectedProjectId, date_from: debtorPeriod.dateFrom || undefined, date_to: debtorPeriod.dateTo || undefined },
+                      `qarzdorlar_${periodFileSuffix(debtorPeriod)}.pdf`
+                    )
+                  }
+                />
                 <button
                   type="button"
-                  onClick={() => downloadReport("excel", { report: "debtors", project: selectedProjectId }, "qarzdorlar.xlsx")}
+                  onClick={() =>
+                    downloadReport(
+                      "excel",
+                      { report: "debtors", project: selectedProjectId, date_from: debtorPeriod.dateFrom || undefined, date_to: debtorPeriod.dateTo || undefined },
+                      `qarzdorlar_${periodFileSuffix(debtorPeriod)}.xlsx`
+                    )
+                  }
                   className="excel-btn-secondary py-1 text-[12px]"
                 >
                   <Download className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
@@ -1302,7 +1334,13 @@ export function OpeningBalancesPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => downloadReport("pdf", { report: "debtors", project: selectedProjectId }, "qarzdorlar.pdf")}
+                  onClick={() =>
+                    downloadReport(
+                      "pdf",
+                      { report: "debtors", project: selectedProjectId, date_from: debtorPeriod.dateFrom || undefined, date_to: debtorPeriod.dateTo || undefined },
+                      `qarzdorlar_${periodFileSuffix(debtorPeriod)}.pdf`
+                    )
+                  }
                   className="excel-btn-secondary py-1 text-[12px]"
                 >
                   <FileText className="w-3.5 h-3.5" aria-hidden="true" />

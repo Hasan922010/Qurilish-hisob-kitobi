@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, ClipboardCheck, Download, FileText, Minus, Plus, RotateCcw, Search } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
 import { PaginationBar } from "../components/PaginationBar";
@@ -11,6 +12,7 @@ import { SearchableSelect } from "../components/SearchableSelect";
 import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
+import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney, formatQty, paymentMethodLabel, todayISO } from "../utils/format";
 import type {
   CategorySummaryResponse,
@@ -38,8 +40,11 @@ export function MaterialCategoryPage() {
   const addToast = useUIStore((s) => s.addToast);
 
   const [tab, setTab] = useState<SubTab>("incomes");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
+  const dateFrom = period.dateFrom;
+  const dateTo = period.dateTo;
+  const matExportParams = { report: "material", category: code, project: selectedProjectId, date_from: dateFrom, date_to: dateTo };
+  const matSuffix = periodFileSuffix(period);
   const [supplierId, setSupplierId] = useState("");
   const [search, setSearch] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -373,19 +378,7 @@ export function MaterialCategoryPage() {
             )}
             <button
               type="button"
-              onClick={() =>
-                downloadReport(
-                  "excel",
-                  {
-                    report: "material",
-                    category: code,
-                    project: selectedProjectId,
-                    date_from: dateFrom,
-                    date_to: dateTo,
-                  },
-                  `material_${code}.xlsx`
-                )
-              }
+              onClick={() => downloadReport("excel", matExportParams, `material_${code}_${matSuffix}.xlsx`)}
               className="excel-btn-secondary"
             >
               <Download className="w-3.5 h-3.5 text-[#107C41]" />
@@ -393,19 +386,7 @@ export function MaterialCategoryPage() {
             </button>
             <button
               type="button"
-              onClick={() =>
-                downloadReport(
-                  "pdf",
-                  {
-                    report: "material",
-                    category: code,
-                    project: selectedProjectId,
-                    date_from: dateFrom,
-                    date_to: dateTo,
-                  },
-                  `material_${code}.pdf`
-                )
-              }
+              onClick={() => downloadReport("pdf", matExportParams, `material_${code}_${matSuffix}.pdf`)}
               className="excel-btn-secondary"
             >
               <FileText className="w-3.5 h-3.5" />
@@ -416,30 +397,14 @@ export function MaterialCategoryPage() {
 
         {/* Filters Row */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E5E7EB]">
-          <input
-            id="mat-date-from"
-            name="date_from"
-            type="date"
-            value={dateFrom}
-            onChange={(e) => {
+          <DatePeriodPicker
+            value={period}
+            onChange={(next) => {
               setPage(1);
-              setDateFrom(e.target.value);
+              setPeriod(next);
             }}
-            aria-label="Boshlanish sanasi"
-            className="excel-input text-[12px]"
-          />
-          <span className="text-gray-500 text-[12px]">—</span>
-          <input
-            id="mat-date-to"
-            name="date_to"
-            type="date"
-            value={dateTo}
-            onChange={(e) => {
-              setPage(1);
-              setDateTo(e.target.value);
-            }}
-            aria-label="Tugash sanasi"
-            className="excel-input text-[12px]"
+            onExportExcel={() => downloadReport("excel", matExportParams, `material_${code}_${matSuffix}.xlsx`)}
+            onExportPdf={() => downloadReport("pdf", matExportParams, `material_${code}_${matSuffix}.pdf`)}
           />
           <div className="w-[210px]">
             <SearchableSelect

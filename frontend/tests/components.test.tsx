@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CancelModal } from "../src/components/CancelModal";
 import { CommandPalette } from "../src/components/CommandPalette";
+import { DatePeriodPicker } from "../src/components/DatePeriodPicker";
 import { DocPrintModal } from "../src/components/desk/DocPrintModal";
 import { ExcelSheetFrame } from "../src/components/desk/ExcelSheetFrame";
 import { FormaModal, ListShell } from "../src/components/ListShell";
@@ -184,4 +185,19 @@ test("ExcelSheetFrame renders 3-zone 1C layout with primary Save action on the l
   assert.match(frameHtml, /F2/);
   assert.match(frameHtml, /F4/);
   assert.match(frameHtml, /Ctrl\+Del/);
+});
+
+test("DatePeriodPicker renders weekly/monthly/yearly/day summary and stepper controls", () => {
+  const html = renderToStaticMarkup(
+    <DatePeriodPicker
+      value={{ mode: "week", dateFrom: "2026-12-07", dateTo: "2026-12-13" }}
+      onChange={() => {}}
+      onExportExcel={() => {}}
+      onExportPdf={() => {}}
+    />
+  );
+  assert.match(html, /Hafta: 07\.12 – 13\.12\.2026/);
+  assert.match(html, /aria-haspopup="dialog"/);
+  assert.match(html, /aria-label="Oldingi davr"/);
+  assert.match(html, /aria-label="Keyingi davr"/);
 });

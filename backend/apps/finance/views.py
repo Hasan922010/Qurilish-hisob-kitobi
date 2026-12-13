@@ -621,13 +621,26 @@ class ApartmentAllowanceViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet
         return Response(self.get_serializer(updated).data)
 
 
+def _parse_optional_date(raw: str | None) -> date | None:
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+
+
 class DashboardSummaryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         project_id = request.query_params.get("project")
         pid = int(project_id) if project_id and project_id.isdigit() else None
-        return Response(get_dashboard_summary(request.user, project_id=pid))
+        date_from = _parse_optional_date(request.query_params.get("date_from"))
+        date_to = _parse_optional_date(request.query_params.get("date_to"))
+        return Response(
+            get_dashboard_summary(request.user, project_id=pid, date_from=date_from, date_to=date_to)
+        )
 
 
 class CategorySummaryView(APIView):
@@ -643,14 +656,20 @@ class DailyExpensesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        raw_date = request.query_params.get("date")
-        try:
-            target = date.fromisoformat(raw_date) if raw_date else timezone.localdate()
-        except ValueError:
-            target = timezone.localdate()
+        target = _parse_optional_date(request.query_params.get("date")) or timezone.localdate()
+        date_from = _parse_optional_date(request.query_params.get("date_from"))
+        date_to = _parse_optional_date(request.query_params.get("date_to"))
         project_id = request.query_params.get("project")
         pid = int(project_id) if project_id and project_id.isdigit() else None
-        return Response(get_daily_expenses(request.user, target, project_id=pid))
+        return Response(
+            get_daily_expenses(
+                request.user,
+                target,
+                project_id=pid,
+                date_from=date_from,
+                date_to=date_to,
+            )
+        )
 
 
 class MonthlyChartsView(APIView):

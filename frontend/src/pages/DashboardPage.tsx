@@ -17,8 +17,10 @@ import {
   Wallet,
 } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
+import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { MaterialCardsGrid } from "../components/MaterialCardsGrid";
 import { useUIStore } from "../store/useUIStore";
+import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney } from "../utils/format";
 import type { DashboardResponse, FinanceMethodCard, FinanceTotalCard, MaterialCard } from "../types";
 
@@ -40,6 +42,7 @@ export function DashboardPage() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const setSelectedProjectId = useUIStore((s) => s.setSelectedProjectId);
   const [dashTab, setDashTab] = useState<DashTab>(loadDashTab);
+  const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
 
   const selectDashTab = (next: DashTab) => {
     setDashTab(next);
@@ -50,10 +53,21 @@ export function DashboardPage() {
     }
   };
 
+  const dashExportParams = {
+    report: "dashboard",
+    project: selectedProjectId,
+    date_from: period.dateFrom || undefined,
+    date_to: period.dateTo || undefined,
+  };
+  const dashSuffix = periodFileSuffix(period);
+
   const { data, isLoading, isError, refetch } = useQuery<DashboardResponse>({
-    queryKey: ["dashboard", selectedProjectId],
+    queryKey: ["dashboard", selectedProjectId, period.dateFrom, period.dateTo],
     queryFn: async () => {
-      const params = selectedProjectId ? { project: selectedProjectId } : {};
+      const params: Record<string, string | number> = {};
+      if (selectedProjectId) params.project = selectedProjectId;
+      if (period.dateFrom) params.date_from = period.dateFrom;
+      if (period.dateTo) params.date_to = period.dateTo;
       return (await apiClient.get("/finance/dashboard/", { params })).data;
     },
   });
@@ -180,16 +194,20 @@ export function DashboardPage() {
       {/* Compact Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-[18px] font-bold text-slate-900">Asosiy Panel</h1>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <DatePeriodPicker
+            value={period}
+            onChange={setPeriod}
+            onExportExcel={() => downloadReport("excel", dashExportParams, `asosiy_panel_${dashSuffix}.xlsx`)}
+            onExportPdf={() => downloadReport("pdf", dashExportParams, `asosiy_panel_${dashSuffix}.pdf`)}
+          />
           <button type="button" onClick={() => refetch()} className="excel-btn-secondary">
             <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Yangilash</span>
           </button>
           <button
             type="button"
-            onClick={() =>
-              downloadReport("excel", { report: "dashboard", project: selectedProjectId }, "asosiy_panel.xlsx")
-            }
+            onClick={() => downloadReport("excel", dashExportParams, `asosiy_panel_${dashSuffix}.xlsx`)}
             className="excel-btn-primary"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -197,9 +215,7 @@ export function DashboardPage() {
           </button>
           <button
             type="button"
-            onClick={() =>
-              downloadReport("pdf", { report: "dashboard", project: selectedProjectId }, "asosiy_panel.pdf")
-            }
+            onClick={() => downloadReport("pdf", dashExportParams, `asosiy_panel_${dashSuffix}.pdf`)}
             className="excel-btn-secondary"
           >
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />

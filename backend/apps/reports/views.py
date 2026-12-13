@@ -75,6 +75,26 @@ def _parse_iso_date(raw: str | None, field_name: str) -> date | None:
         raise ValidationError({field_name: "Sana formati YYYY-MM-DD bo'lishi kerak."})
 
 
+def _period_label(date_from: date | None, date_to: date | None) -> str:
+    if date_from and date_to:
+        return date_from.isoformat() if date_from == date_to else f"{date_from.isoformat()} — {date_to.isoformat()}"
+    if date_from:
+        return f"{date_from.isoformat()} dan"
+    if date_to:
+        return f"{date_to.isoformat()} gacha"
+    return ""
+
+
+def _period_suffix(date_from: date | None, date_to: date | None, fallback: str = "") -> str:
+    if date_from and date_to:
+        return date_from.isoformat() if date_from == date_to else f"{date_from.isoformat()}_{date_to.isoformat()}"
+    if date_from:
+        return f"from_{date_from.isoformat()}"
+    if date_to:
+        return f"to_{date_to.isoformat()}"
+    return fallback or timezone.localdate().isoformat()
+
+
 def _build_report_rows(request, *, for_pdf: bool = False):
     report_type = request.query_params.get("report", "dashboard")
     project_raw = request.query_params.get("project")
@@ -116,7 +136,8 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             raise ValidationError(
                 {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini (date_from/date_to) tanlang yoki Excel yuklab oling."}
             )
-        title = f"Material hisoboti: {cat.name}"
+        p_lbl = _period_label(date_from, date_to)
+        title = f"Material hisoboti: {cat.name}" + (f" ({p_lbl})" if p_lbl else "")
         headers = ["#", "Sana", "Loyiha", "Yetkazib beruvchi", "Material", "Miqdor", "Narx", "Jami (UZS)", "To'langan (UZS)", "Qarz (UZS)", "Holati"]
         rows = []
         t_qty = Decimal("0.00")
@@ -155,11 +176,20 @@ def _build_report_rows(request, *, for_pdf: bool = False):
                 ]
             )
         total_row = ["JAMI", "", "", "", "", f"{t_qty:.2f}", "", t_sum, t_paid, t_sum - t_paid, ""]
-        return title, f"material_{safe_code}.xlsx", headers, rows, total_row, [7, 8, 9]
+        suffix = _period_suffix(date_from, date_to)
+        return title, f"material_{safe_code}_{suffix}.xlsx", headers, rows, total_row, [7, 8, 9]
 
     if report_type == "daily":
-        daily = get_daily_expenses(request.user, target_date, project_id=pid)
-        title = f"Kunlik xarajatlar — {daily['date']}"
+        daily = get_daily_expenses(
+            request.user, target_date, project_id=pid, date_from=date_from, date_to=date_to
+        )
+        if for_pdf and len(daily["items"]) > 500:
+            raise ValidationError(
+                {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Qisqaroq davr tanlang yoki Excel yuklab oling."}
+            )
+        p_lbl = _period_label(date_from, date_to) or daily["date"]
+        is_single_day = (date_from == date_to and date_from is not None) or (not date_from and not date_to)
+        title = f"Kunlik xarajatlar — {p_lbl}" if is_single_day else f"Xarajatlar hisoboti — {p_lbl}"
         headers = ["#", "Sana", "Loyiha", "Bo'lim", "Tavsif", "To'lov turi", "Summa (UZS)", "Kiritgan xodim"]
         rows = []
         for idx, item in enumerate(daily["items"], start=1):
@@ -176,8 +206,9 @@ def _build_report_rows(request, *, for_pdf: bool = False):
                     item["created_by_name"],
                 ]
             )
-        total_row = ["KUNLIK JAMI", "", "", "", "", "", Decimal(daily["totals"]["total_uzs"]), ""]
-        return title, f"kunlik_xarajat_{daily['date']}.xlsx", headers, rows, total_row, [6]
+        total_row = ["JAMI", "", "", "", "", "", Decimal(daily["totals"]["total_uzs"]), ""]
+        suffix = _period_suffix(date_from, date_to, daily["date"])
+        return title, f"xarajatlar_{suffix}.xlsx", headers, rows, total_row, [6]
 
     if report_type == "monthly":
         monthly = get_monthly_summary(request.user, year, project_id=pid)
@@ -229,7 +260,8 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             raise ValidationError(
                 {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
             )
-        title = "Sotib olingan uylar hisoboti"
+        p_lbl = _period_label(date_from, date_to)
+        title = "Sotib olingan uylar hisoboti" + (f" ({p_lbl})" if p_lbl else "")
         headers = ["#", "Sana", "Loyiha", "Uy egasi", "Telefon", "Manzil / Kadastr", "Kelishilgan (UZS)", "To'langan (UZS)", "Qarz (UZS)"]
         rows = []
         t_agreed = Decimal("0.00")
@@ -242,7 +274,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             addr = f"{h.house_address} ({h.cadastral_number})" if h.cadastral_number else h.house_address
             rows.append([idx, h.date.isoformat(), h.project.name, h.owner_name, h.owner_phone or "-", addr, h.agreed_price_uzs, paid, debt])
         total_row = ["JAMI", "", "", f"{len(rows)} ta uy", "", "", t_agreed, t_paid, t_agreed - t_paid]
-        return title, f"sotib_olingan_uylar_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6, 7, 8]
+        return title, f"sotib_olingan_uylar_{_period_suffix(date_from, date_to)}.xlsx", headers, rows, total_row, [6, 7, 8]
 
     if report_type == "allowances":
         qs = ApartmentAllowance.objects.select_related("project", "house_purchase", "created_by").filter(is_cancelled=False).order_by("-date", "-id")
@@ -258,7 +290,8 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             raise ValidationError(
                 {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
             )
-        title = "Odamlarga berilgan kvartira puli hisoboti"
+        p_lbl = _period_label(date_from, date_to)
+        title = "Odamlarga berilgan kvartira puli hisoboti" + (f" ({p_lbl})" if p_lbl else "")
         headers = ["#", "Sana", "Loyiha", "Oluvchi", "Telefon", "Qaysi oy", "To'lov turi", "Summa (UZS)", "Izoh"]
         rows = []
         t_sum = Decimal("0.00")
@@ -267,7 +300,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             pm = "Naqd" if a.payment_method == "CASH" else "Shotdan"
             rows.append([idx, a.date.isoformat(), a.project.name, a.recipient_name, a.recipient_phone or "-", a.period_month or "-", pm, a.amount_uzs, a.notes or ""])
         total_row = ["JAMI", "", "", f"{len(rows)} ta to'lov", "", "", "", t_sum, ""]
-        return title, f"kvartira_puli_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [7]
+        return title, f"kvartira_puli_{_period_suffix(date_from, date_to)}.xlsx", headers, rows, total_row, [7]
 
     if report_type == "director_cash":
         qs = DirectorCashFlow.objects.select_related("project", "created_by").filter(is_cancelled=False).order_by("-date", "-id")
@@ -283,7 +316,8 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             raise ValidationError(
                 {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
             )
-        title = "Boshliqlar kassa hisob-kitobi"
+        p_lbl = _period_label(date_from, date_to)
+        title = "Boshliqlar kassa hisob-kitobi" + (f" ({p_lbl})" if p_lbl else "")
         headers = ["#", "Sana", "Loyiha", "Boshliq", "Amal", "To'lov turi", "Summa (UZS)", "Izoh"]
         rows = []
         t_taken = Decimal("0.00")
@@ -298,7 +332,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             pm = "Naqd" if d.payment_method == "CASH" else "Shotdan"
             rows.append([idx, d.date.isoformat(), d.project.name, d.director_name, act, pm, d.amount_uzs, d.notes or ""])
         total_row = ["QOLDIQ (Oldi - Qaytardi)", "", "", "", f"Oldi: {_fmt_num(t_taken)}", f"Qaytardi: {_fmt_num(t_ret)}", t_taken - t_ret, ""]
-        return title, f"boshliqlar_kassa_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6]
+        return title, f"boshliqlar_kassa_{_period_suffix(date_from, date_to)}.xlsx", headers, rows, total_row, [6]
 
     if report_type == "debtors":
         qs = (
@@ -319,7 +353,8 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             raise ValidationError(
                 {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
             )
-        title = "Qarzdorlar (Bizga qarz) hisoboti"
+        p_lbl = _period_label(date_from, date_to)
+        title = "Qarzdorlar (Bizga qarz) hisoboti" + (f" ({p_lbl})" if p_lbl else "")
         headers = ["#", "Sana", "Loyiha", "Qarzdor", "Telefon", "Sabab", "Jami qarz (UZS)", "To'langan (UZS)", "Qoldiq (UZS)"]
         rows = []
         t_tot = Decimal("0.00")
@@ -331,7 +366,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             t_paid += paid
             rows.append([idx, d.date.isoformat(), d.project.name, d.debtor_name, d.phone or "-", d.reason or "-", d.total_debt_uzs, paid, rem])
         total_row = ["JAMI", "", "", f"{len(rows)} ta qarzdor", "", "", t_tot, t_paid, t_tot - t_paid]
-        return title, f"qarzdorlar_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6, 7, 8]
+        return title, f"qarzdorlar_{_period_suffix(date_from, date_to)}.xlsx", headers, rows, total_row, [6, 7, 8]
 
     if report_type == "payroll":
         qs = WorkerPayroll.objects.select_related("project", "created_by").filter(is_cancelled=False).order_by("-date", "-id")
@@ -360,7 +395,8 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             raise ValidationError(
                 {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
             )
-        title = "Ishchilar haqi va brigada hisob-kitobi"
+        p_lbl = _period_label(date_from, date_to)
+        title = "Ishchilar haqi va brigada hisob-kitobi" + (f" ({p_lbl})" if p_lbl else "")
         headers = ["#", "Sana", "Loyiha", "Ishchi / Brigada", "Ish tavsifi", "To'lov turi", "Hisoblangan (UZS)", "Berilgan (UZS)", "Qarz (UZS)"]
         rows = []
         t_acc = Decimal("0.00")
@@ -371,7 +407,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             pm = "Naqd" if w.payment_method == "CASH" else "Shotdan"
             rows.append([idx, w.date.isoformat(), w.project.name, w.worker_or_brigade_name, w.work_description or "-", pm, w.accrued_amount_uzs, w.paid_amount_uzs, w.accrued_amount_uzs - w.paid_amount_uzs])
         total_row = ["JAMI", "", "", f"{len(rows)} ta yozuv", "", "", t_acc, t_paid, t_acc - t_paid]
-        return title, f"ishchilar_haqi_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [6, 7, 8]
+        return title, f"ishchilar_haqi_{_period_suffix(date_from, date_to)}.xlsx", headers, rows, total_row, [6, 7, 8]
 
     if report_type == "osv":
         return build_osv_report(project_ids, operator_user, date_from, date_to)
@@ -387,9 +423,10 @@ def _build_report_rows(request, *, for_pdf: bool = False):
         pm_filter = request.query_params.get("payment_method", "").strip()
         return build_kassa_kitobi_report(project_ids, operator_user, date_from, date_to, pm_filter)
 
-    # Default: Dashboard summary (all 16 cards)
-    summary = get_dashboard_summary(request.user, project_id=pid)
-    title = f"Asosiy Panel Jamlanmasi — {summary['today_date']}"
+    # Default: Dashboard summary (all cards)
+    summary = get_dashboard_summary(request.user, project_id=pid, date_from=date_from, date_to=date_to)
+    p_lbl = _period_label(date_from, date_to) or summary["today_date"]
+    title = f"Asosiy Panel Jamlanmasi — {p_lbl}"
     headers = ["#", "Bo'lim / Karta", "Miqdor / Qoldiq", "Berilgan / Xarajat (UZS)", "Qarz / Tushum (UZS)", "Qoldiq / Izoh (UZS)"]
     rows = []
     t_paid = Decimal("0.00")
@@ -468,7 +505,7 @@ def _build_report_rows(request, *, for_pdf: bool = False):
                 ]
             )
     total_row = ["JAMI (Materiallar+Ish+Xarajat)", "", "", t_paid, t_debt, ""]
-    return title, f"asosiy_panel_{summary['today_date']}.xlsx", headers, rows, total_row, [3, 4, 5]
+    return title, f"asosiy_panel_{_period_suffix(date_from, date_to, summary['today_date'])}.xlsx", headers, rows, total_row, [3, 4, 5]
 
 
 class ExcelExportView(APIView):

@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, FileText, Plus, Search } from "lucide-react";
+import { Download, FileText, Plus, Search } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
+import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { SortableTh, sortRowsClient } from "../components/SortableTh";
 import { useInsertHotkey } from "../components/ListShell";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
-import { formatMoney, paymentMethodLabel, shiftDateISO, todayISO } from "../utils/format";
+import { buildPeriod, formatPeriodSummary, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
+import { formatMoney, paymentMethodLabel } from "../utils/format";
 import type { DailyExpensesResponse } from "../types";
 
 function docRouteForDailyExpense(item: DailyExpensesResponse["items"][number]): string | null {
@@ -32,20 +34,32 @@ export function DailyExpensesPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
-  const [selectedDate, setSelectedDate] = useState(todayISO());
+  const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("day"));
   const [search, setSearch] = useState("");
   const [ordering, setOrdering] = useState("");
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
-  const today = todayISO();
   useInsertHotkey(() => navigate("/operator-desk?tab=payroll&payroll_mode=extra&mode=form"), canWrite);
 
+  const exportParams = {
+    report: "daily",
+    date_from: period.dateFrom || undefined,
+    date_to: period.dateTo || undefined,
+    project: selectedProjectId,
+  };
+  const suffix = periodFileSuffix(period);
+  const periodLabel = formatPeriodSummary(period);
+
   const { data, isLoading } = useQuery<DailyExpensesResponse>({
-    queryKey: ["daily-expenses", selectedDate, selectedProjectId],
+    queryKey: ["daily-expenses", period.dateFrom, period.dateTo, selectedProjectId],
     queryFn: async () =>
       (
         await apiClient.get("/finance/daily-expenses/", {
-          params: { date: selectedDate, project: selectedProjectId || undefined },
+          params: {
+            date_from: period.dateFrom || undefined,
+            date_to: period.dateTo || undefined,
+            project: selectedProjectId || undefined,
+          },
         })
       ).data,
   });
@@ -83,42 +97,13 @@ export function DailyExpensesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSelectedDate(shiftDateISO(selectedDate, -1))}
-            className="excel-btn-secondary px-2"
-            aria-label="Kecha (oldingi kun)"
-            title="Oldingi kun"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Kecha</span>
-          </button>
-          <input
-            id="daily-expense-date"
-            name="date"
-            type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            aria-label="Sana tanlash"
-            className="excel-input text-[12.5px]"
+          <DatePeriodPicker
+            value={period}
+            onChange={setPeriod}
+            allowAll={false}
+            onExportExcel={() => downloadReport("excel", exportParams, `xarajatlar_${suffix}.xlsx`)}
+            onExportPdf={() => downloadReport("pdf", exportParams, `xarajatlar_${suffix}.pdf`)}
           />
-          <button
-            type="button"
-            onClick={() => setSelectedDate(today)}
-            className={selectedDate === today ? "excel-btn-primary px-2.5" : "excel-btn-secondary px-2.5"}
-          >
-            Bugun
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedDate(shiftDateISO(selectedDate, 1))}
-            className="excel-btn-secondary px-2"
-            aria-label="Ertaga (keyingi kun)"
-            title="Keyingi kun"
-          >
-            <span className="hidden sm:inline">Ertaga</span>
-            <ChevronRight className="w-4 h-4" aria-hidden="true" />
-          </button>
 
           <div className="h-5 w-px bg-[#CBD5E1] mx-0.5 hidden sm:block" />
 
@@ -134,13 +119,7 @@ export function DailyExpensesPage() {
           )}
           <button
             type="button"
-            onClick={() =>
-              downloadReport(
-                "excel",
-                { report: "daily", date: selectedDate, project: selectedProjectId },
-                `kunlik_xarajat_${selectedDate}.xlsx`
-              )
-            }
+            onClick={() => downloadReport("excel", exportParams, `xarajatlar_${suffix}.xlsx`)}
             className="excel-btn-secondary"
           >
             <Download className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
@@ -148,13 +127,7 @@ export function DailyExpensesPage() {
           </button>
           <button
             type="button"
-            onClick={() =>
-              downloadReport(
-                "pdf",
-                { report: "daily", date: selectedDate, project: selectedProjectId },
-                `kunlik_xarajat_${selectedDate}.pdf`
-              )
-            }
+            onClick={() => downloadReport("pdf", exportParams, `xarajatlar_${suffix}.pdf`)}
             className="excel-btn-secondary"
           >
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
@@ -228,7 +201,7 @@ export function DailyExpensesPage() {
             {!isLoading && items.length === 0 && (
               <tr>
                 <td colSpan={8} className="text-center py-8 text-slate-600 space-y-2">
-                  <div>{selectedDate} sanasi uchun xarajatlar kiritilmagan.</div>
+                  <div>{periodLabel} uchun xarajatlar kiritilmagan.</div>
                   {canWrite && (
                     <button
                       type="button"
@@ -274,7 +247,7 @@ export function DailyExpensesPage() {
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={5}>KUNLIK JAMI ({selectedDate}):</td>
+              <td colSpan={5}>JAMI ({periodLabel}):</td>
               <td className="num-cell text-[#B91C1C]">{formatMoney(data?.totals.total_uzs)}</td>
               <td colSpan={2} />
             </tr>

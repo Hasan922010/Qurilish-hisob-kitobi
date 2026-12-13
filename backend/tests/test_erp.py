@@ -2619,6 +2619,47 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertFalse(DocumentGroup.objects.filter(pk=g2.pk).exists())
         self.assertEqual(ProjectExpense.objects.filter(doc_group=g1).count(), 2)
 
+    def test_period_reports_and_daily_expenses_range(self):
+        self._auth(self.superadmin)
+        from apps.finance.models import ProjectExpense
+
+        ProjectExpense.objects.create(
+            project=self.proj_a,
+            category="FOOD",
+            title="Haftalik non",
+            amount=Decimal("100000.00"),
+            date="2026-12-08",
+            created_by=self.superadmin,
+        )
+        ProjectExpense.objects.create(
+            project=self.proj_a,
+            category="FOOD",
+            title="Oylik suv",
+            amount=Decimal("250000.00"),
+            date="2026-12-13",
+            created_by=self.superadmin,
+        )
+
+        wk_res = self.client.get(
+            "/api/finance/daily-expenses/",
+            {"date_from": "2026-12-07", "date_to": "2026-12-13", "project": self.proj_a.id},
+        )
+        self.assertEqual(wk_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(wk_res.data["totals"]["total_uzs"], "350000.00")
+
+        for fmt in ("excel", "pdf"):
+            r_daily = self.client.get(
+                f"/api/reports/export/{fmt}/",
+                {"report": "daily", "date_from": "2026-12-01", "date_to": "2026-12-31", "project": self.proj_a.id},
+            )
+            self.assertEqual(r_daily.status_code, status.HTTP_200_OK)
+            r_dash = self.client.get(
+                f"/api/reports/export/{fmt}/",
+                {"report": "dashboard", "date_from": "2026-01-01", "date_to": "2026-12-31", "project": self.proj_a.id},
+            )
+            self.assertEqual(r_dash.status_code, status.HTTP_200_OK)
+
+
 
 
 

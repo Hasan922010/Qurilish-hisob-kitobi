@@ -754,25 +754,38 @@ def _compute_plita_meters(
     }
 
 
-def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None) -> list[dict]:
-    incomes_qs = MaterialIncome.objects.filter(is_cancelled=False)
-    opening_stocks_qs = OpeningStock.objects.filter(is_cancelled=False)
-    mat_expenses_qs = MaterialExpense.objects.filter(is_cancelled=False)
-    transfers_in_qs = MaterialTransfer.objects.filter(is_cancelled=False)
-    transfers_out_qs = MaterialTransfer.objects.filter(is_cancelled=False)
+def _apply_date_range(qs, date_from: date | None, date_to: date | None):
+    if date_from:
+        qs = qs.filter(date__gte=date_from)
+    if date_to:
+        qs = qs.filter(date__lte=date_to)
+    return qs
+
+
+def get_dashboard_cards(
+    project_ids: list[int] | None = None,
+    operator_user=None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> list[dict]:
+    incomes_qs = _apply_date_range(MaterialIncome.objects.filter(is_cancelled=False), date_from, date_to)
+    opening_stocks_qs = _apply_date_range(OpeningStock.objects.filter(is_cancelled=False), date_from, date_to)
+    mat_expenses_qs = _apply_date_range(MaterialExpense.objects.filter(is_cancelled=False), date_from, date_to)
+    transfers_in_qs = _apply_date_range(MaterialTransfer.objects.filter(is_cancelled=False), date_from, date_to)
+    transfers_out_qs = _apply_date_range(MaterialTransfer.objects.filter(is_cancelled=False), date_from, date_to)
     stocks_qs = ProjectStock.objects.all()
-    payments_qs = SupplierPayment.objects.filter(is_cancelled=False)
-    opening_sup_debts_qs = OpeningSupplierDebt.objects.filter(is_cancelled=False)
-    payroll_qs = WorkerPayroll.objects.filter(is_cancelled=False)
-    expenses_qs = ProjectExpense.objects.filter(is_cancelled=False)
-    revenues_qs = ProjectRevenue.objects.filter(is_cancelled=False)
-    houses_qs = HousePurchase.objects.filter(is_cancelled=False)
-    house_payments_qs = HousePurchasePayment.objects.filter(is_cancelled=False)
-    allowances_qs = ApartmentAllowance.objects.filter(is_cancelled=False)
-    director_qs = DirectorCashFlow.objects.filter(is_cancelled=False)
-    debtors_qs = Debtor.objects.filter(is_cancelled=False)
-    debtor_payments_qs = DebtorPayment.objects.filter(is_cancelled=False)
-    returns_qs = MaterialReturn.objects.filter(is_cancelled=False)
+    payments_qs = _apply_date_range(SupplierPayment.objects.filter(is_cancelled=False), date_from, date_to)
+    opening_sup_debts_qs = _apply_date_range(OpeningSupplierDebt.objects.filter(is_cancelled=False), date_from, date_to)
+    payroll_qs = _apply_date_range(WorkerPayroll.objects.filter(is_cancelled=False), date_from, date_to)
+    expenses_qs = _apply_date_range(ProjectExpense.objects.filter(is_cancelled=False), date_from, date_to)
+    revenues_qs = _apply_date_range(ProjectRevenue.objects.filter(is_cancelled=False), date_from, date_to)
+    houses_qs = _apply_date_range(HousePurchase.objects.filter(is_cancelled=False), date_from, date_to)
+    house_payments_qs = _apply_date_range(HousePurchasePayment.objects.filter(is_cancelled=False), date_from, date_to)
+    allowances_qs = _apply_date_range(ApartmentAllowance.objects.filter(is_cancelled=False), date_from, date_to)
+    director_qs = _apply_date_range(DirectorCashFlow.objects.filter(is_cancelled=False), date_from, date_to)
+    debtors_qs = _apply_date_range(Debtor.objects.filter(is_cancelled=False), date_from, date_to)
+    debtor_payments_qs = _apply_date_range(DebtorPayment.objects.filter(is_cancelled=False), date_from, date_to)
+    returns_qs = _apply_date_range(MaterialReturn.objects.filter(is_cancelled=False), date_from, date_to)
 
     if project_ids is not None:
         incomes_qs = incomes_qs.filter(project_id__in=project_ids)
@@ -1088,9 +1101,19 @@ def get_dashboard_cards(project_ids: list[int] | None = None, operator_user=None
     ]
 
 
-def get_dashboard_summary(user, project_id: int | None = None) -> dict:
+def get_dashboard_summary(
+    user,
+    project_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> dict:
     project_ids, operator_user = _resolve_scope(user, project_id)
-    cards = get_dashboard_cards(project_ids=project_ids, operator_user=operator_user)
+    cards = get_dashboard_cards(
+        project_ids=project_ids,
+        operator_user=operator_user,
+        date_from=date_from,
+        date_to=date_to,
+    )
 
     mat_cards = [c for c in cards if c["kind"] == "material"]
     mat_cost = sum((Decimal(c["total_cost_uzs"]) for c in mat_cards), ZERO)
@@ -1136,7 +1159,7 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
     }
 
     today = timezone.localdate()
-    daily = get_daily_expenses(user, today, project_id=project_id)
+    daily = get_daily_expenses(user, today, project_id=project_id, date_from=date_from, date_to=date_to)
 
     # Project comparison table (5 grouped queries instead of 7 per project)
     projects_qs = ConstructionProject.objects.filter(is_cancelled=False)
@@ -1146,7 +1169,7 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
     pids = [p.id for p in projects_list]
 
     def _grouped(model, field: str) -> dict[int, Decimal]:
-        qs = model.objects.filter(project_id__in=pids, is_cancelled=False)
+        qs = _apply_date_range(model.objects.filter(project_id__in=pids, is_cancelled=False), date_from, date_to)
         if operator_user is not None:
             qs = qs.filter(created_by=operator_user)
         return {
@@ -1163,7 +1186,9 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
     houses_agreed_by_p = _grouped(HousePurchase, "agreed_price_uzs")
     houses_paid_by_p = _grouped(HousePurchasePayment, "amount_uzs")
     allowances_by_p = _grouped(ApartmentAllowance, "amount_uzs")
-    dcf_qs = DirectorCashFlow.objects.filter(project_id__in=pids, is_cancelled=False)
+    dcf_qs = _apply_date_range(
+        DirectorCashFlow.objects.filter(project_id__in=pids, is_cancelled=False), date_from, date_to
+    )
     if operator_user is not None:
         dcf_qs = dcf_qs.filter(created_by=operator_user)
     dcf_by_p = {
@@ -1173,7 +1198,9 @@ def get_dashboard_summary(user, project_id: int | None = None) -> dict:
             returned=Coalesce(Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.RETURN)), ZERO),
         )
     }
-    wp_qs = WorkerPayroll.objects.filter(project_id__in=pids, is_cancelled=False)
+    wp_qs = _apply_date_range(
+        WorkerPayroll.objects.filter(project_id__in=pids, is_cancelled=False), date_from, date_to
+    )
     if operator_user is not None:
         wp_qs = wp_qs.filter(created_by=operator_user)
     payroll_by_p = {
@@ -1414,24 +1441,44 @@ def get_category_summary(user, category_code: str, project_id: int | None = None
     }
 
 
-def get_daily_expenses(user, target_date: date, project_id: int | None = None) -> dict:
+def get_daily_expenses(
+    user,
+    target_date: date | None = None,
+    project_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> dict:
     project_ids, operator_user = _resolve_scope(user, project_id)
+    effective_date = target_date or timezone.localdate()
 
-    payments_qs = SupplierPayment.objects.select_related("project", "supplier", "category", "created_by", "doc_group").filter(
-        is_cancelled=False, date=target_date
+    def _scope_period(qs):
+        if date_from or date_to:
+            return _apply_date_range(qs, date_from, date_to)
+        return qs.filter(date=effective_date)
+
+    payments_qs = _scope_period(
+        SupplierPayment.objects.select_related("project", "supplier", "category", "created_by", "doc_group").filter(
+            is_cancelled=False
+        )
     )
-    payroll_qs = WorkerPayroll.objects.select_related("project", "created_by", "doc_group").filter(
-        is_cancelled=False, date=target_date, paid_amount_uzs__gt=ZERO
+    payroll_qs = _scope_period(
+        WorkerPayroll.objects.select_related("project", "created_by", "doc_group").filter(
+            is_cancelled=False, paid_amount_uzs__gt=ZERO
+        )
     )
-    expenses_qs = ProjectExpense.objects.select_related("project", "created_by", "doc_group").filter(
-        is_cancelled=False, date=target_date
+    expenses_qs = _scope_period(
+        ProjectExpense.objects.select_related("project", "created_by", "doc_group").filter(is_cancelled=False)
     )
-    house_payments_qs = HousePurchasePayment.objects.select_related(
-        "project", "house_purchase", "created_by", "doc_group"
-    ).filter(is_cancelled=False, date=target_date)
-    allowances_qs = ApartmentAllowance.objects.select_related(
-        "project", "house_purchase", "created_by", "doc_group"
-    ).filter(is_cancelled=False, date=target_date)
+    house_payments_qs = _scope_period(
+        HousePurchasePayment.objects.select_related(
+            "project", "house_purchase", "created_by", "doc_group"
+        ).filter(is_cancelled=False)
+    )
+    allowances_qs = _scope_period(
+        ApartmentAllowance.objects.select_related(
+            "project", "house_purchase", "created_by", "doc_group"
+        ).filter(is_cancelled=False)
+    )
 
     if project_ids is not None:
         payments_qs = payments_qs.filter(project_id__in=project_ids)
@@ -1579,7 +1626,9 @@ def get_daily_expenses(user, target_date: date, project_id: int | None = None) -
 
     items.sort(key=lambda x: (x["created_at"], x["raw_id"]), reverse=True)
     return {
-        "date": target_date.isoformat(),
+        "date": (date_from or effective_date).isoformat(),
+        "date_from": date_from.isoformat() if date_from else None,
+        "date_to": date_to.isoformat() if date_to else None,
         "items": items,
         "totals": {
             "cash_uzs": f"{cash_total:.2f}",

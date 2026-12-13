@@ -2,18 +2,23 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Eye, FileText } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
+import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { NumericInput } from "../components/NumericInput";
 import { useUIStore } from "../store/useUIStore";
-import { formatMoney, todayISO } from "../utils/format";
+import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
+import { formatMoney } from "../utils/format";
 import type { AccountingReportResponse, Brigade, MaterialCategory, Paginated, Supplier } from "../types";
 
 export function ReportsPage() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
-  const [date, setDate] = useState(todayISO());
+  const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("month"));
+  const [dailyPeriod, setDailyPeriod] = useState<PeriodValue>(() => buildPeriod("day"));
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [categoryCode, setCategoryCode] = useState("BETON");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState(todayISO());
+  const dateFrom = period.dateFrom;
+  const dateTo = period.dateTo;
+  const periodSuffix = periodFileSuffix(period);
+  const dailySuffix = periodFileSuffix(dailyPeriod);
   const [supplierId, setSupplierId] = useState("");
   const [brigadeId, setBrigadeId] = useState("");
   const [kassaMethod, setKassaMethod] = useState("");
@@ -59,26 +64,7 @@ export function ReportsPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
-          <label className="flex items-center gap-1">
-            <span className="text-slate-600">Dan:</span>
-            <input
-              type="date"
-              aria-label="Hisobot boshlanish sanasi"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="excel-input py-1 text-[12px]"
-            />
-          </label>
-          <label className="flex items-center gap-1">
-            <span className="text-slate-600">Gacha:</span>
-            <input
-              type="date"
-              aria-label="Hisobot tugash sanasi"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="excel-input py-1 text-[12px]"
-            />
-          </label>
+          <DatePeriodPicker value={period} onChange={setPeriod} />
         </div>
       </div>
 
@@ -99,7 +85,11 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadReport("excel", { report: "dashboard", project: selectedProjectId }, "asosiy_panel.xlsx")
+                    downloadReport(
+                      "excel",
+                      { report: "dashboard", project: selectedProjectId, date_from: dateFrom || undefined, date_to: dateTo || undefined },
+                      `asosiy_panel_${periodSuffix}.xlsx`
+                    )
                   }
                   className="excel-btn-primary"
                 >
@@ -109,7 +99,11 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadReport("pdf", { report: "dashboard", project: selectedProjectId }, "asosiy_panel.pdf")
+                    downloadReport(
+                      "pdf",
+                      { report: "dashboard", project: selectedProjectId, date_from: dateFrom || undefined, date_to: dateTo || undefined },
+                      `asosiy_panel_${periodSuffix}.pdf`
+                    )
                   }
                   className="excel-btn-secondary"
                 >
@@ -143,8 +137,8 @@ export function ReportsPage() {
                   onClick={() =>
                     downloadReport(
                       "excel",
-                      { report: "material", category: categoryCode, project: selectedProjectId },
-                      `material_${categoryCode}.xlsx`
+                      { report: "material", category: categoryCode, project: selectedProjectId, date_from: dateFrom || undefined, date_to: dateTo || undefined },
+                      `material_${categoryCode}_${periodSuffix}.xlsx`
                     )
                   }
                   className="excel-btn-primary"
@@ -157,8 +151,8 @@ export function ReportsPage() {
                   onClick={() =>
                     downloadReport(
                       "pdf",
-                      { report: "material", category: categoryCode, project: selectedProjectId },
-                      `material_${categoryCode}.pdf`
+                      { report: "material", category: categoryCode, project: selectedProjectId, date_from: dateFrom || undefined, date_to: dateTo || undefined },
+                      `material_${categoryCode}_${periodSuffix}.pdf`
                     )
                   }
                   className="excel-btn-secondary"
@@ -170,23 +164,37 @@ export function ReportsPage() {
             </tr>
 
             <tr>
-              <td className="font-semibold">3. Kunlik xarajatlar jamlanmasi</td>
+              <td className="font-semibold">3. Kunlik / Davriy xarajatlar jamlanmasi</td>
               <td>
-                <input
-                  id="report-daily-date"
-                  name="daily_date"
-                  aria-label="Kunlik hisobot sanasi"
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="excel-input text-[12px]"
+                <DatePeriodPicker
+                  value={dailyPeriod}
+                  onChange={setDailyPeriod}
+                  allowAll={false}
+                  onExportExcel={() =>
+                    downloadReport(
+                      "excel",
+                      { report: "daily", date_from: dailyPeriod.dateFrom || undefined, date_to: dailyPeriod.dateTo || undefined, project: selectedProjectId },
+                      `xarajatlar_${dailySuffix}.xlsx`
+                    )
+                  }
+                  onExportPdf={() =>
+                    downloadReport(
+                      "pdf",
+                      { report: "daily", date_from: dailyPeriod.dateFrom || undefined, date_to: dailyPeriod.dateTo || undefined, project: selectedProjectId },
+                      `xarajatlar_${dailySuffix}.pdf`
+                    )
+                  }
                 />
               </td>
               <td className="text-right whitespace-nowrap space-x-1.5">
                 <button
                   type="button"
                   onClick={() =>
-                    downloadReport("excel", { report: "daily", date, project: selectedProjectId }, `kunlik_${date}.xlsx`)
+                    downloadReport(
+                      "excel",
+                      { report: "daily", date_from: dailyPeriod.dateFrom || undefined, date_to: dailyPeriod.dateTo || undefined, project: selectedProjectId },
+                      `xarajatlar_${dailySuffix}.xlsx`
+                    )
                   }
                   className="excel-btn-primary"
                 >
@@ -196,7 +204,11 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadReport("pdf", { report: "daily", date, project: selectedProjectId }, `kunlik_${date}.pdf`)
+                    downloadReport(
+                      "pdf",
+                      { report: "daily", date_from: dailyPeriod.dateFrom || undefined, date_to: dailyPeriod.dateTo || undefined, project: selectedProjectId },
+                      `xarajatlar_${dailySuffix}.pdf`
+                    )
                   }
                   className="excel-btn-secondary"
                 >
@@ -260,7 +272,7 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadReport("excel", { report: "houses", project: selectedProjectId }, "sotib_olingan_uylar.xlsx")
+                    downloadReport("excel", { report: "houses", project: selectedProjectId, date_from: dateFrom || undefined, date_to: dateTo || undefined }, `sotib_olingan_uylar_${periodSuffix}.xlsx`)
                   }
                   className="excel-btn-primary"
                 >
@@ -270,7 +282,7 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadReport("pdf", { report: "houses", project: selectedProjectId }, "sotib_olingan_uylar.pdf")
+                    downloadReport("pdf", { report: "houses", project: selectedProjectId, date_from: dateFrom || undefined, date_to: dateTo || undefined }, `sotib_olingan_uylar_${periodSuffix}.pdf`)
                   }
                   className="excel-btn-secondary"
                 >
@@ -287,7 +299,7 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadReport("excel", { report: "allowances", project: selectedProjectId }, "kvartira_puli.xlsx")
+                    downloadReport("excel", { report: "allowances", project: selectedProjectId, date_from: dateFrom || undefined, date_to: dateTo || undefined }, `kvartira_puli_${periodSuffix}.xlsx`)
                   }
                   className="excel-btn-primary"
                 >
@@ -297,7 +309,7 @@ export function ReportsPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    downloadReport("pdf", { report: "allowances", project: selectedProjectId }, "kvartira_puli.pdf")
+                    downloadReport("pdf", { report: "allowances", project: selectedProjectId, date_from: dateFrom || undefined, date_to: dateTo || undefined }, `kvartira_puli_${periodSuffix}.pdf`)
                   }
                   className="excel-btn-secondary"
                 >

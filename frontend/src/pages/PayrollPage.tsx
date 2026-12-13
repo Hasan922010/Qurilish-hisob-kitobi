@@ -5,13 +5,15 @@ import { Ban, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, T
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect, QuickCatalogModal } from "../components/CatalogSelect";
+import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { useInsertHotkey } from "../components/ListShell";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
 import { NumericInput } from "../components/NumericInput";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
-import { formatMoney, paymentMethodLabel, shiftDateISO, todayISO } from "../utils/format";
+import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
+import { formatMoney, paymentMethodLabel } from "../utils/format";
 import type { Brigade, WorkerPayrollResponse } from "../types";
 
 export function PayrollPage() {
@@ -22,8 +24,9 @@ export function PayrollPage() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const addToast = useUIStore((s) => s.addToast);
   const [brigadeId, setBrigadeId] = useState(() => searchParams.get("brigade") || "");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
+  const dateFrom = period.dateFrom;
+  const dateTo = period.dateTo;
   const [paymentMethod, setPaymentMethod] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
   const [search, setSearch] = useState(() => searchParams.get("search") || "");
@@ -45,19 +48,10 @@ export function PayrollPage() {
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const isSuperAdmin = user?.role === "SUPERADMIN";
   useInsertHotkey(() => navigate("/operator-desk?tab=payroll&mode=form"), canWrite);
-  const today = todayISO();
-  const yesterday = shiftDateISO(today, -1);
-  const monthStart = `${today.slice(0, 7)}-01`;
 
   const handleSort = (next: string) => {
     setPage(1);
     setOrdering(next);
-  };
-
-  const applyRange = (from: string, to: string) => {
-    setPage(1);
-    setDateFrom(from);
-    setDateTo(to);
   };
 
   const selectBrigade = (nextId: string) => {
@@ -73,13 +67,23 @@ export function PayrollPage() {
   const resetFilters = () => {
     setPage(1);
     setBrigadeId("");
-    setDateFrom("");
-    setDateTo("");
+    setPeriod(buildPeriod("all"));
     setPaymentMethod("");
     setSearch("");
     setShowCancelled(false);
     setSearchParams({}, { replace: true });
   };
+
+  const payrollExportParams = {
+    report: "payroll",
+    project: selectedProjectId,
+    brigade: brigadeId || undefined,
+    date_from: dateFrom || undefined,
+    date_to: dateTo || undefined,
+    payment_method: paymentMethod || undefined,
+    search: search || undefined,
+  };
+  const payrollSuffix = periodFileSuffix(period);
 
   const hasFilters = Boolean(brigadeId || dateFrom || dateTo || paymentMethod || search || showCancelled);
 
@@ -171,11 +175,6 @@ export function PayrollPage() {
   const summaryBank = data?.totals ? Number(data.totals.bank_paid_uzs) : 0;
   const summaryCount = data?.totals ? data.totals.active_count : active.length;
 
-  const isAllDates = !dateFrom && !dateTo;
-  const isTodayRange = dateFrom === today && dateTo === today;
-  const isYesterdayRange = dateFrom === yesterday && dateTo === yesterday;
-  const isMonthRange = dateFrom === monthStart && dateTo === today;
-
   return (
     <div className="space-y-3">
       {/* Header + Quick Date Filter Toolbar */}
@@ -188,23 +187,6 @@ export function PayrollPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                ["Barchasi", isAllDates, () => applyRange("", "")],
-                ["Bugun", isTodayRange, () => applyRange(today, today)],
-                ["Kecha", isYesterdayRange, () => applyRange(yesterday, yesterday)],
-                ["Shu oy", isMonthRange, () => applyRange(monthStart, today)],
-              ] as [string, boolean, () => void][]
-            ).map(([label, activeBtn, handler]) => (
-              <button
-                key={label}
-                type="button"
-                onClick={handler}
-                className={activeBtn ? "excel-btn-primary px-2.5" : "excel-btn-secondary px-2.5"}
-              >
-                {label}
-              </button>
-            ))}
             {canWrite && (
               <>
                 <button
@@ -227,21 +209,7 @@ export function PayrollPage() {
             )}
             <button
               type="button"
-              onClick={() =>
-                downloadReport(
-                  "excel",
-                  {
-                    report: "payroll",
-                    project: selectedProjectId,
-                    brigade: brigadeId || undefined,
-                    date_from: dateFrom || undefined,
-                    date_to: dateTo || undefined,
-                    payment_method: paymentMethod || undefined,
-                    search: search || undefined,
-                  },
-                  "ishchilar_haqi.xlsx"
-                )
-              }
+              onClick={() => downloadReport("excel", payrollExportParams, `ishchilar_haqi_${payrollSuffix}.xlsx`)}
               className="excel-btn-secondary"
             >
               <Download className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
@@ -249,21 +217,7 @@ export function PayrollPage() {
             </button>
             <button
               type="button"
-              onClick={() =>
-                downloadReport(
-                  "pdf",
-                  {
-                    report: "payroll",
-                    project: selectedProjectId,
-                    brigade: brigadeId || undefined,
-                    date_from: dateFrom || undefined,
-                    date_to: dateTo || undefined,
-                    payment_method: paymentMethod || undefined,
-                    search: search || undefined,
-                  },
-                  "ishchilar_haqi.pdf"
-                )
-              }
+              onClick={() => downloadReport("pdf", payrollExportParams, `ishchilar_haqi_${payrollSuffix}.pdf`)}
               className="excel-btn-secondary"
             >
               <FileText className="w-3.5 h-3.5" aria-hidden="true" />
@@ -307,34 +261,15 @@ export function PayrollPage() {
               className="excel-input text-[12px] pl-8 py-1 bg-white w-full"
             />
           </div>
-          <div className="flex items-center gap-1">
-            <label htmlFor="payroll-date-from" className="text-[11.5px] text-slate-600">
-              Dan:
-            </label>
-            <input
-              id="payroll-date-from"
-              name="date_from"
-              type="date"
-              value={dateFrom}
-              onChange={(e) => applyRange(e.target.value, dateTo)}
-              aria-label="Boshlanish sanasi"
-              className="excel-input text-[12px] py-1"
-            />
-          </div>
-          <div className="flex items-center gap-1">
-            <label htmlFor="payroll-date-to" className="text-[11.5px] text-slate-600">
-              Gacha:
-            </label>
-            <input
-              id="payroll-date-to"
-              name="date_to"
-              type="date"
-              value={dateTo}
-              onChange={(e) => applyRange(dateFrom, e.target.value)}
-              aria-label="Tugash sanasi"
-              className="excel-input text-[12px] py-1"
-            />
-          </div>
+          <DatePeriodPicker
+            value={period}
+            onChange={(next) => {
+              setPage(1);
+              setPeriod(next);
+            }}
+            onExportExcel={() => downloadReport("excel", payrollExportParams, `ishchilar_haqi_${payrollSuffix}.xlsx`)}
+            onExportPdf={() => downloadReport("pdf", payrollExportParams, `ishchilar_haqi_${payrollSuffix}.pdf`)}
+          />
           <select
             id="payroll-payment-method"
             name="payment_method"

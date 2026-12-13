@@ -4,11 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Download, FileText, Plus, Search, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
+import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { useInsertHotkey } from "../components/ListShell";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
+import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney, paymentMethodLabel } from "../utils/format";
 import type {
   ApartmentAllowanceResponse,
@@ -35,6 +37,7 @@ export function HousingPage() {
   const [search, setSearch] = useState("");
   const [onlyDebt, setOnlyDebt] = useState(false);
   const [periodMonth, setPeriodMonth] = useState("");
+  const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
   const [showCancelled, setShowCancelled] = useState(false);
   const [housesOrder, setHousesOrder] = useState("");
   const [paymentsOrder, setPaymentsOrder] = useState("");
@@ -68,10 +71,12 @@ export function HousingPage() {
   );
 
   const { data: housesData, isLoading: loadingHouses } = useQuery<HousePurchaseResponse>({
-    queryKey: ["house-purchases", selectedProjectId, showCancelled, onlyDebt, search, housesOrder, housesPage],
+    queryKey: ["house-purchases", selectedProjectId, period.dateFrom, period.dateTo, showCancelled, onlyDebt, search, housesOrder, housesPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: housesPage };
       if (selectedProjectId) params.project = selectedProjectId;
+      if (period.dateFrom) params.date_from = period.dateFrom;
+      if (period.dateTo) params.date_to = period.dateTo;
       if (!showCancelled) params.is_cancelled = false;
       if (onlyDebt) params.only_debt = true;
       if (search.trim()) params.search = search.trim();
@@ -81,10 +86,12 @@ export function HousingPage() {
   });
 
   const { data: paymentsData } = useQuery<Paginated<HousePurchasePayment>>({
-    queryKey: ["house-purchase-payments", selectedProjectId, showCancelled, search, paymentsOrder, paymentsPage],
+    queryKey: ["house-purchase-payments", selectedProjectId, period.dateFrom, period.dateTo, showCancelled, search, paymentsOrder, paymentsPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: paymentsPage };
       if (selectedProjectId) params.project = selectedProjectId;
+      if (period.dateFrom) params.date_from = period.dateFrom;
+      if (period.dateTo) params.date_to = period.dateTo;
       if (!showCancelled) params.is_cancelled = false;
       if (search.trim()) params.search = search.trim();
       if (paymentsOrder) params.ordering = paymentsOrder;
@@ -94,17 +101,28 @@ export function HousingPage() {
   });
 
   const { data: allowancesData, isLoading: loadingAllowances } = useQuery<ApartmentAllowanceResponse>({
-    queryKey: ["apartment-allowances", selectedProjectId, periodMonth, showCancelled, search, allowancesOrder, allowancesPage],
+    queryKey: ["apartment-allowances", selectedProjectId, periodMonth, period.dateFrom, period.dateTo, showCancelled, search, allowancesOrder, allowancesPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: allowancesPage };
       if (selectedProjectId) params.project = selectedProjectId;
       if (periodMonth) params.period_month = periodMonth;
+      if (period.dateFrom) params.date_from = period.dateFrom;
+      if (period.dateTo) params.date_to = period.dateTo;
       if (!showCancelled) params.is_cancelled = false;
       if (search.trim()) params.search = search.trim();
       if (allowancesOrder) params.ordering = allowancesOrder;
       return (await apiClient.get("/finance/apartment-allowances/", { params })).data;
     },
   });
+
+  const housingExportParams = {
+    report: tab === "purchases" ? "houses" : "allowances",
+    project: selectedProjectId,
+    date_from: period.dateFrom || undefined,
+    date_to: period.dateTo || undefined,
+  };
+  const housingSuffix = periodFileSuffix(period);
+  const housingBaseName = tab === "purchases" ? "sotib_olingan_uylar" : "kvartira_puli";
 
   const filteredHouses = housesData?.results ?? [];
   const payments = paymentsData?.results ?? [];
@@ -214,16 +232,7 @@ export function HousingPage() {
 
           <button
             type="button"
-            onClick={() =>
-              downloadReport(
-                "excel",
-                {
-                  report: tab === "purchases" ? "houses" : "allowances",
-                  project: selectedProjectId,
-                },
-                tab === "purchases" ? "sotib_olingan_uylar.xlsx" : "kvartira_puli.xlsx"
-              )
-            }
+            onClick={() => downloadReport("excel", housingExportParams, `${housingBaseName}_${housingSuffix}.xlsx`)}
             className="excel-btn-secondary"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -231,16 +240,7 @@ export function HousingPage() {
           </button>
           <button
             type="button"
-            onClick={() =>
-              downloadReport(
-                "pdf",
-                {
-                  report: tab === "purchases" ? "houses" : "allowances",
-                  project: selectedProjectId,
-                },
-                tab === "purchases" ? "sotib_olingan_uylar.pdf" : "kvartira_puli.pdf"
-              )
-            }
+            onClick={() => downloadReport("pdf", housingExportParams, `${housingBaseName}_${housingSuffix}.pdf`)}
             className="excel-btn-secondary"
           >
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
@@ -349,6 +349,16 @@ export function HousingPage() {
               className="excel-input pl-8 w-full text-[12.5px]"
             />
           </div>
+
+          <DatePeriodPicker
+            value={period}
+            onChange={(next) => {
+              resetAllPages();
+              setPeriod(next);
+            }}
+            onExportExcel={() => downloadReport("excel", housingExportParams, `${housingBaseName}_${housingSuffix}.xlsx`)}
+            onExportPdf={() => downloadReport("pdf", housingExportParams, `${housingBaseName}_${housingSuffix}.pdf`)}
+          />
 
           {tab === "purchases" ? (
             <div className="inline-flex rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-0.5">

@@ -4,12 +4,14 @@ import { ArrowDownLeft, ArrowUpRight, Ban, Download, FileText, Pencil, Plus, Rot
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect } from "../components/CatalogSelect";
+import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
+import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney, paymentMethodLabel, todayISO } from "../utils/format";
 import type {
   ConstructionProject,
@@ -33,8 +35,11 @@ export function DirectorCashPage() {
   const [search, setSearch] = useState("");
   const [directionFilter, setDirectionFilter] = useState<"" | "TAKE" | "RETURN">("");
   const [methodFilter, setMethodFilter] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
+  const dateFrom = period.dateFrom;
+  const dateTo = period.dateTo;
+  const dcExportParams = { report: "director_cash", project: selectedProjectId, date_from: dateFrom, date_to: dateTo };
+  const dcSuffix = periodFileSuffix(period);
   const [showCancelled, setShowCancelled] = useState(false);
   const [ordering, setOrdering] = useState("");
   const [pageState, setPageState] = useState({ project: selectedProjectId, page: 1 });
@@ -211,8 +216,7 @@ export function DirectorCashPage() {
     setSearch("");
     setDirectionFilter("");
     setMethodFilter("");
-    setDateFrom("");
-    setDateTo("");
+    setPeriod(buildPeriod("all"));
     setShowCancelled(false);
   };
   const hasFilters = Boolean(search || directionFilter || methodFilter || dateFrom || dateTo || showCancelled);
@@ -231,13 +235,7 @@ export function DirectorCashPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() =>
-              downloadReport(
-                "excel",
-                { report: "director_cash", project: selectedProjectId, date_from: dateFrom, date_to: dateTo },
-                "boshliqlar_kassa.xlsx"
-              )
-            }
+            onClick={() => downloadReport("excel", dcExportParams, `boshliqlar_kassa_${dcSuffix}.xlsx`)}
             className="excel-btn-secondary"
           >
             <Download className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
@@ -245,13 +243,7 @@ export function DirectorCashPage() {
           </button>
           <button
             type="button"
-            onClick={() =>
-              downloadReport(
-                "pdf",
-                { report: "director_cash", project: selectedProjectId, date_from: dateFrom, date_to: dateTo },
-                "boshliqlar_kassa.pdf"
-              )
-            }
+            onClick={() => downloadReport("pdf", dcExportParams, `boshliqlar_kassa_${dcSuffix}.pdf`)}
             className="excel-btn-secondary"
           >
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
@@ -634,29 +626,14 @@ export function DirectorCashPage() {
             <option value="CASH">Naqd</option>
             <option value="BANK_TRANSFER">Shotdan</option>
           </select>
-          <input
-            id="dc-date-from"
-            name="date_from"
-            type="date"
-            aria-label="Boshlanish sanasi"
-            value={dateFrom}
-            onChange={(e) => {
+          <DatePeriodPicker
+            value={period}
+            onChange={(next) => {
               setPage(1);
-              setDateFrom(e.target.value);
+              setPeriod(next);
             }}
-            className="excel-input text-[12px] py-1"
-          />
-          <input
-            id="dc-date-to"
-            name="date_to"
-            type="date"
-            aria-label="Tugash sanasi"
-            value={dateTo}
-            onChange={(e) => {
-              setPage(1);
-              setDateTo(e.target.value);
-            }}
-            className="excel-input text-[12px] py-1"
+            onExportExcel={() => downloadReport("excel", dcExportParams, `boshliqlar_kassa_${dcSuffix}.xlsx`)}
+            onExportPdf={() => downloadReport("pdf", dcExportParams, `boshliqlar_kassa_${dcSuffix}.pdf`)}
           />
           <label htmlFor="dc-show-cancelled" className="inline-flex items-center gap-1.5 text-[12px] text-slate-700 cursor-pointer">
             <input

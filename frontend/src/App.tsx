@@ -14,6 +14,9 @@ const MaterialsHubPage = lazy(() =>
 const MaterialCategoryPage = lazy(() =>
   import("./pages/MaterialCategoryPage").then((m) => ({ default: m.MaterialCategoryPage }))
 );
+const FoodPage = lazy(() =>
+  import("./pages/FoodPage").then((m) => ({ default: m.FoodPage }))
+);
 const DailyExpensesPage = lazy(() =>
   import("./pages/DailyExpensesPage").then((m) => ({ default: m.DailyExpensesPage }))
 );
@@ -137,7 +140,7 @@ export function App() {
             <Route path="materials" element={<LazyRoute><MaterialsHubPage /></LazyRoute>} />
             <Route path="materials/FOOD" element={<Navigate to="/food" replace />} />
             <Route path="materials/:code" element={<LazyRoute><MaterialCategoryPage /></LazyRoute>} />
-            <Route path="food" element={<LazyRoute><MaterialCategoryPage lockedCode="FOOD" /></LazyRoute>} />
+            <Route path="food" element={<LazyRoute><FoodPage /></LazyRoute>} />
             <Route path="calculator" element={<LazyRoute><MaterialCalculatorPage /></LazyRoute>} />
             <Route path="monthly-charts" element={<LazyRoute><MonthlyChartsPage /></LazyRoute>} />
             <Route path="daily-expenses" element={<LazyRoute><DailyExpensesPage /></LazyRoute>} />

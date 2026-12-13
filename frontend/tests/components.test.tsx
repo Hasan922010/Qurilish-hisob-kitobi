@@ -12,6 +12,7 @@ import { PaginationBar } from "../src/components/PaginationBar";
 import { SearchableSelect } from "../src/components/SearchableSelect";
 import { SortableTh } from "../src/components/SortableTh";
 import { QuickCatalogModal } from "../src/components/CatalogSelect";
+import { FoodPage } from "../src/pages/FoodPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 test("NumericInput formats currency, rate, and phone values with proper inputMode", () => {
@@ -202,4 +203,18 @@ test("DatePeriodPicker renders weekly/monthly/yearly/day summary and stepper con
   assert.match(html, /aria-haspopup="dialog"/);
   assert.match(html, /aria-label="Oldingi davr"/);
   assert.match(html, /aria-label="Keyingi davr"/);
+});
+
+test("FoodPage renders simple Oziq-ovqat layout, tabs, and per-product cards section", () => {
+  const qc = new QueryClient();
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <FoodPage />
+    </QueryClientProvider>
+  );
+  assert.match(html, /Oziq-ovqat — Kirim, Chiqim va To&#x27;lovlar/);
+  assert.match(html, /Kirimlar/);
+  assert.match(html, /Chiqimlar/);
+  assert.match(html, /To&#x27;lovlar/);
+  assert.match(html, /Har bir mahsulot hisob-kitobi/);
 });

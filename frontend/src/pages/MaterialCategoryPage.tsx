@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, ClipboardCheck, Download, FileText, Minus, Package, Plus, RotateCcw, Search, UtensilsCrossed } from "lucide-react";
+import { ArrowLeft, Ban, ClipboardCheck, Download, FileText, Minus, Plus, RotateCcw, Search } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { QuickCatalogModal } from "../components/CatalogSelect";
@@ -32,10 +32,10 @@ import type {
 
 type SubTab = "incomes" | "expenses" | "transfers" | "payments" | "returns" | "audits";
 
-export function MaterialCategoryPage({ lockedCode }: { lockedCode?: string } = {}) {
-  const { code: paramCode = "BETON" } = useParams();
-  const code = lockedCode ?? paramCode;
-  const isFood = code === "FOOD";
+export function MaterialCategoryPage() {
+  const { code = "BETON" } = useParams();
+  const isFood = false;
+  const lockedCode = undefined;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
@@ -520,112 +520,6 @@ export function MaterialCategoryPage({ lockedCode }: { lockedCode?: string } = {
           <div className="text-[10.5px] text-slate-500 mt-0.5">Alohida to&apos;lovlar bilan</div>
         </div>
       </div>
-
-      {/* Per-Product Cards (Oziq-ovqat: every product shown as its own accounting card) */}
-      {isFood && (
-        <section className="surface-card">
-          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold text-[13px] text-slate-900">
-              Oziq-ovqat mahsulotlari bo&apos;yicha hisob-kitob ({summary?.products?.length ?? 0} ta mahsulot)
-            </h2>
-            <div className="flex items-center gap-2 text-[11px] text-slate-600">
-              {selectedMaterialId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedMaterialId("");
-                    setPage(1);
-                  }}
-                  className="text-[#107C41] font-semibold hover:underline"
-                >
-                  Filtrni tozalash (Barcha mahsulotlar)
-                </button>
-              )}
-              <span>Jadvalni filtrlash uchun mahsulot kartasini bosing</span>
-            </div>
-          </div>
-          {!summary?.products || summary.products.length === 0 ? (
-            <div className="p-6 text-center text-[12.5px] text-slate-600 space-y-2">
-              <p>Hozircha oziq-ovqat mahsulotlari kiritilmagan.</p>
-              {canWrite && (
-                <button type="button" onClick={() => setCreateMatOpen(true)} className="excel-btn-primary">
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Birinchi oziq-ovqat mahsulotini qo&apos;shish</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {summary.products.map((prod) => {
-                const isSelected = selectedMaterialId === String(prod.id);
-                const ProductIcon = isFood ? UtensilsCrossed : Package;
-                return (
-                  <button
-                    key={prod.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      setPage(1);
-                      setSelectedMaterialId((prev) => (prev === String(prod.id) ? "" : String(prod.id)));
-                    }}
-                    className={`text-left rounded-[6px] border p-3 transition-colors flex flex-col justify-between gap-2 ${
-                      isSelected
-                        ? "border-[#107C41] bg-[#ECFDF5]/60 ring-2 ring-[#107C41]"
-                        : "border-[#E2E8F0] bg-white hover:border-[#107C41]"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-7 h-7 rounded-[5px] bg-[#ECFDF5] text-[#107C41] flex items-center justify-center shrink-0">
-                          <ProductIcon className="w-4 h-4" aria-hidden="true" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[13px] text-slate-900 truncate">{prod.name}</div>
-                          <div className="text-[11px] text-slate-600 truncate">
-                            Birlik: {prod.unit}
-                            {prod.specs ? ` · ${prod.specs}` : ""}
-                          </div>
-                        </div>
-                      </div>
-                      {isSelected && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#107C41] text-white text-[10px] font-semibold">
-                          Tanlangan
-                        </span>
-                      )}
-                    </div>
-                    <div className="pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px]">
-                      <div className="flex justify-between gap-2">
-                        <span className="text-slate-600">Kirim (Olib kelingan):</span>
-                        <span className="font-semibold text-slate-900 tabular-nums">
-                          {formatQty(prod.brought_quantity)} {prod.unit}
-                        </span>
-                      </div>
-                      <div className="flex justify-between gap-2">
-                        <span className="text-slate-600">Chiqim (Sarf):</span>
-                        <span className="font-semibold text-[#B91C1C] tabular-nums">
-                          {formatQty(prod.used_quantity)} {prod.unit}
-                        </span>
-                      </div>
-                      <div className="flex justify-between gap-2">
-                        <span className="text-slate-600">Omborda qoldiq:</span>
-                        <span className="font-bold text-[#107C41] tabular-nums">
-                          {formatQty(prod.remaining_quantity)} {prod.unit}
-                        </span>
-                      </div>
-                      <div className="flex justify-between gap-2">
-                        <span className="text-slate-600">Jami xarid summasi:</span>
-                        <span className="font-semibold text-slate-900 tabular-nums">
-                          {formatMoney(prod.total_cost_uzs)}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
 
       {/* Excel Sub-Tabs */}
       <div className="flex flex-wrap border-b border-[#D1D5DB] gap-1" role="tablist" aria-label="Material bo'limlari">

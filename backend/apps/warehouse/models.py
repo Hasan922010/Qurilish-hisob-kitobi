@@ -65,6 +65,13 @@ class Material(TrackedModel):
     class Meta:
         ordering = ["category__display_order", "name"]
         unique_together = ("category", "name")
+        indexes = [
+            models.Index(
+                fields=["category", "name"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_mat_active_cat_name_idx",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.name} ({self.unit})"
@@ -138,6 +145,11 @@ class DocumentGroup(TrackedModel):
         indexes = [
             models.Index(fields=["doc_type", "status", "is_cancelled"]),
             models.Index(fields=["doc_type", "date", "is_cancelled"]),
+            models.Index(
+                fields=["doc_type", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_doc_active_type_order_idx",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -229,6 +241,11 @@ class MaterialIncome(TrackedModel):
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["material", "is_cancelled"]),
             models.Index(fields=["supplier", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_inc_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -290,6 +307,11 @@ class MaterialExpense(TrackedModel):
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["material", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_exp_active_order_idx",
+            ),
         ]
 
 
@@ -345,6 +367,11 @@ class MaterialTransfer(TrackedModel):
         indexes = [
             models.Index(fields=["from_project", "is_cancelled"]),
             models.Index(fields=["to_project", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_trf_active_order_idx",
+            ),
         ]
 
 
@@ -421,6 +448,11 @@ class OpeningStock(TrackedModel):
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["material", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_opn_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -486,6 +518,11 @@ class MaterialReturn(TrackedModel):
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["supplier", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_ret_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -523,4 +560,9 @@ class InventoryAudit(TrackedModel):
         ordering = ["-date", "-id"]
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_aud_active_order_idx",
+            ),
         ]

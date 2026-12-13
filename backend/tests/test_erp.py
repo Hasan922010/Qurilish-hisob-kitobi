@@ -2659,6 +2659,72 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
             )
             self.assertEqual(r_dash.status_code, status.HTTP_200_OK)
 
+    def test_document_group_and_report_query_optimization(self):
+        self._auth(self.superadmin)
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from apps.reports.accounting_reports import build_osv_report
+
+        mat2 = Material.objects.create(category=self.mat_beton.category, name="Beton M250", unit="kub")
+        batch_res = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-10",
+                "currency": "UZS",
+                "payment_method": "CASH",
+                "items": [
+                    {
+                        "material": self.mat_beton.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "5.00",
+                        "unit_price": "500000.00",
+                    },
+                    {
+                        "material": mat2.id,
+                        "supplier": self.supplier.id,
+                        "quantity": "4.00",
+                        "unit_price": "450000.00",
+                    },
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(batch_res.status_code, status.HTTP_201_CREATED)
+        group_id = batch_res.data["doc_group"]
+
+        # List with ?doc_type=INCOME should only prefetch INCOME child relations (no 11-way prefetch fan-out)
+        with CaptureQueriesContext(connection) as list_ctx:
+            list_res = self.client.get("/api/warehouse/documents/?doc_type=INCOME")
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        self.assertLessEqual(len(list_ctx), 5)
+
+        # Retrieve with multiple child rows should annotate linked_paid_uzs & select_related (no per-row N+1)
+        with CaptureQueriesContext(connection) as det_ctx:
+            det_res = self.client.get(f"/api/warehouse/documents/{group_id}/")
+        self.assertEqual(det_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(det_res.data["children"]), 2)
+        self.assertLessEqual(len(det_ctx), 5)
+
+        # Future-dated record excluded by SQL date_to filter in OSV report
+        self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": mat2.id,
+                "supplier": self.supplier.id,
+                "quantity": "10.00",
+                "unit_price": "400000.00",
+                "date": "2026-12-25",
+            },
+            format="json",
+        )
+        _, _, _, osv_rows, _, _ = build_osv_report([self.proj_a.id], None, date(2026, 12, 1), date(2026, 12, 15))
+        m250_row = next((r for r in osv_rows if r[2] == "Beton M250"), None)
+        self.assertIsNotNone(m250_row)
+        self.assertEqual(m250_row[6], Decimal("4.00"))
+
+
 
 
 

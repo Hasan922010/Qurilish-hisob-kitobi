@@ -1,7 +1,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
-from django.db import models, transaction
+from django.db import migrations, models, transaction
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -165,6 +165,28 @@ class Currency(models.TextChoices):
 class PaymentMethod(models.TextChoices):
     CASH = "CASH", "Naqd pul"
     BANK_TRANSFER = "BANK_TRANSFER", "Shotdan o'tkazilgan pul"
+
+
+class SafeAddIndexConcurrently(migrations.AddIndex):
+    """Create/drop index CONCURRENTLY on PostgreSQL to avoid write locks, falling back cleanly on SQLite."""
+
+    atomic = False
+
+    def database_forwards(self, app_label, schema_editor, from_state, to_state):
+        model = to_state.apps.get_model(app_label, self.model_name)
+        if self.allow_migrate_model(schema_editor.connection.alias, model):
+            if schema_editor.connection.vendor == "postgresql":
+                schema_editor.add_index(model, self.index, concurrently=True)
+            else:
+                schema_editor.add_index(model, self.index)
+
+    def database_backwards(self, app_label, schema_editor, from_state, to_state):
+        model = from_state.apps.get_model(app_label, self.model_name)
+        if self.allow_migrate_model(schema_editor.connection.alias, model):
+            if schema_editor.connection.vendor == "postgresql":
+                schema_editor.remove_index(model, self.index, concurrently=True)
+            else:
+                schema_editor.remove_index(model, self.index)
 
 
 class TrackedModel(models.Model):

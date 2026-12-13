@@ -546,37 +546,79 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
     ]
     ordering_fields = ["id", "date", "doc_number", "status"]
 
+    _DOC_PREFETCH_MAP = {
+        "INCOME": ("incomes__material", "incomes__supplier"),
+        "EXPENSE": ("expenses__material",),
+        "TRANSFER": ("transfers__material",),
+        "PAYMENT": ("supplier_payments__supplier",),
+        "PAYROLL": ("payrolls",),
+        "EXTRA": ("project_expenses",),
+        "REVENUE": ("project_revenues",),
+        "HOUSE_PURCHASE": ("house_purchases",),
+        "HOUSE_PAYMENT": ("house_payments__house_purchase",),
+        "ALLOWANCE": ("apartment_allowances",),
+    }
+
     def get_queryset(self):
-        qs = (
-            DocumentGroup.objects.select_related("project", "secondary_project", "created_by")
-            .prefetch_related(
-                "incomes__material",
-                "incomes__supplier",
-                "expenses__material",
-                "transfers__material",
-                "supplier_payments__supplier",
-                "payrolls",
-                "project_expenses",
-                "project_revenues",
-                "house_purchases",
-                "house_payments__house_purchase",
-                "apartment_allowances",
-            )
-            .all()
-        )
+        qs = DocumentGroup.objects.select_related("project", "secondary_project", "created_by")
+        if self.action == "list":
+            req = getattr(self, "request", None)
+            doc_type = (req.query_params.get("doc_type") or "").strip().upper() if req else ""
+            if doc_type in self._DOC_PREFETCH_MAP:
+                qs = qs.prefetch_related(*self._DOC_PREFETCH_MAP[doc_type])
+            else:
+                all_prefetches = tuple(p for prefs in self._DOC_PREFETCH_MAP.values() for p in prefs)
+                qs = qs.prefetch_related(*all_prefetches)
         return scope_queryset(qs, self.request.user, project_field="project", operator_own_only=True)
+
+    _CHILD_SELECT_MAP = {
+        "INCOME": ("project", "material__category", "supplier", "created_by", "doc_group"),
+        "EXPENSE": ("project", "material__category", "created_by", "doc_group"),
+        "TRANSFER": ("from_project", "to_project", "material__category", "created_by", "doc_group"),
+        "PAYMENT": ("project", "supplier", "category", "created_by", "doc_group"),
+        "PAYROLL": ("project", "brigade", "created_by", "doc_group"),
+        "EXTRA": ("project", "created_by", "doc_group"),
+        "REVENUE": ("project", "created_by", "doc_group"),
+        "HOUSE_PURCHASE": ("project", "created_by", "doc_group"),
+        "HOUSE_PAYMENT": ("project", "house_purchase", "created_by", "doc_group"),
+        "ALLOWANCE": ("project", "house_purchase", "created_by", "doc_group"),
+    }
 
     def retrieve(self, request, *args, **kwargs):
         group = self.get_object()
-        data = self.get_serializer(group).data
+        from apps.finance.models import ExpenseType
         from apps.warehouse.document_service import CHILD_MODEL_CONFIG
 
         ser_cls, rel_name, _, _ = CHILD_MODEL_CONFIG.get(group.doc_type, (None, None, None, None))
+        children_data = []
         if ser_cls and rel_name and group.status == "POSTED":
-            children = getattr(group, rel_name).filter(is_cancelled=False).order_by("id")
-            data["children"] = ser_cls(children, many=True).data
-        else:
-            data["children"] = []
+            children = getattr(group, rel_name).filter(is_cancelled=False)
+            selects = self._CHILD_SELECT_MAP.get(group.doc_type)
+            if selects:
+                children = children.select_related(*selects)
+            if group.doc_type == "INCOME":
+                children = children.annotate(
+                    linked_paid_uzs=Coalesce(
+                        Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
+                        Decimal("0.00"),
+                    )
+                )
+            elif group.doc_type == "HOUSE_PURCHASE":
+                children = children.annotate(
+                    paid_uzs_agg=Coalesce(
+                        Sum("payments__amount_uzs", filter=Q(payments__is_cancelled=False)),
+                        Decimal("0.00"),
+                    )
+                )
+            children_list = list(children.order_by("id"))
+            if not group.is_cancelled:
+                group._prefetched_objects_cache = {rel_name: children_list}
+            ctx = {"request": request}
+            if group.doc_type == "EXTRA":
+                ctx["expense_type_map"] = dict(ExpenseType.objects.values_list("code", "name"))
+            children_data = ser_cls(children_list, many=True, context=ctx).data
+        data = self.get_serializer(group).data
+        data["children"] = children_data
         return Response(data)
 
     def create(self, request, *args, **kwargs):

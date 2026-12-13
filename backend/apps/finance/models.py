@@ -103,6 +103,11 @@ class SupplierPayment(TrackedModel):
             models.Index(fields=["project", "category", "is_cancelled"]),
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_sp_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -181,6 +186,16 @@ class WorkerPayroll(TrackedModel):
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_wp_active_order_idx",
+            ),
+            models.Index(
+                fields=["brigade", "project"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_wp_active_brigade_idx",
+            ),
         ]
 
 
@@ -230,6 +245,11 @@ class ProjectExpense(TrackedModel):
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_pe_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -287,6 +307,11 @@ class ProjectRevenue(TrackedModel):
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_pr_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -334,6 +359,11 @@ class HousePurchase(TrackedModel):
         indexes = [
             models.Index(fields=["project", "is_cancelled"]),
             models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_hp_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -389,6 +419,11 @@ class HousePurchasePayment(TrackedModel):
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["house_purchase", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_hpp_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -449,6 +484,11 @@ class ApartmentAllowance(TrackedModel):
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["project", "period_month", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_aa_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -508,6 +548,11 @@ class DirectorCashFlow(TrackedModel):
             models.Index(fields=["project", "direction", "is_cancelled"]),
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_dcf_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -547,6 +592,11 @@ class Debtor(TrackedModel):
         indexes = [
             models.Index(fields=["project", "is_cancelled"]),
             models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_deb_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -595,6 +645,11 @@ class DebtorPayment(TrackedModel):
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["debtor", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_dp_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -641,6 +696,11 @@ class OpeningSupplierDebt(TrackedModel):
         indexes = [
             models.Index(fields=["project", "category", "is_cancelled"]),
             models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_osd_active_order_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):

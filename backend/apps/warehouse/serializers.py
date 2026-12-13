@@ -142,20 +142,27 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
             return ""
         return obj.created_by.full_name or obj.created_by.username
 
-    def get_total_paid_uzs(self, obj):
+    def _get_paid_decimal(self, obj) -> Decimal:
         if obj.is_cancelled:
-            return "0.00"
+            return Decimal("0.00")
         if hasattr(obj, "linked_paid_uzs") and obj.linked_paid_uzs is not None:
-            return f"{obj.linked_paid_uzs:.2f}"
+            return obj.linked_paid_uzs
+        cached = getattr(obj, "_cached_paid_uzs", None)
+        if cached is not None:
+            return cached
         paid = obj.payments.filter(is_cancelled=False).aggregate(
             s=Coalesce(Sum("amount_uzs"), Decimal("0.00"))
         )["s"]
-        return f"{paid:.2f}"
+        obj._cached_paid_uzs = paid
+        return paid
+
+    def get_total_paid_uzs(self, obj):
+        return f"{self._get_paid_decimal(obj):.2f}"
 
     def get_debt_uzs(self, obj):
         if obj.is_cancelled:
             return "0.00"
-        paid = Decimal(self.get_total_paid_uzs(obj))
+        paid = self._get_paid_decimal(obj)
         return f"{(obj.total_price_uzs - paid):.2f}"
 
     def get_total_meters(self, obj):

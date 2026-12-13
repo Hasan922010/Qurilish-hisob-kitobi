@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.base import PaymentMethod, quantize_money
@@ -31,8 +32,10 @@ from apps.warehouse.models import (
 ZERO = Decimal("0.00")
 
 
-def _apply_scope(qs, project_ids, operator_user, project_field="project"):
+def _apply_scope(qs, project_ids, operator_user, project_field="project", date_to: date | None = None):
     qs = qs.filter(is_cancelled=False)
+    if date_to is not None:
+        qs = qs.filter(date__lte=date_to)
     if project_ids is not None:
         qs = qs.filter(**{f"{project_field}_id__in": project_ids})
     if operator_user is not None:
@@ -72,19 +75,54 @@ def build_osv_report(project_ids, operator_user, date_from: date | None, date_to
             s["out_qty"] += qty
             s["out_val"] += val
 
-    for row in _apply_scope(OpeningStock.objects.select_related("project", "material"), project_ids, operator_user):
+    for row in _apply_scope(
+        OpeningStock.objects.select_related("project", "material").only(
+            "date", "quantity", "total_value_uzs", "project__name", "material__name", "material__unit"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ):
         _add_flow(row.project.name, row.material.name, row.material.unit, row.date, row.quantity, row.total_value_uzs, True)
 
-    for row in _apply_scope(MaterialIncome.objects.select_related("project", "material"), project_ids, operator_user):
+    for row in _apply_scope(
+        MaterialIncome.objects.select_related("project", "material").only(
+            "date", "quantity", "total_price_uzs", "project__name", "material__name", "material__unit"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ):
         _add_flow(row.project.name, row.material.name, row.material.unit, row.date, row.quantity, row.total_price_uzs, True)
 
-    for row in _apply_scope(MaterialExpense.objects.select_related("project", "material"), project_ids, operator_user):
+    for row in _apply_scope(
+        MaterialExpense.objects.select_related("project", "material").only(
+            "date", "quantity", "total_cost_uzs", "project__name", "material__name", "material__unit"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ):
         _add_flow(row.project.name, row.material.name, row.material.unit, row.date, row.quantity, row.total_cost_uzs, False)
 
-    for row in _apply_scope(MaterialReturn.objects.select_related("project", "material"), project_ids, operator_user):
+    for row in _apply_scope(
+        MaterialReturn.objects.select_related("project", "material").only(
+            "date", "quantity", "total_uzs", "project__name", "material__name", "material__unit"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ):
         _add_flow(row.project.name, row.material.name, row.material.unit, row.date, row.quantity, row.total_uzs, False)
 
-    for row in _apply_scope(InventoryAudit.objects.select_related("project", "material"), project_ids, operator_user):
+    for row in _apply_scope(
+        InventoryAudit.objects.select_related("project", "material").only(
+            "date", "difference_quantity", "difference_value_uzs", "project__name", "material__name", "material__unit"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ):
         if row.difference_quantity != 0:
             _add_flow(
                 row.project.name,
@@ -96,7 +134,25 @@ def build_osv_report(project_ids, operator_user, date_from: date | None, date_to
                 row.difference_quantity > 0,
             )
 
-    tr_base = MaterialTransfer.objects.select_related("from_project", "to_project", "material").filter(is_cancelled=False)
+    tr_base = (
+        MaterialTransfer.objects.select_related("from_project", "to_project", "material")
+        .filter(is_cancelled=False)
+        .only(
+            "date",
+            "quantity",
+            "unit_cost_snapshot",
+            "from_project_id",
+            "to_project_id",
+            "from_project__name",
+            "to_project__name",
+            "material__name",
+            "material__unit",
+        )
+    )
+    if date_to is not None:
+        tr_base = tr_base.filter(date__lte=date_to)
+    if project_ids is not None:
+        tr_base = tr_base.filter(Q(from_project_id__in=project_ids) | Q(to_project_id__in=project_ids))
     if operator_user is not None:
         tr_base = tr_base.filter(created_by=operator_user)
     for row in tr_base:
@@ -172,18 +228,51 @@ def build_akt_sverki_report(
     if brigade_id is not None:
         brig = Brigade.objects.filter(pk=brigade_id, is_cancelled=False).first()
         entity_label = f"Brigada: {brig.name}" if brig else f"Brigada #{brigade_id}"
-        qs = _apply_scope(WorkerPayroll.objects.select_related("project"), project_ids, operator_user).filter(brigade_id=brigade_id)
+        qs = _apply_scope(
+            WorkerPayroll.objects.select_related("project").only(
+                "id", "date", "work_description", "worker_or_brigade_name", "accrued_amount_uzs", "paid_amount_uzs", "project__name"
+            ),
+            project_ids,
+            operator_user,
+            date_to=date_to,
+        ).filter(brigade_id=brigade_id)
         for row in qs:
             entries.append(
                 (row.date, row.id, row.project.name, f"Ish haqi: {row.work_description or row.worker_or_brigade_name}", row.accrued_amount_uzs, row.paid_amount_uzs)
             )
     else:
-        inc_qs = _apply_scope(MaterialIncome.objects.select_related("project", "supplier", "material"), project_ids, operator_user)
-        opn_qs = _apply_scope(OpeningSupplierDebt.objects.select_related("project", "supplier"), project_ids, operator_user)
-        pay_qs = _apply_scope(SupplierPayment.objects.select_related("project", "supplier"), project_ids, operator_user)
-        ret_qs = _apply_scope(MaterialReturn.objects.select_related("project", "supplier", "material"), project_ids, operator_user).filter(
-            refund_method=ReturnRefundMethod.DEBT_REDUCTION
+        inc_qs = _apply_scope(
+            MaterialIncome.objects.select_related("project", "supplier", "material").only(
+                "id", "date", "quantity", "total_price_uzs", "project__name", "supplier__name", "material__name"
+            ),
+            project_ids,
+            operator_user,
+            date_to=date_to,
         )
+        opn_qs = _apply_scope(
+            OpeningSupplierDebt.objects.select_related("project", "supplier").only(
+                "id", "date", "amount_uzs", "project__name", "supplier__name"
+            ),
+            project_ids,
+            operator_user,
+            date_to=date_to,
+        )
+        pay_qs = _apply_scope(
+            SupplierPayment.objects.select_related("project", "supplier").only(
+                "id", "date", "amount_uzs", "payment_method", "project__name", "supplier__name"
+            ),
+            project_ids,
+            operator_user,
+            date_to=date_to,
+        )
+        ret_qs = _apply_scope(
+            MaterialReturn.objects.select_related("project", "supplier", "material").only(
+                "id", "date", "quantity", "total_uzs", "project__name", "supplier__name", "material__name"
+            ),
+            project_ids,
+            operator_user,
+            date_to=date_to,
+        ).filter(refund_method=ReturnRefundMethod.DEBT_REDUCTION)
         if supplier_id is not None:
             sup = Supplier.objects.filter(pk=supplier_id, is_cancelled=False).first()
             entity_label = sup.name if sup else f"Yetkazib beruvchi #{supplier_id}"
@@ -242,39 +331,94 @@ def build_kassa_kitobi_report(project_ids, operator_user, date_from: date | None
     def _pm_lbl(pm: str) -> str:
         return "Naqd" if pm == PaymentMethod.CASH else "Shotdan"
 
-    for r in _apply_scope(ProjectRevenue.objects.select_related("project"), project_ids, operator_user):
-        if _pm_ok(r.payment_method):
-            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"PKO: Pul yig'imi — {r.payer_name}", r.amount_uzs, ZERO))
-    for r in _apply_scope(DebtorPayment.objects.select_related("project", "debtor"), project_ids, operator_user):
-        if _pm_ok(r.payment_method):
-            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"PKO: Qarzdor to'lovi — {r.debtor.debtor_name}", r.amount_uzs, ZERO))
-    for r in _apply_scope(DirectorCashFlow.objects.select_related("project"), project_ids, operator_user):
-        if _pm_ok(r.payment_method):
-            if r.direction == DirectorCashDirection.RETURN:
-                entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"PKO: Boshliq qaytardi — {r.director_name}", r.amount_uzs, ZERO))
-            else:
-                entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Boshliq oldi — {r.director_name}", ZERO, r.amount_uzs))
-    for r in _apply_scope(MaterialReturn.objects.select_related("project", "supplier", "material"), project_ids, operator_user):
+    pm_filter = {"payment_method": payment_method} if payment_method else {}
+
+    for r in _apply_scope(
+        ProjectRevenue.objects.select_related("project").only("id", "date", "payment_method", "payer_name", "amount_uzs", "project__name"),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ).filter(**pm_filter):
+        entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"PKO: Pul yig'imi — {r.payer_name}", r.amount_uzs, ZERO))
+    for r in _apply_scope(
+        DebtorPayment.objects.select_related("project", "debtor").only(
+            "id", "date", "payment_method", "amount_uzs", "project__name", "debtor__debtor_name"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ).filter(**pm_filter):
+        entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"PKO: Qarzdor to'lovi — {r.debtor.debtor_name}", r.amount_uzs, ZERO))
+    for r in _apply_scope(
+        DirectorCashFlow.objects.select_related("project").only(
+            "id", "date", "payment_method", "direction", "director_name", "amount_uzs", "project__name"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ).filter(**pm_filter):
+        if r.direction == DirectorCashDirection.RETURN:
+            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"PKO: Boshliq qaytardi — {r.director_name}", r.amount_uzs, ZERO))
+        else:
+            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Boshliq oldi — {r.director_name}", ZERO, r.amount_uzs))
+    for r in _apply_scope(
+        MaterialReturn.objects.select_related("project", "supplier").only(
+            "id", "date", "refund_method", "total_uzs", "project__name", "supplier__name"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ):
         if r.refund_method == ReturnRefundMethod.CASH_REFUND and _pm_ok(PaymentMethod.CASH):
             entries.append((r.date, r.id, r.project.name, "Naqd", f"PKO: Tovar qaytarish puli — {r.supplier.name}", r.total_uzs, ZERO))
         elif r.refund_method == ReturnRefundMethod.BANK_REFUND and _pm_ok(PaymentMethod.BANK_TRANSFER):
             entries.append((r.date, r.id, r.project.name, "Shotdan", f"PKO: Tovar qaytarish puli — {r.supplier.name}", r.total_uzs, ZERO))
 
-    for r in _apply_scope(SupplierPayment.objects.select_related("project", "supplier"), project_ids, operator_user):
-        if _pm_ok(r.payment_method):
-            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Yetkazib beruvchiga to'lov — {r.supplier.name}", ZERO, r.amount_uzs))
-    for r in _apply_scope(WorkerPayroll.objects.select_related("project"), project_ids, operator_user).filter(paid_amount_uzs__gt=0):
-        if _pm_ok(r.payment_method):
-            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Ish haqi — {r.worker_or_brigade_name}", ZERO, r.paid_amount_uzs))
-    for r in _apply_scope(ProjectExpense.objects.select_related("project"), project_ids, operator_user):
-        if _pm_ok(r.payment_method):
-            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Xarajat — {r.title}", ZERO, r.amount_uzs))
-    for r in _apply_scope(HousePurchasePayment.objects.select_related("project", "house_purchase"), project_ids, operator_user):
-        if _pm_ok(r.payment_method):
-            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Uy to'lovi — {r.house_purchase.owner_name}", ZERO, r.amount_uzs))
-    for r in _apply_scope(ApartmentAllowance.objects.select_related("project"), project_ids, operator_user):
-        if _pm_ok(r.payment_method):
-            entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Kvartira puli — {r.recipient_name}", ZERO, r.amount_uzs))
+    for r in _apply_scope(
+        SupplierPayment.objects.select_related("project", "supplier").only(
+            "id", "date", "payment_method", "amount_uzs", "project__name", "supplier__name"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ).filter(**pm_filter):
+        entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Yetkazib beruvchiga to'lov — {r.supplier.name}", ZERO, r.amount_uzs))
+    for r in _apply_scope(
+        WorkerPayroll.objects.select_related("project").only(
+            "id", "date", "payment_method", "worker_or_brigade_name", "paid_amount_uzs", "project__name"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ).filter(paid_amount_uzs__gt=0, **pm_filter):
+        entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Ish haqi — {r.worker_or_brigade_name}", ZERO, r.paid_amount_uzs))
+    for r in _apply_scope(
+        ProjectExpense.objects.select_related("project").only(
+            "id", "date", "payment_method", "title", "amount_uzs", "project__name"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ).filter(**pm_filter):
+        entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Xarajat — {r.title}", ZERO, r.amount_uzs))
+    for r in _apply_scope(
+        HousePurchasePayment.objects.select_related("project", "house_purchase").only(
+            "id", "date", "payment_method", "amount_uzs", "project__name", "house_purchase__owner_name"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ).filter(**pm_filter):
+        entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Uy to'lovi — {r.house_purchase.owner_name}", ZERO, r.amount_uzs))
+    for r in _apply_scope(
+        ApartmentAllowance.objects.select_related("project").only(
+            "id", "date", "payment_method", "recipient_name", "amount_uzs", "project__name"
+        ),
+        project_ids,
+        operator_user,
+        date_to=date_to,
+    ).filter(**pm_filter):
+        entries.append((r.date, r.id, r.project.name, _pm_lbl(r.payment_method), f"RKO: Kvartira puli — {r.recipient_name}", ZERO, r.amount_uzs))
 
     entries.sort(key=lambda x: (x[0], x[1]))
     opening_bal = ZERO

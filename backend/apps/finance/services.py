@@ -692,13 +692,19 @@ def _compute_plita_meters(
     stocks_qs,
     *,
     include_transfers: bool,
+    plita_income_rows: list[dict] | None = None,
 ) -> dict[str, Decimal]:
     """Sum total brought, used, and remaining meters for PLITA records."""
     total_meters = ZERO
     inc_by_mat: dict[int, tuple[Decimal, Decimal]] = {}
-    for r in incomes_qs.filter(material__category__code="PLITA").values(
-        "material_id", "quantity", "size_spec", "material__standard_length_m", "material__name"
-    ):
+    income_rows = (
+        plita_income_rows
+        if plita_income_rows is not None
+        else incomes_qs.filter(material__category__code="PLITA").values(
+            "material_id", "quantity", "size_spec", "material__standard_length_m", "material__name"
+        )
+    )
+    for r in income_rows:
         len_m = extract_plita_length_m(r["size_spec"], r["material__standard_length_m"], r["material__name"])
         m_val = r["quantity"] * len_m
         total_meters += m_val
@@ -880,21 +886,33 @@ def get_dashboard_cards(
         row["category__code"]: row["paid"]
         for row in payments_qs.values("category__code").annotate(paid=Coalesce(Sum("amount_uzs"), ZERO))
     }
-    return_debt_by_cat = {
-        row["material__category__code"]: row["ret"]
-        for row in returns_qs.filter(refund_method=ReturnRefundMethod.DEBT_REDUCTION)
-        .values("material__category__code")
-        .annotate(ret=Coalesce(Sum("total_uzs"), ZERO))
-    }
-
-    # Plita size specs summary (top 4 sizes) and total meters
-    plita_size_groups: dict[str, dict[str, Decimal]] = {}
-    for r in (
-        incomes_qs.filter(material__category__code="PLITA")
-        .exclude(size_spec="")
-        .values("size_spec", "quantity", "material__standard_length_m", "material__name")
+    return_debt_by_cat: dict[str, Decimal] = {}
+    ret_refund_c = ZERO
+    ret_refund_b = ZERO
+    for row in returns_qs.values("material__category__code", "refund_method").annotate(
+        ret=Coalesce(Sum("total_uzs"), ZERO)
     ):
+        method = row["refund_method"]
+        val = row["ret"]
+        if method == ReturnRefundMethod.DEBT_REDUCTION:
+            code = row["material__category__code"]
+            return_debt_by_cat[code] = return_debt_by_cat.get(code, ZERO) + val
+        elif method == ReturnRefundMethod.CASH_REFUND:
+            ret_refund_c += val
+        elif method == ReturnRefundMethod.BANK_REFUND:
+            ret_refund_b += val
+
+    # Plita size specs summary (top 4 sizes) and total meters from one PLITA income query
+    plita_income_rows = list(
+        incomes_qs.filter(material__category__code="PLITA").values(
+            "material_id", "size_spec", "quantity", "material__standard_length_m", "material__name"
+        )
+    )
+    plita_size_groups: dict[str, dict[str, Decimal]] = {}
+    for r in plita_income_rows:
         spec = r["size_spec"]
+        if not spec:
+            continue
         len_m = extract_plita_length_m(spec, r["material__standard_length_m"], r["material__name"])
         entry = plita_size_groups.setdefault(spec, {"qty": ZERO, "meters": ZERO})
         entry["qty"] += r["quantity"]
@@ -911,6 +929,7 @@ def get_dashboard_cards(
         transfers_out_qs,
         stocks_qs,
         include_transfers=project_ids is not None,
+        plita_income_rows=plita_income_rows,
     )
 
     categories = list(MaterialCategory.objects.filter(is_cancelled=False).order_by("display_order", "id"))
@@ -982,10 +1001,15 @@ def get_dashboard_cards(
         "route": "/payroll",
     }
 
-    # House purchases card
-    houses_count = houses_qs.count()
-    houses_agreed = _sum(houses_qs, "agreed_price_uzs")
-    houses_paid = _sum(house_payments_qs, "amount_uzs")
+    # House purchases card (1 query for houses + 1 cash/bank query for house payments)
+    houses_agg = houses_qs.aggregate(
+        cnt=Count("id"),
+        agreed=Coalesce(Sum("agreed_price_uzs"), ZERO),
+    )
+    houses_count = houses_agg["cnt"]
+    houses_agreed = houses_agg["agreed"]
+    hp_c, hp_b = _sum_cash_bank(house_payments_qs, "amount_uzs")
+    houses_paid = hp_c + hp_b
     houses_debt = houses_agreed - houses_paid
     house_purchase_card = {
         "code": "SOTIB_OLINGAN_UYLAR",
@@ -998,9 +1022,16 @@ def get_dashboard_cards(
         "route": "/housing",
     }
 
-    # Apartment allowances card
-    allowances_count = allowances_qs.count()
-    allowances_total = _sum(allowances_qs, "amount_uzs")
+    # Apartment allowances card (1 query for count + cash + bank)
+    allowances_agg = allowances_qs.aggregate(
+        cnt=Count("id"),
+        cash=Coalesce(Sum("amount_uzs", filter=Q(payment_method=PaymentMethod.CASH)), ZERO),
+        bank=Coalesce(Sum("amount_uzs", filter=Q(payment_method=PaymentMethod.BANK_TRANSFER)), ZERO),
+    )
+    allowances_count = allowances_agg["cnt"]
+    al_c = allowances_agg["cash"]
+    al_b = allowances_agg["bank"]
+    allowances_total = al_c + al_b
     apartment_allowance_card = {
         "code": "KVARTIRA_PULI",
         "kind": "apartment_allowance",
@@ -1014,14 +1045,34 @@ def get_dashboard_cards(
     pay_c, pay_b = _sum_cash_bank(payments_qs, "amount_uzs")
     pr_c, pr_b = _sum_cash_bank(payroll_qs, "paid_amount_uzs")
     ext_c, ext_b = _sum_cash_bank(expenses_qs, "amount_uzs")
-    hp_c, hp_b = _sum_cash_bank(house_payments_qs, "amount_uzs")
-    al_c, al_b = _sum_cash_bank(allowances_qs, "amount_uzs")
     cash_revenue, bank_revenue = _sum_cash_bank(revenues_qs, "amount_uzs")
     dp_c, dp_b = _sum_cash_bank(debtor_payments_qs, "amount_uzs")
-    d_take_c, d_take_b = _sum_cash_bank(director_qs.filter(direction=DirectorCashDirection.TAKE), "amount_uzs")
-    d_ret_c, d_ret_b = _sum_cash_bank(director_qs.filter(direction=DirectorCashDirection.RETURN), "amount_uzs")
-    ret_refund_c = _sum(returns_qs.filter(refund_method=ReturnRefundMethod.CASH_REFUND), "total_uzs")
-    ret_refund_b = _sum(returns_qs.filter(refund_method=ReturnRefundMethod.BANK_REFUND), "total_uzs")
+    dcf_agg = director_qs.aggregate(
+        take_c=Coalesce(
+            Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.TAKE, payment_method=PaymentMethod.CASH)),
+            ZERO,
+        ),
+        take_b=Coalesce(
+            Sum(
+                "amount_uzs",
+                filter=Q(direction=DirectorCashDirection.TAKE, payment_method=PaymentMethod.BANK_TRANSFER),
+            ),
+            ZERO,
+        ),
+        ret_c=Coalesce(
+            Sum("amount_uzs", filter=Q(direction=DirectorCashDirection.RETURN, payment_method=PaymentMethod.CASH)),
+            ZERO,
+        ),
+        ret_b=Coalesce(
+            Sum(
+                "amount_uzs",
+                filter=Q(direction=DirectorCashDirection.RETURN, payment_method=PaymentMethod.BANK_TRANSFER),
+            ),
+            ZERO,
+        ),
+    )
+    d_take_c, d_take_b = dcf_agg["take_c"], dcf_agg["take_b"]
+    d_ret_c, d_ret_b = dcf_agg["ret_c"], dcf_agg["ret_b"]
 
     cash_expense = pay_c + pr_c + ext_c + hp_c + al_c
     cash_balance = (cash_revenue + dp_c + d_ret_c + ret_refund_c) - (cash_expense + d_take_c)
@@ -1373,23 +1424,36 @@ def get_category_summary(user, category_code: str, project_id: int | None = None
         payments_qs = payments_qs.filter(created_by=operator_user)
         opening_debts_qs = opening_debts_qs.filter(created_by=operator_user)
 
-    inc_qty = (
-        _sum(incomes_qs, "quantity")
-        + _sum(opening_stocks_qs, "quantity")
-        + (_sum(transfers_in_qs, "quantity") if project_ids is not None else ZERO)
+    inc_agg = incomes_qs.aggregate(
+        qty=Coalesce(Sum("quantity"), ZERO),
+        sec=Coalesce(Sum("secondary_quantity"), ZERO),
+        cost=Coalesce(Sum("total_price_uzs"), ZERO),
     )
-    inc_sec = (
-        _sum(incomes_qs, "secondary_quantity")
-        + _sum(opening_stocks_qs, "secondary_quantity")
-        + (_sum(transfers_in_qs, "secondary_quantity") if project_ids is not None else ZERO)
+    opn_agg = opening_stocks_qs.aggregate(
+        qty=Coalesce(Sum("quantity"), ZERO),
+        sec=Coalesce(Sum("secondary_quantity"), ZERO),
     )
+    tr_in_agg = (
+        transfers_in_qs.aggregate(
+            qty=Coalesce(Sum("quantity"), ZERO),
+            sec=Coalesce(Sum("secondary_quantity"), ZERO),
+        )
+        if project_ids is not None
+        else {"qty": ZERO, "sec": ZERO}
+    )
+    inc_qty = inc_agg["qty"] + opn_agg["qty"] + tr_in_agg["qty"]
+    inc_sec = inc_agg["sec"] + opn_agg["sec"] + tr_in_agg["sec"]
     used_qty = _sum(expenses_qs, "quantity") + (
         _sum(transfers_out_qs, "quantity") if project_ids is not None else ZERO
     )
-    rem_qty = _sum(stocks_qs, "quantity_remaining")
-    rem_sec = _sum(stocks_qs, "secondary_remaining")
+    stk_agg = stocks_qs.aggregate(
+        rem_qty=Coalesce(Sum("quantity_remaining"), ZERO),
+        rem_sec=Coalesce(Sum("secondary_remaining"), ZERO),
+    )
+    rem_qty = stk_agg["rem_qty"]
+    rem_sec = stk_agg["rem_sec"]
     total_cost = (
-        _sum(incomes_qs, "total_price_uzs")
+        inc_agg["cost"]
         + _sum(opening_debts_qs, "amount_uzs")
         - _sum(
             MaterialReturn.objects.filter(
@@ -1649,33 +1713,27 @@ def get_monthly_summary(user, year: int, project_id: int | None = None) -> dict:
             qs = qs.filter(created_by=operator_user)
         return qs
 
-    def _by_month(qs, field: str, extra_filter: dict | None = None) -> dict[int, Decimal]:
-        if extra_filter:
-            qs = qs.filter(**extra_filter)
-        return {
-            r["m"]: r["s"]
-            for r in qs.annotate(m=ExtractMonth("date")).values("m").annotate(s=Coalesce(Sum(field), ZERO))
-        }
+    def _by_month_cash_bank(qs, field: str) -> tuple[dict[int, Decimal], dict[int, Decimal]]:
+        cash_map: dict[int, Decimal] = {}
+        bank_map: dict[int, Decimal] = {}
+        for r in (
+            qs.annotate(m=ExtractMonth("date"))
+            .values("m")
+            .annotate(
+                cash=Coalesce(Sum(field, filter=Q(payment_method=PaymentMethod.CASH)), ZERO),
+                bank=Coalesce(Sum(field, filter=Q(payment_method=PaymentMethod.BANK_TRANSFER)), ZERO),
+            )
+        ):
+            cash_map[r["m"]] = r["cash"]
+            bank_map[r["m"]] = r["bank"]
+        return cash_map, bank_map
 
-    sp = _base(SupplierPayment)
-    wp = _base(WorkerPayroll)
-    pe = _base(ProjectExpense)
-    pr = _base(ProjectRevenue)
-    hpp = _base(HousePurchasePayment)
-    aa = _base(ApartmentAllowance)
-
-    sp_cash = _by_month(sp, "amount_uzs", {"payment_method": PaymentMethod.CASH})
-    sp_bank = _by_month(sp, "amount_uzs", {"payment_method": PaymentMethod.BANK_TRANSFER})
-    wp_cash = _by_month(wp, "paid_amount_uzs", {"payment_method": PaymentMethod.CASH})
-    wp_bank = _by_month(wp, "paid_amount_uzs", {"payment_method": PaymentMethod.BANK_TRANSFER})
-    pe_cash = _by_month(pe, "amount_uzs", {"payment_method": PaymentMethod.CASH})
-    pe_bank = _by_month(pe, "amount_uzs", {"payment_method": PaymentMethod.BANK_TRANSFER})
-    hpp_cash = _by_month(hpp, "amount_uzs", {"payment_method": PaymentMethod.CASH})
-    hpp_bank = _by_month(hpp, "amount_uzs", {"payment_method": PaymentMethod.BANK_TRANSFER})
-    aa_cash = _by_month(aa, "amount_uzs", {"payment_method": PaymentMethod.CASH})
-    aa_bank = _by_month(aa, "amount_uzs", {"payment_method": PaymentMethod.BANK_TRANSFER})
-    rev_cash = _by_month(pr, "amount_uzs", {"payment_method": PaymentMethod.CASH})
-    rev_bank = _by_month(pr, "amount_uzs", {"payment_method": PaymentMethod.BANK_TRANSFER})
+    sp_cash, sp_bank = _by_month_cash_bank(_base(SupplierPayment), "amount_uzs")
+    wp_cash, wp_bank = _by_month_cash_bank(_base(WorkerPayroll), "paid_amount_uzs")
+    pe_cash, pe_bank = _by_month_cash_bank(_base(ProjectExpense), "amount_uzs")
+    hpp_cash, hpp_bank = _by_month_cash_bank(_base(HousePurchasePayment), "amount_uzs")
+    aa_cash, aa_bank = _by_month_cash_bank(_base(ApartmentAllowance), "amount_uzs")
+    rev_cash, rev_bank = _by_month_cash_bank(_base(ProjectRevenue), "amount_uzs")
 
     months = []
     tot_cash_exp = tot_bank_exp = tot_rev_cash = tot_rev_bank = ZERO

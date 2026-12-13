@@ -301,9 +301,14 @@ class HousePurchaseSerializer(serializers.ModelSerializer):
         annotated = getattr(obj, "paid_uzs_agg", None)
         if annotated is not None:
             return annotated
-        return obj.payments.filter(is_cancelled=False).aggregate(
+        cached = getattr(obj, "_cached_paid_uzs", None)
+        if cached is not None:
+            return cached
+        paid = obj.payments.filter(is_cancelled=False).aggregate(
             total=Coalesce(Sum("amount_uzs"), Decimal("0.00"))
         )["total"]
+        obj._cached_paid_uzs = paid
+        return paid
 
     def get_paid_uzs(self, obj):
         return f"{self._get_paid(obj):.2f}"
@@ -474,9 +479,14 @@ class DebtorSerializer(serializers.ModelSerializer):
         annotated = getattr(obj, "paid_uzs_agg", None)
         if annotated is not None:
             return annotated
-        return obj.payments.filter(is_cancelled=False).aggregate(
+        cached = getattr(obj, "_cached_paid_uzs", None)
+        if cached is not None:
+            return cached
+        paid = obj.payments.filter(is_cancelled=False).aggregate(
             total=Coalesce(Sum("amount_uzs"), Decimal("0.00"))
         )["total"]
+        obj._cached_paid_uzs = paid
+        return paid
 
     def get_paid_uzs(self, obj):
         return f"{self._get_paid(obj):.2f}"

@@ -156,6 +156,10 @@ class BrigadeViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    def perform_update(self, serializer):
+        brigade = serializer.save()
+        WorkerPayroll.objects.filter(brigade=brigade).update(worker_or_brigade_name=brigade.name)
+
     def destroy(self, request, *args, **kwargs):
         brigade = self.get_object()
         has_links = WorkerPayroll.objects.filter(brigade=brigade, is_cancelled=False).exists()

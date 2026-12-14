@@ -52,9 +52,10 @@ class TransactionalRecordPermission(BasePermission):
 
 
 class CatalogPermission(BasePermission):
-    """Suppliers, Materials, Categories: read for all authenticated, full CRUD for SUPERADMIN (POST Supplier/Material for OPERATOR)."""
+    """Suppliers, Materials, Categories: read for all authenticated, full CRUD for SUPERADMIN."""
 
     allow_operator_create = False
+    allow_operator_update = False
 
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
@@ -63,8 +64,11 @@ class CatalogPermission(BasePermission):
             return True
         if request.user.role == UserRole.SUPERADMIN:
             return True
-        if self.allow_operator_create and request.method == "POST" and request.user.role == UserRole.OPERATOR:
-            return True
+        if request.user.role == UserRole.OPERATOR:
+            if self.allow_operator_create and request.method == "POST":
+                return True
+            if self.allow_operator_update and request.method in ("PUT", "PATCH"):
+                return True
         return False
 
 
@@ -78,3 +82,4 @@ class MaterialPermission(CatalogPermission):
 
 class BrigadePermission(CatalogPermission):
     allow_operator_create = True
+    allow_operator_update = True

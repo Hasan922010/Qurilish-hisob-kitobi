@@ -413,7 +413,7 @@ export function PayrollPage() {
                         </div>
                       </div>
                     </button>
-                    {isSuperAdmin && brigadeObj && (
+                    {canWrite && brigadeObj && (
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
@@ -423,21 +423,24 @@ export function PayrollPage() {
                             setEditingBrigade(brigadeObj);
                           }}
                           className="p-1 rounded border border-[#CBD5E1] bg-white text-slate-600 hover:bg-slate-100"
+                          title="Nomini o'zgartirish"
                         >
                           <Pencil className="w-3 h-3" aria-hidden="true" />
                         </button>
-                        <button
-                          type="button"
-                          aria-label={`${b.name} ni o'chirish`}
-                          onClick={() => {
-                            if (window.confirm(`"${b.name}" brigadasini o'chirasizmi?`)) {
-                              deleteBrigadeMut.mutate(brigadeObj.id);
-                            }
-                          }}
-                          className="p-1 rounded border border-red-200 bg-white text-[#B91C1C] hover:bg-red-50"
-                        >
-                          <Trash2 className="w-3 h-3" aria-hidden="true" />
-                        </button>
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            aria-label={`${b.name} ni o'chirish`}
+                            onClick={() => {
+                              if (window.confirm(`"${b.name}" brigadasini o'chirasizmi?`)) {
+                                deleteBrigadeMut.mutate(brigadeObj.id);
+                              }
+                            }}
+                            className="p-1 rounded border border-red-200 bg-white text-[#B91C1C] hover:bg-red-50"
+                          >
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

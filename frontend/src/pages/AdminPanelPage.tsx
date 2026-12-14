@@ -17,6 +17,7 @@ import {
 } from "../utils/materialCalc";
 import { formatMoney, roleLabel, todayISO } from "../utils/format";
 import type {
+  Brigade,
   ConstructionProject,
   ExpenseType,
   Material,
@@ -31,8 +32,8 @@ export function AdminPanelPage() {
   const queryClient = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
   const addToast = useUIStore((s) => s.addToast);
-  const [section, setSection] = useState<"projects" | "users" | "suppliers" | "materials" | "expense-types">("projects");
-  const [modalMode, setModalMode] = useState<null | "project" | "user" | "category" | "material" | "supplier" | "expense-type">(null);
+  const [section, setSection] = useState<"projects" | "users" | "suppliers" | "materials" | "expense-types" | "brigades">("projects");
+  const [modalMode, setModalMode] = useState<null | "project" | "user" | "category" | "material" | "supplier" | "expense-type" | "brigade">(null);
   const [err, setErr] = useState("");
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
@@ -58,6 +59,10 @@ export function AdminPanelPage() {
   const { data: expenseTypes } = useQuery<ExpenseType[]>({
     queryKey: ["expense-types"],
     queryFn: async () => (await apiClient.get("/finance/expense-types/")).data,
+  });
+  const { data: brigades } = useQuery<Brigade[]>({
+    queryKey: ["brigades"],
+    queryFn: async () => (await apiClient.get("/finance/brigades/")).data,
   });
 
   const [projForm, setProjForm] = useState<{
@@ -136,6 +141,14 @@ export function AdminPanelPage() {
     display_order: "10",
   });
   const [editingExpTypeId, setEditingExpTypeId] = useState<number | null>(null);
+
+  const [brigadeForm, setBrigadeForm] = useState({
+    name: "",
+    specialty: "",
+    leader_name: "",
+    phone: "",
+  });
+  const [editingBrigadeId, setEditingBrigadeId] = useState<number | null>(null);
 
   const resetProjForm = () => {
     setEditingProjId(null);
@@ -493,6 +506,50 @@ export function AdminPanelPage() {
   const catList = categories ?? [];
   const matList = materials ?? [];
   const expTypeList = expenseTypes ?? [];
+  const brigadeList = brigades ?? [];
+
+  const resetBrigadeForm = () => {
+    setEditingBrigadeId(null);
+    setBrigadeForm({ name: "", specialty: "", leader_name: "", phone: "" });
+    setModalMode(null);
+  };
+
+  const saveBrigade = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr("");
+    const payload = {
+      name: brigadeForm.name.trim(),
+      specialty: brigadeForm.specialty.trim(),
+      leader_name: brigadeForm.leader_name.trim(),
+      phone: brigadeForm.phone.trim(),
+    };
+    try {
+      if (editingBrigadeId) {
+        await apiClient.patch(`/finance/brigades/${editingBrigadeId}/`, payload);
+        addToast("success", "Brigada nomi va ma'lumotlari yangilandi!");
+      } else {
+        await apiClient.post("/finance/brigades/", payload);
+        addToast("success", "Yangi brigada qo'shildi!");
+      }
+      resetBrigadeForm();
+      queryClient.invalidateQueries();
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
+
+  const deleteBrigade = async (b: Brigade) => {
+    if (!window.confirm(`"${b.name}" brigadasini o'chirasizmi?`)) return;
+    setErr("");
+    try {
+      await apiClient.delete(`/finance/brigades/${b.id}/`);
+      addToast("warning", "Brigada o'chirildi!");
+      if (editingBrigadeId === b.id) resetBrigadeForm();
+      queryClient.invalidateQueries();
+    } catch (error) {
+      setErr(extractErrorMessage(error));
+    }
+  };
 
   const openNewForSection = () => {
     setErr("");
@@ -508,6 +565,9 @@ export function AdminPanelPage() {
     } else if (section === "materials") {
       resetMatForm();
       setModalMode("material");
+    } else if (section === "brigades") {
+      resetBrigadeForm();
+      setModalMode("brigade");
     } else {
       resetExpTypeForm();
       setModalMode("expense-type");
@@ -567,6 +627,15 @@ export function AdminPanelPage() {
             className={section === "expense-types" ? "excel-btn-primary" : "excel-btn-secondary"}
           >
             Xarajat turlari ({expTypeList.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === "brigades"}
+            onClick={() => setSection("brigades")}
+            className={section === "brigades" ? "excel-btn-primary" : "excel-btn-secondary"}
+          >
+            Brigadalar ({brigadeList.length})
           </button>
         </div>
       </div>
@@ -1749,6 +1818,137 @@ export function AdminPanelPage() {
                           <span>O&apos;chirish</span>
                         </button>
                       )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {section === "brigades" && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] text-slate-600">Nomini o&apos;zgartirish uchun ikki marta bosing · Yangi: Insert</span>
+            <button
+              type="button"
+              onClick={() => {
+                resetBrigadeForm();
+                setModalMode("brigade");
+              }}
+              className="excel-btn-primary"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Yangi brigada</span>
+            </button>
+          </div>
+          <FormaModal
+            open={modalMode === "brigade"}
+            title={editingBrigadeId ? "Brigadani tahrirlash (Nomini o'zgartirish)" : "Yangi ustalar brigadasi"}
+            onClose={resetBrigadeForm}
+          >
+            <form onSubmit={saveBrigade} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <input
+                aria-label="Brigada nomi"
+                required
+                placeholder="Brigada nomi *"
+                value={brigadeForm.name}
+                onChange={(e) => setBrigadeForm({ ...brigadeForm, name: e.target.value })}
+                className="excel-input"
+              />
+              <input
+                aria-label="Yo'nalishi"
+                placeholder="Yo'nalishi (Suvoq, G'isht...)"
+                value={brigadeForm.specialty}
+                onChange={(e) => setBrigadeForm({ ...brigadeForm, specialty: e.target.value })}
+                className="excel-input"
+              />
+              <input
+                aria-label="Brigadir F.I.Sh"
+                placeholder="Brigadir F.I.Sh"
+                value={brigadeForm.leader_name}
+                onChange={(e) => setBrigadeForm({ ...brigadeForm, leader_name: e.target.value })}
+                className="excel-input"
+              />
+              <NumericInput
+                aria-label="Telefon"
+                mode="phone"
+                placeholder="+998 90 123 45 67"
+                value={brigadeForm.phone}
+                onValueChange={(v) => setBrigadeForm({ ...brigadeForm, phone: v })}
+                className="excel-input"
+              />
+              <div className="md:col-span-2 flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+                <button type="button" onClick={resetBrigadeForm} className="excel-btn-secondary">
+                  Bekor
+                </button>
+                <button type="submit" className="excel-btn-primary">
+                  {editingBrigadeId ? "Saqlash" : "Qo'shish"}
+                </button>
+              </div>
+            </form>
+          </FormaModal>
+
+          <div className="surface-card overflow-x-auto">
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th className="w-10 text-center">№</th>
+                  <th>Brigada nomi</th>
+                  <th>Yo&apos;nalishi</th>
+                  <th>Brigadir</th>
+                  <th>Telefon</th>
+                  <th className="text-right">Amal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {brigadeList.map((b, idx) => (
+                  <tr
+                    key={b.id}
+                    onDoubleClick={() => {
+                      setEditingBrigadeId(b.id);
+                      setBrigadeForm({
+                        name: b.name,
+                        specialty: b.specialty || "",
+                        leader_name: b.leader_name || "",
+                        phone: b.phone || "",
+                      });
+                      setModalMode("brigade");
+                    }}
+                    className="cursor-pointer"
+                  >
+                    <td className="excel-row-num">{idx + 1}</td>
+                    <td className="font-semibold">{b.name}</td>
+                    <td>{b.specialty || "-"}</td>
+                    <td>{b.leader_name || "-"}</td>
+                    <td className="tabular-nums">{b.phone || "-"}</td>
+                    <td className="text-right whitespace-nowrap space-x-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingBrigadeId(b.id);
+                          setBrigadeForm({
+                            name: b.name,
+                            specialty: b.specialty || "",
+                            leader_name: b.leader_name || "",
+                            phone: b.phone || "",
+                          });
+                          setModalMode("brigade");
+                        }}
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#107C41] hover:bg-emerald-50 rounded"
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                        <span>Tahrirlash</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteBrigade(b)}
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11.5px] font-semibold text-[#B91C1C] hover:bg-red-50 rounded"
+                      >
+                        <Trash2 className="w-3 h-3" aria-hidden="true" />
+                        <span>O&apos;chirish</span>
+                      </button>
                     </td>
                   </tr>
                 ))}

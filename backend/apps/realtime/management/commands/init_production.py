@@ -5,6 +5,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from apps.finance.models import Brigade, ExpenseType
 from apps.users.models import SystemSettings, User, UserRole
 from apps.warehouse.models import MaterialCategory
 
@@ -53,6 +54,23 @@ class Command(BaseCommand):
             )
             if created:
                 created_cats += 1
+
+        ExpenseType.objects.get_or_create(
+            code="OPENING_EXPENSE",
+            defaults={
+                "name": "Ostatka (Boshlang'ich xarajat)",
+                "display_order": 0,
+                "is_system": True,
+            },
+        )
+        active_brigades = Brigade.objects.filter(is_cancelled=False).count()
+        idx = 1
+        while active_brigades < 10 and idx <= 20:
+            name = f"{idx}-Ustalar brigadasi"
+            if not Brigade.objects.filter(name=name).exists():
+                Brigade.objects.create(name=name, specialty=f"Usta {idx}")
+                active_brigades += 1
+            idx += 1
 
         sys_settings, created_settings = SystemSettings.objects.get_or_create(
             pk=1,

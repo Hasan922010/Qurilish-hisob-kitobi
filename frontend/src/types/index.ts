@@ -460,6 +460,16 @@ export interface FoodCard {
   route: string;
 }
 
+export interface OpeningExpenseCard {
+  code: "OSTATKA_XARAJAT";
+  kind: "opening_expense";
+  title: string;
+  opening_uzs: string;
+  subsequent_uzs: string;
+  total_uzs: string;
+  route: string;
+}
+
 export interface ExtraExpenseCard {
   code: "QOSHIMCHA_XARAJAT";
   kind: "extra_expense";
@@ -541,6 +551,7 @@ export interface DebtorsCard {
 export type DashboardCard =
   | MaterialCard
   | FoodCard
+  | OpeningExpenseCard
   | ExtraExpenseCard
   | PayrollCard
   | HousePurchaseCard
@@ -574,6 +585,8 @@ export interface DashboardSummaryTotals {
   payroll_accrued_uzs: string;
   payroll_paid_uzs: string;
   payroll_debt_uzs: string;
+  opening_expense_uzs?: string;
+  subsequent_expense_uzs?: string;
   extra_expense_uzs: string;
   houses_count: number;
   houses_agreed_uzs: string;

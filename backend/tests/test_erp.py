@@ -232,8 +232,8 @@ class QurilishERPTests(TestCase):
         self._auth(self.prorab)
         ok_dash = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}")
         self.assertEqual(ok_dash.status_code, status.HTTP_200_OK)
-        # 1 dynamic MaterialCategory (BETON) + 1 FOOD card + 9 finance/payroll/extra/housing/director/debtors cards = 11
-        self.assertEqual(len(ok_dash.data["cards"]), 11)
+        # 1 dynamic MaterialCategory (BETON) + 1 FOOD card + 1 OPENING_EXPENSE + 9 finance/payroll/extra/housing/director/debtors cards = 12
+        self.assertEqual(len(ok_dash.data["cards"]), 12)
         beton_card = ok_dash.data["cards"][0]
         self.assertEqual(beton_card["code"], "BETON")
         self.assertEqual(beton_card["paid_uzs"], "5000000.00")
@@ -2201,7 +2201,8 @@ class FilterAndTotalsTests(TestCase):
         self.assertEqual(filtered.status_code, status.HTTP_200_OK)
         self.assertEqual(filtered.data["count"], 1)
         self.assertEqual(filtered.data["totals"]["debt_uzs"], "6000000.00")
-        self.assertEqual(len(filtered.data["by_brigade"]), 2)
+        # 10 seeded default brigades + 2 created in test = 12
+        self.assertEqual(len(filtered.data["by_brigade"]), 12)
 
         # Linked brigade cannot be deleted while active payroll exists
         self.assertEqual(
@@ -3150,6 +3151,100 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(m_res.status_code, status.HTTP_201_CREATED, m_res.data)
         self.assertEqual(m_res.data["results"][0]["total_paid_uzs"], "4000000.00")
         self.assertEqual(m_res.data["results"][1]["total_paid_uzs"], "10000000.00")
+
+    def test_operator_can_rename_brigade_and_opening_expense_dashboard_flow(self):
+        from apps.finance.models import Brigade, ExpenseType, WorkerPayroll
+
+        # 1. Migration 0010 seeds 10 editable brigades + OPENING_EXPENSE expense type
+        self.assertGreaterEqual(Brigade.objects.filter(is_cancelled=False).count(), 10)
+        self.assertTrue(ExpenseType.objects.filter(code="OPENING_EXPENSE", is_cancelled=False).exists())
+
+        first_brigade = Brigade.objects.filter(is_cancelled=False).order_by("id").first()
+        self._auth(self.operator)
+        payroll_res = self.client.post(
+            "/api/finance/payroll/",
+            {
+                "project": self.proj_a.id,
+                "brigade": first_brigade.id,
+                "work_description": "G'isht terish",
+                "accrued_amount_uzs": "3000000.00",
+                "paid_amount_uzs": "1000000.00",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-14",
+            },
+            format="json",
+        )
+        self.assertEqual(payroll_res.status_code, status.HTTP_201_CREATED, payroll_res.data)
+
+        # Operator can rename brigade, and existing payroll name stays synced
+        ren_res = self.client.patch(
+            f"/api/finance/brigades/{first_brigade.id}/",
+            {"name": "Suhrob ustalar brigadasi"},
+            format="json",
+        )
+        self.assertEqual(ren_res.status_code, status.HTTP_200_OK, ren_res.data)
+        self.assertEqual(ren_res.data["name"], "Suhrob ustalar brigadasi")
+        self.assertEqual(
+            WorkerPayroll.objects.get(id=payroll_res.data["id"]).worker_or_brigade_name,
+            "Suhrob ustalar brigadasi",
+        )
+        # Operator still cannot delete a brigade
+        self.assertEqual(
+            self.client.delete(f"/api/finance/brigades/{first_brigade.id}/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+        # 2. Opening expense (Ostatka) + subsequent regular expense both roll into dashboard totals
+        open_res = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "project": self.proj_a.id,
+                "category": "OPENING_EXPENSE",
+                "title": "Daftardagi avvalgi xarajat qoldig'i",
+                "amount": "2500000.00",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-14",
+            },
+            format="json",
+        )
+        self.assertEqual(open_res.status_code, status.HTTP_201_CREATED, open_res.data)
+
+        ExpenseType.objects.get_or_create(code="TEXNIKA", defaults={"name": "Texnika ijarasi"})
+        sub_res = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "project": self.proj_a.id,
+                "category": "TEXNIKA",
+                "title": "Kran ijarasi",
+                "amount": "1000000.00",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.BANK_TRANSFER,
+                "date": "2026-12-14",
+            },
+            format="json",
+        )
+        self.assertEqual(sub_res.status_code, status.HTTP_201_CREATED, sub_res.data)
+
+        dash = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}")
+        self.assertEqual(dash.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash.data["summary_totals"]["opening_expense_uzs"], "2500000.00")
+        self.assertEqual(dash.data["summary_totals"]["subsequent_expense_uzs"], "2000000.00")
+        self.assertEqual(dash.data["summary_totals"]["extra_expense_uzs"], "1000000.00")
+
+        open_card = next(c for c in dash.data["cards"] if c["kind"] == "opening_expense")
+        self.assertEqual(open_card["opening_uzs"], "2500000.00")
+        self.assertEqual(open_card["subsequent_uzs"], "2000000.00")
+        self.assertEqual(open_card["total_uzs"], "4500000.00")
+
+        exp_res = self.client.get(
+            f"/api/reports/export/excel/?report=dashboard&project={self.proj_a.id}"
+        )
+        self.assertEqual(exp_res.status_code, status.HTTP_200_OK)
 
 
 

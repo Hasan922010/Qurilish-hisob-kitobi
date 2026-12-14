@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   CalendarDays,
@@ -8,7 +8,9 @@ import {
   FileText,
   Home,
   KeyRound,
+  Landmark,
   Package,
+  Pencil,
   Receipt,
   RefreshCw,
   Sigma,
@@ -17,9 +19,11 @@ import {
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
-import { apiClient, downloadReport } from "../api/client";
+import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
+import { FormaModal } from "../components/ListShell";
 import { MaterialCardsGrid } from "../components/MaterialCardsGrid";
+import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney } from "../utils/format";
@@ -40,10 +44,44 @@ function loadDashTab(): DashTab {
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const setSelectedProjectId = useUIStore((s) => s.setSelectedProjectId);
+  const addToast = useUIStore((s) => s.addToast);
+  const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const [dashTab, setDashTab] = useState<DashTab>(loadDashTab);
   const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
+  const [editingBrigade, setEditingBrigade] = useState<{
+    id: number;
+    name: string;
+    leader_name: string;
+    phone: string;
+    specialty: string;
+  } | null>(null);
+  const [brigadeErr, setBrigadeErr] = useState("");
+
+  const renameBrigadeMutation = useMutation({
+    mutationFn: async (payload: {
+      id: number;
+      name: string;
+      leader_name: string;
+      phone: string;
+      specialty: string;
+    }) => {
+      const { id, ...body } = payload;
+      return (await apiClient.patch(`/finance/brigades/${id}/`, body)).data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["payroll"] });
+      queryClient.invalidateQueries({ queryKey: ["brigades"] });
+      setEditingBrigade(null);
+      setBrigadeErr("");
+      addToast("success", "Brigada nomi yangilandi");
+    },
+    onError: (err) => setBrigadeErr(extractErrorMessage(err)),
+  });
 
   const selectDashTab = (next: DashTab) => {
     setDashTab(next);
@@ -84,6 +122,7 @@ export function DashboardPage() {
     Number(totals?.materials_total_cost_uzs ?? 0) +
     Number(totals?.food_total_cost_uzs ?? 0) +
     Number(totals?.payroll_accrued_uzs ?? 0) +
+    Number(totals?.opening_expense_uzs ?? 0) +
     Number(totals?.extra_expense_uzs ?? 0) +
     Number(totals?.houses_agreed_uzs ?? 0) +
     Number(totals?.apartment_allowance_uzs ?? 0);
@@ -91,6 +130,7 @@ export function DashboardPage() {
     Number(totals?.materials_paid_uzs ?? 0) +
     Number(totals?.food_paid_uzs ?? 0) +
     Number(totals?.payroll_paid_uzs ?? 0) +
+    Number(totals?.opening_expense_uzs ?? 0) +
     Number(totals?.extra_expense_uzs ?? 0) +
     Number(totals?.houses_paid_uzs ?? 0) +
     Number(totals?.apartment_allowance_uzs ?? 0);
@@ -146,6 +186,20 @@ export function DashboardPage() {
       debt: 0,
       route: "/rent",
       icon: KeyRound,
+    },
+    {
+      key: "opening_expense",
+      title: "Ostatka (Boshlang'ich xarajat)",
+      meta: "Oldingi xarajat + keyingi qo'shilganlar",
+      cost: totals?.opening_expense_uzs ?? 0,
+      paid: totals?.subsequent_expense_uzs ?? 0,
+      debt: Number(totals?.opening_expense_uzs ?? 0) + Number(totals?.subsequent_expense_uzs ?? 0),
+      route: "/opening-balances?tab=expenses",
+      icon: Landmark,
+      l1: "Ostatka (Boshlang'ich):",
+      l2: "Keyingi xarajat:",
+      l3: "Jami xarajat:",
+      neutralLast: true,
     },
     {
       key: "extra",
@@ -262,14 +316,26 @@ export function DashboardPage() {
                 {formatMoney(opshiyCard?.total_expense_uzs)}
               </div>
             </div>
-            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] grid grid-cols-2 gap-2 text-[12px]">
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Naqd xarajat:</span>
-                <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(cashCard?.expense_uzs)}</span>
+            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px]">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-600">Naqd xarajat:</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(cashCard?.expense_uzs)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-600">Shotdan xarajat:</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(bankCard?.expense_uzs)}</span>
+                </div>
               </div>
-              <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Shotdan xarajat:</span>
-                <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(bankCard?.expense_uzs)}</span>
+              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
+                <div className="flex justify-between gap-2">
+                  <span>Ostatka:</span>
+                  <span className="font-semibold text-slate-800 tabular-nums">{formatMoney(totals?.opening_expense_uzs)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>Keyingi:</span>
+                  <span className="font-semibold text-slate-800 tabular-nums">{formatMoney(totals?.subsequent_expense_uzs)}</span>
+                </div>
               </div>
             </div>
           </button>
@@ -517,14 +583,16 @@ export function DashboardPage() {
                   ? `/payroll?brigade=${b.brigade_id}`
                   : `/payroll?search=${encodeURIComponent(b.name)}`;
               return (
-                <button
+                <div
                   key={`${b.brigade_id ?? "legacy"}-${idx}`}
-                  type="button"
-                  onClick={() => navigate(route)}
-                  className="text-left rounded-[6px] border border-[#E2E8F0] bg-white p-3 hover:border-[#107C41] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] transition-colors flex flex-col justify-between gap-2"
+                  className="text-left rounded-[6px] border border-[#E2E8F0] bg-white p-3 hover:border-[#107C41] transition-colors flex flex-col justify-between gap-2"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => navigate(route)}
+                      className="flex-1 text-left flex items-center gap-2 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] rounded"
+                    >
                       <span className="w-7 h-7 rounded-[5px] bg-[#ECFDF5] text-[#107C41] flex items-center justify-center shrink-0">
                         <Users className="w-4 h-4" aria-hidden="true" />
                       </span>
@@ -535,10 +603,43 @@ export function DashboardPage() {
                           {b.entries_count} ta yozuv
                         </div>
                       </div>
+                    </button>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {canWrite && b.brigade_id !== null && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBrigadeErr("");
+                            setEditingBrigade({
+                              id: b.brigade_id!,
+                              name: b.name,
+                              leader_name: b.leader_name,
+                              phone: b.phone,
+                              specialty: b.specialty,
+                            });
+                          }}
+                          title="Brigada nomini o'zgartirish"
+                          aria-label={`${b.name} nomini o'zgartirish`}
+                          className="p-1.5 rounded hover:bg-slate-100 text-slate-600 hover:text-[#107C41]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigate(route)}
+                        aria-label={`${b.name} sahifasiga o'tish`}
+                        className="p-1.5 rounded hover:bg-slate-100 text-slate-500 hover:text-[#107C41]"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
                     </div>
-                    <ArrowRight className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-1" aria-hidden="true" />
                   </div>
-                  <div className="pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px]">
+                  <button
+                    type="button"
+                    onClick={() => navigate(route)}
+                    className="w-full text-left pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] rounded"
+                  >
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-600">Hisoblangan:</span>
                       <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(b.accrued_uzs)}</span>
@@ -553,8 +654,8 @@ export function DashboardPage() {
                         {formatMoney(b.debt_uzs)}
                       </span>
                     </div>
-                  </div>
-                </button>
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -659,6 +760,108 @@ export function DashboardPage() {
         </div>
       </section>
       )}
+
+      <FormaModal
+        open={Boolean(editingBrigade)}
+        title="Brigada nomini o'zgartirish"
+        onClose={() => {
+          setEditingBrigade(null);
+          setBrigadeErr("");
+        }}
+        maxWidthClass="max-w-md"
+      >
+        {editingBrigade && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!editingBrigade.name.trim()) {
+                setBrigadeErr("Brigada nomini kiriting.");
+                return;
+              }
+              renameBrigadeMutation.mutate({
+                id: editingBrigade.id,
+                name: editingBrigade.name.trim(),
+                leader_name: editingBrigade.leader_name.trim(),
+                phone: editingBrigade.phone.trim(),
+                specialty: editingBrigade.specialty.trim(),
+              });
+            }}
+            className="p-4 space-y-3"
+          >
+            {brigadeErr && (
+              <div className="text-[12px] text-red-700 bg-red-50 border border-red-200 rounded px-2.5 py-1.5">
+                {brigadeErr}
+              </div>
+            )}
+            <div>
+              <label htmlFor="dash-br-name" className="block text-[12px] font-medium text-slate-700 mb-1">
+                Brigada nomi *
+              </label>
+              <input
+                id="dash-br-name"
+                type="text"
+                required
+                value={editingBrigade.name}
+                onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+                className="excel-input w-full"
+              />
+            </div>
+            <div>
+              <label htmlFor="dash-br-leader" className="block text-[12px] font-medium text-slate-700 mb-1">
+                Brigadir / Usta boshi
+              </label>
+              <input
+                id="dash-br-leader"
+                type="text"
+                value={editingBrigade.leader_name}
+                onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, leader_name: e.target.value } : prev))}
+                className="excel-input w-full"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label htmlFor="dash-br-spec" className="block text-[12px] font-medium text-slate-700 mb-1">
+                  Yo&apos;nalishi
+                </label>
+                <input
+                  id="dash-br-spec"
+                  type="text"
+                  value={editingBrigade.specialty}
+                  onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, specialty: e.target.value } : prev))}
+                  className="excel-input w-full"
+                />
+              </div>
+              <div>
+                <label htmlFor="dash-br-phone" className="block text-[12px] font-medium text-slate-700 mb-1">
+                  Telefon
+                </label>
+                <input
+                  id="dash-br-phone"
+                  type="text"
+                  value={editingBrigade.phone}
+                  onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, phone: e.target.value } : prev))}
+                  className="excel-input w-full"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBrigade(null);
+                  setBrigadeErr("");
+                }}
+                className="excel-btn-secondary"
+              >
+                Bekor
+              </button>
+              <button type="submit" disabled={renameBrigadeMutation.isPending} className="excel-btn-primary">
+                {renameBrigadeMutation.isPending ? "Saqlanmoqda..." : "Saqlash"}
+              </button>
+            </div>
+          </form>
+        )}
+      </FormaModal>
     </div>
   );
 }

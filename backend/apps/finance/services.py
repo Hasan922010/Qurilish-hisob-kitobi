@@ -1005,8 +1005,9 @@ def get_dashboard_cards(
         "route": "/food",
     }
 
-    # Extra expenses card
-    extra_expense_total = _sum(expenses_qs, "amount_uzs")
+    # Extra expenses card (excludes OPENING_EXPENSE so opening costs stay in their own card)
+    opening_expense_total = _sum(expenses_qs.filter(category="OPENING_EXPENSE"), "amount_uzs")
+    extra_expense_total = _sum(expenses_qs.exclude(category="OPENING_EXPENSE"), "amount_uzs")
     extra_card = {
         "code": "QOSHIMCHA_XARAJAT",
         "kind": "extra_expense",
@@ -1112,6 +1113,15 @@ def get_dashboard_cards(
     total_expense = cash_expense + bank_expense
     total_revenue = cash_revenue + bank_revenue + dp_c + dp_b + ret_refund_c + ret_refund_b
     net_balance = cash_balance + bank_balance
+    opening_expense_card = {
+        "code": "OSTATKA_XARAJAT",
+        "kind": "opening_expense",
+        "title": "Ostatka (Boshlang'ich xarajat)",
+        "opening_uzs": f"{opening_expense_total:.2f}",
+        "subsequent_uzs": f"{(total_expense - opening_expense_total):.2f}",
+        "total_uzs": f"{total_expense:.2f}",
+        "route": "/opening-balances?tab=expenses",
+    }
 
     director_taken = d_take_c + d_take_b
     director_returned = d_ret_c + d_ret_b
@@ -1171,6 +1181,7 @@ def get_dashboard_cards(
     return [
         *material_cards,
         food_card,
+        opening_expense_card,
         extra_card,
         payroll_card,
         house_purchase_card,
@@ -1207,6 +1218,7 @@ def get_dashboard_summary(
     food_paid = Decimal(food_card["paid_uzs"]) if food_card else ZERO
     food_debt = Decimal(food_card["debt_uzs"]) if food_card else ZERO
     pay_card = next((c for c in cards if c["kind"] == "payroll"), None)
+    open_exp_card = next((c for c in cards if c["kind"] == "opening_expense"), None)
     ext_card = next((c for c in cards if c["kind"] == "extra_expense"), None)
     house_card = next((c for c in cards if c["kind"] == "house_purchase"), None)
     allow_card = next((c for c in cards if c["kind"] == "apartment_allowance"), None)
@@ -1234,6 +1246,8 @@ def get_dashboard_summary(
         "payroll_accrued_uzs": f"{pay_acc:.2f}",
         "payroll_paid_uzs": f"{pay_paid:.2f}",
         "payroll_debt_uzs": f"{pay_debt:.2f}",
+        "opening_expense_uzs": open_exp_card["opening_uzs"] if open_exp_card else "0.00",
+        "subsequent_expense_uzs": open_exp_card["subsequent_uzs"] if open_exp_card else "0.00",
         "extra_expense_uzs": f"{ext_total:.2f}",
         "houses_count": houses_count,
         "houses_agreed_uzs": f"{houses_agreed:.2f}",

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, BookOpenCheck, Download, FileText, Package, Pencil, Plus, Search, UserCheck, Users, Wallet } from "lucide-react";
+import { Ban, BookOpenCheck, Download, FileText, Package, Pencil, Plus, Receipt, Search, UserCheck, Users, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect } from "../components/CatalogSelect";
@@ -19,20 +19,23 @@ import type {
   Brigade,
   ConstructionProject,
   Currency,
+  DashboardResponse,
   DebtorPayment,
   DebtorResponse,
+  FinanceTotalCard,
   Material,
   MaterialCategory,
   OpeningStock,
   OpeningSupplierDebt,
   Paginated,
   PaymentMethod,
+  ProjectExpense,
   ProjectRevenue,
   Supplier,
   SystemSettings,
 } from "../types";
 
-type OpeningTab = "stock" | "cash" | "debtors" | "creditors";
+type OpeningTab = "stock" | "cash" | "expenses" | "debtors" | "creditors";
 
 export function OpeningBalancesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -45,13 +48,14 @@ export function OpeningBalancesPage() {
   const isSuperAdmin = user?.role === "SUPERADMIN";
   const [editingStockId, setEditingStockId] = useState<number | null>(null);
   const [editingCashId, setEditingCashId] = useState<number | null>(null);
+  const [editingExpId, setEditingExpId] = useState<number | null>(null);
   const [editingDebtorId, setEditingDebtorId] = useState<number | null>(null);
   const [editingSupDebtId, setEditingSupDebtId] = useState<number | null>(null);
   const [formOpen, setFormOpen] = useState<null | OpeningTab>(null);
 
   const rawTab = searchParams.get("tab") as OpeningTab | null;
   const tab: OpeningTab =
-    rawTab && ["stock", "cash", "debtors", "creditors"].includes(rawTab) ? rawTab : "stock";
+    rawTab && ["stock", "cash", "expenses", "debtors", "creditors"].includes(rawTab) ? rawTab : "stock";
   const setTab = (next: OpeningTab) => setSearchParams({ tab: next });
 
   const [err, setErr] = useState("");
@@ -134,6 +138,18 @@ export function OpeningBalancesPage() {
     notes: "Daftardagi boshlang'ich kassa qoldig'i",
   });
 
+  // 2b. Opening Expenses Form State (ProjectExpense OPENING_EXPENSE)
+  const [openExpForm, setOpenExpForm] = useState({
+    project: defaultProj,
+    payment_method: "CASH" as PaymentMethod,
+    currency: "UZS" as Currency,
+    exchange_rate: defaultRate,
+    amount: "",
+    title: "Boshlang'ich xarajatlar ostatkasi",
+    date: todayISO(),
+    notes: "",
+  });
+
   // 3. Debtor & Debtor Payment Form States
   const [debtorForm, setDebtorForm] = useState({
     project: defaultProj,
@@ -180,6 +196,7 @@ export function OpeningBalancesPage() {
     setStockForm((p) => ({ ...p, project: p.project || defaultProj }));
     setBulkStockHeader((p) => ({ ...p, project: p.project || defaultProj }));
     setCashForm((p) => ({ ...p, project: p.project || defaultProj, exchange_rate: p.exchange_rate || defaultRate }));
+    setOpenExpForm((p) => ({ ...p, project: p.project || defaultProj, exchange_rate: p.exchange_rate || defaultRate }));
     setDebtorForm((p) => ({ ...p, project: p.project || defaultProj, exchange_rate: p.exchange_rate || defaultRate }));
     setSupDebtForm((p) => ({ ...p, project: p.project || defaultProj, exchange_rate: p.exchange_rate || defaultRate }));
     setWorkerDebtForm((p) => ({ ...p, project: p.project || defaultProj }));
@@ -211,6 +228,33 @@ export function OpeningBalancesPage() {
         })
       ).data,
     enabled: tab === "cash",
+  });
+
+  const { data: openExpData } = useQuery<Paginated<ProjectExpense>>({
+    queryKey: ["opening-expenses", selectedProjectId, page],
+    queryFn: async () =>
+      (
+        await apiClient.get("/finance/expenses/", {
+          params: {
+            page,
+            project: selectedProjectId || undefined,
+            category: "OPENING_EXPENSE",
+            is_cancelled: false,
+          },
+        })
+      ).data,
+    enabled: tab === "expenses",
+  });
+
+  const { data: dashForExp } = useQuery<DashboardResponse>({
+    queryKey: ["dashboard-opening-exp", selectedProjectId],
+    queryFn: async () =>
+      (
+        await apiClient.get("/finance/dashboard/", {
+          params: selectedProjectId ? { project: selectedProjectId } : {},
+        })
+      ).data,
+    enabled: tab === "expenses",
   });
 
   const { data: debtorsData } = useQuery<DebtorResponse>({
@@ -281,6 +325,21 @@ export function OpeningBalancesPage() {
       notes: c.notes || "",
     });
     setFormOpen("cash");
+  };
+
+  const startEditOpenExp = (x: ProjectExpense) => {
+    setEditingExpId(x.id);
+    setOpenExpForm({
+      project: String(x.project),
+      payment_method: x.payment_method,
+      currency: x.currency,
+      exchange_rate: String(Number(x.exchange_rate || defaultRate)),
+      amount: x.amount,
+      title: x.title || "Boshlang'ich xarajatlar ostatkasi",
+      date: x.date,
+      notes: x.notes || "",
+    });
+    setFormOpen("expenses");
   };
 
   const startEditDebtor = (d: DebtorResponse["results"][number]) => {
@@ -419,6 +478,33 @@ export function OpeningBalancesPage() {
     onError: (e) => setErr(extractErrorMessage(e)),
   });
 
+  const openExpMut = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        project: Number(openExpForm.project),
+        category: "OPENING_EXPENSE",
+        title: openExpForm.title.trim() || "Boshlang'ich xarajatlar ostatkasi",
+        amount: openExpForm.amount,
+        currency: openExpForm.currency,
+        exchange_rate: openExpForm.currency === "USD" ? openExpForm.exchange_rate : "1.00",
+        payment_method: openExpForm.payment_method,
+        date: openExpForm.date,
+        notes: openExpForm.notes,
+      };
+      return editingExpId
+        ? apiClient.patch(`/finance/expenses/${editingExpId}/`, payload)
+        : apiClient.post("/finance/expenses/", payload);
+    },
+    onSuccess: () => {
+      addToast("success", editingExpId ? "Ostatka xarajat yangilandi!" : "Ostatka boshlang'ich xarajat kiritildi!");
+      setEditingExpId(null);
+      setFormOpen(null);
+      setOpenExpForm((p) => ({ ...p, amount: "", notes: "" }));
+      refreshAll();
+    },
+    onError: (e) => setErr(extractErrorMessage(e)),
+  });
+
   const debtorMut = useMutation({
     mutationFn: async () => {
       const payload = {
@@ -530,6 +616,7 @@ export function OpeningBalancesPage() {
   const selectedStockMat = matList.find((m) => String(m.id) === stockForm.material);
   const stocks = stocksData?.results ?? [];
   const cashRows = cashData?.results ?? [];
+  const openExpRows = openExpData?.results ?? [];
   const debtors = debtorsData?.results ?? [];
   const debtorPayments = debtorPaymentsData?.results ?? [];
   const supDebts = supDebtsData?.results ?? [];
@@ -557,6 +644,7 @@ export function OpeningBalancesPage() {
             [
               ["stock", "Mahsulotlar qoldig'i", Package],
               ["cash", "Kassa (Naqd / Shot)", Wallet],
+              ["expenses", "Ostatka xarajatlar", Receipt],
               ["debtors", "Qarzdorlar (Bizga qarz)", UserCheck],
               ["creditors", "Eski qarzlarimiz", Users],
             ] as [OpeningTab, string, React.ComponentType<{ className?: string }>][]
@@ -1255,6 +1343,271 @@ export function OpeningBalancesPage() {
               </tbody>
             </table>
             <PaginationBar page={page} totalCount={cashData?.count ?? 0} onPageChange={setPage} />
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2B: Opening Expenses (Ostatka pul yig'imi / Boshlang'ich xarajatlar) */}
+      {tab === "expenses" && (
+        <div className="space-y-3">
+          {(() => {
+            const opshiyCard = dashForExp?.cards?.find((c): c is FinanceTotalCard => c.kind === "finance_total");
+            const openUzs = dashForExp?.summary_totals?.opening_expense_uzs ?? "0.00";
+            const subUzs = dashForExp?.summary_totals?.subsequent_expense_uzs ?? "0.00";
+            const totUzs = opshiyCard?.total_expense_uzs ?? "0.00";
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="surface-card p-3">
+                  <div className="text-[11px] text-slate-600 uppercase">Ostatka (Boshlang&apos;ich xarajat)</div>
+                  <div className="text-[17px] font-bold tabular-nums text-slate-900 mt-1">{formatMoney(openUzs)}</div>
+                </div>
+                <div className="surface-card p-3">
+                  <div className="text-[11px] text-slate-600 uppercase">Keyingi qilingan xarajatlar</div>
+                  <div className="text-[17px] font-bold tabular-nums text-[#107C41] mt-1">{formatMoney(subUzs)}</div>
+                </div>
+                <div className="surface-card p-3 border-t-2 border-t-[#B91C1C]">
+                  <div className="text-[11px] text-slate-600 uppercase">Jami xarajat (Ostatka + Keyingi)</div>
+                  <div className="text-[17px] font-bold tabular-nums text-[#B91C1C] mt-1">{formatMoney(totUzs)}</div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {canWrite && (
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] text-slate-600">Tahrirlash: ikki marta bosing · Yangi: Insert</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingExpId(null);
+                  setFormOpen("expenses");
+                }}
+                className="excel-btn-primary"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Yangi ostatka xarajat</span>
+              </button>
+            </div>
+          )}
+
+          {canWrite && (
+            <FormaModal
+              open={formOpen === "expenses"}
+              title={editingExpId ? "Ostatka xarajatni tahrirlash" : "Boshlang'ich xarajat (Ostatka) kiritish"}
+              onClose={() => {
+                setEditingExpId(null);
+                setFormOpen(null);
+              }}
+            >
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setErr("");
+                  if (!openExpForm.project) return setErr("Loyihani tanlang.");
+                  if (!(Number(openExpForm.amount) > 0)) return setErr("Summa 0 dan katta bo'lishi kerak.");
+                  openExpMut.mutate();
+                }}
+                className="space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="oe-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Loyiha *
+                    </label>
+                    <CatalogSelect
+                      kind="project"
+                      id="oe-project"
+                      ariaLabel="Loyiha"
+                      variant="form"
+                      value={openExpForm.project}
+                      onChange={(v) => setOpenExpForm({ ...openExpForm, project: v })}
+                      options={projectOptions}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="oe-title" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Nomi / Tavsif *
+                    </label>
+                    <input
+                      id="oe-title"
+                      required
+                      value={openExpForm.title}
+                      onChange={(e) => setOpenExpForm({ ...openExpForm, title: e.target.value })}
+                      className="excel-input w-full"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="oe-method" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      To&apos;lov usuli
+                    </label>
+                    <select
+                      id="oe-method"
+                      value={openExpForm.payment_method}
+                      onChange={(e) => setOpenExpForm({ ...openExpForm, payment_method: e.target.value as PaymentMethod })}
+                      className="excel-input w-full bg-white"
+                    >
+                      <option value="CASH">Naqd</option>
+                      <option value="BANK_TRANSFER">Shotdan</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="oe-currency" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Valyuta / Kurs
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <select
+                        id="oe-currency"
+                        value={openExpForm.currency}
+                        onChange={(e) => setOpenExpForm({ ...openExpForm, currency: e.target.value as Currency })}
+                        className="excel-input w-[74px] bg-white shrink-0"
+                      >
+                        <option value="UZS">UZS</option>
+                        <option value="USD">USD</option>
+                      </select>
+                      {openExpForm.currency === "USD" ? (
+                        <NumericInput
+                          id="oe-rate"
+                          mode="rate"
+                          min={1}
+                          value={openExpForm.exchange_rate}
+                          onValueChange={(v) => setOpenExpForm({ ...openExpForm, exchange_rate: v })}
+                          className="excel-input w-full text-right min-w-0"
+                        />
+                      ) : (
+                        <span className="excel-input w-full text-center text-slate-500 bg-slate-50 text-[12px]">1 : 1</span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="oe-amount" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Summa ({openExpForm.currency}) *
+                    </label>
+                    <NumericInput
+                      id="oe-amount"
+                      mode="currency"
+                      min={0.01}
+                      required
+                      placeholder="0"
+                      value={openExpForm.amount}
+                      onValueChange={(v) => setOpenExpForm({ ...openExpForm, amount: v })}
+                      className="excel-input w-full text-right"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="oe-date" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Sana *
+                    </label>
+                    <input
+                      id="oe-date"
+                      type="date"
+                      required
+                      value={openExpForm.date}
+                      onChange={(e) => setOpenExpForm({ ...openExpForm, date: e.target.value })}
+                      className="excel-input w-full"
+                    />
+                  </div>
+                </div>
+                <input
+                  id="oe-notes"
+                  type="text"
+                  aria-label="Izoh"
+                  placeholder="Izoh (ixtiyoriy)..."
+                  value={openExpForm.notes}
+                  onChange={(e) => setOpenExpForm({ ...openExpForm, notes: e.target.value })}
+                  className="excel-input w-full"
+                />
+                <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingExpId(null);
+                      setFormOpen(null);
+                    }}
+                    className="excel-btn-secondary"
+                  >
+                    Bekor
+                  </button>
+                  <button type="submit" disabled={openExpMut.isPending} className="excel-btn-primary">
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{openExpMut.isPending ? "Saqlanmoqda..." : editingExpId ? "Saqlash" : "Kiritish"}</span>
+                  </button>
+                </div>
+              </form>
+            </FormaModal>
+          )}
+
+          <section className="surface-card overflow-x-auto">
+            <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] font-bold text-[13px] text-slate-900">
+              Kiritilgan boshlang&apos;ich xarajatlar (Ostatka) ({openExpData?.count ?? 0})
+            </div>
+            <table className="excel-table">
+              <thead>
+                <tr>
+                  <th>Sana</th>
+                  <th>Loyiha</th>
+                  <th>Nomi</th>
+                  <th>Usul</th>
+                  <th className="text-right">Summa (UZS)</th>
+                  <th>Izoh</th>
+                  {canWrite && <th className="text-right">Amal</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {openExpRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={canWrite ? 7 : 6} className="text-center py-6 text-slate-500">
+                      Boshlang&apos;ich ostatka xarajatlari kiritilmagan.
+                    </td>
+                  </tr>
+                ) : (
+                  openExpRows.map((x) => (
+                    <tr
+                      key={x.id}
+                      onDoubleClick={() => {
+                        if (isSuperAdmin) startEditOpenExp(x);
+                      }}
+                      className={isSuperAdmin ? "cursor-pointer" : ""}
+                    >
+                      <td className="tabular-nums whitespace-nowrap">{x.date}</td>
+                      <td>{x.project_name}</td>
+                      <td className="font-semibold">{x.title}</td>
+                      <td>{paymentMethodLabel(x.payment_method)}</td>
+                      <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(x.amount_uzs)}</td>
+                      <td className="text-[12px] text-slate-600">{x.notes || "-"}</td>
+                      {canWrite && (
+                        <td className="text-right whitespace-nowrap space-x-1">
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => startEditOpenExp(x)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#107C41] hover:bg-emerald-50 rounded"
+                            >
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                              <span>Tahrirlash</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelErr("");
+                              setCancelTarget({
+                                endpoint: `/finance/expenses/${x.id}/cancel/`,
+                                label: `Ostatka xarajat #${x.id} (${formatMoney(x.amount_uzs)} UZS)`,
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
+                          >
+                            <Ban className="w-3 h-3" aria-hidden="true" />
+                            <span>Bekor</span>
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+            <PaginationBar page={page} totalCount={openExpData?.count ?? 0} onPageChange={setPage} />
           </section>
         </div>
       )}

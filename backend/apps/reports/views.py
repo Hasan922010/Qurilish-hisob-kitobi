@@ -443,6 +443,17 @@ def _build_report_rows(request, *, for_pdf: bool = False):
             t_paid += paid
             t_debt += debt
             rows.append([idx, card["title"], qty, paid, debt, Decimal(card["total_cost_uzs"])])
+        elif kind == "opening_expense":
+            rows.append(
+                [
+                    idx,
+                    card["title"],
+                    "Ostatka + Keyingi",
+                    Decimal(card["opening_uzs"]),
+                    Decimal(card["subsequent_uzs"]),
+                    Decimal(card["total_uzs"]),
+                ]
+            )
         elif kind == "extra_expense":
             val = Decimal(card["total_uzs"])
             t_paid += val

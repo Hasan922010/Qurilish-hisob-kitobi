@@ -294,7 +294,7 @@ export function MaterialCalculatorPage() {
             {materials.length === 0 && !isLoading ? (
               <div className="rounded-[6px] border border-amber-300 bg-amber-50 p-3 text-[12.5px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  Hozircha bazada materiallar yo&apos;q. Tayyor A500C armatura, M200–M400 beton, g&apos;isht va profil trubalarni bir tugma bilan yuklang.
+                  Hozircha bazada materiallar yo&apos;q. Tayyor A500C armatura, M150–M400 beton, g&apos;isht va profil trubalarni bir tugma bilan yuklang.
                 </span>
                 {canCreate && (
                   <button type="button" onClick={() => seedMutation.mutate()} className="excel-btn-primary">

@@ -12,7 +12,7 @@ D_1000 = Decimal("1000")
 # Standard construction material densities (kg/m3)
 MATERIAL_DENSITIES: list[dict[str, Any]] = [
     {"code": "STEEL", "name": "Po'lat / Armatura / Profil truba", "density_kg_m3": 7850},
-    {"code": "CONCRETE", "name": "Beton (og'ir M200-M400)", "density_kg_m3": 2400},
+    {"code": "CONCRETE", "name": "Beton (og'ir M150-M400)", "density_kg_m3": 2400},
     {"code": "BRICK", "name": "Qizil g'isht (keramik)", "density_kg_m3": 1800},
     {"code": "GAZOBLOK", "name": "Gazoblok (avtoklav)", "density_kg_m3": 600},
     {"code": "TIMBER", "name": "Taxta (qarag'ay / quruq)", "density_kg_m3": 550},
@@ -246,7 +246,7 @@ STANDARD_MATERIALS: list[dict[str, Any]] = [
         "standard_length_m": Decimal("0.000"),
         "specs": "1.2 mm qizdirilgan bog'lash simi (1000 kg = 1 tonna)",
     },
-    # 5. Beton markalari M200 - M400
+    # 5. Beton markalari M150 - M400
     *[
         {
             "category_code": "BETON",
@@ -259,6 +259,7 @@ STANDARD_MATERIALS: list[dict[str, Any]] = [
             "specs": f"{mark} tayyor beton ({int(Decimal(density_t) * D_1000)} kg/m3)",
         }
         for mark, density_t in [
+            ("M150 (B12.5)", "2.300000"),
             ("M200 (B15)", "2.350000"),
             ("M250 (B20)", "2.380000"),
             ("M300 (B22.5)", "2.400000"),

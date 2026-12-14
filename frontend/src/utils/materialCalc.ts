@@ -177,7 +177,7 @@ export interface DensityPreset {
 
 export const MATERIAL_DENSITIES: DensityPreset[] = [
   { code: "STEEL", name: "Po'lat / Armatura / Profil truba", densityKgM3: 7850 },
-  { code: "CONCRETE", name: "Beton (og'ir M200-M400)", densityKgM3: 2400 },
+  { code: "CONCRETE", name: "Beton (og'ir M150-M400)", densityKgM3: 2400 },
   { code: "BRICK", name: "Qizil g'isht (keramik)", densityKgM3: 1800 },
   { code: "GAZOBLOK", name: "Gazoblok (avtoklav)", densityKgM3: 600 },
   { code: "TIMBER", name: "Taxta (qarag'ay / quruq)", densityKgM3: 550 },

@@ -3066,6 +3066,15 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertNotIn("Naqd puli", titles)
         self.assertNotIn("Shotdan o'tkazilgan pul", titles)
 
+        # Standard materials template includes Beton M150 (B12.5)
+        from apps.warehouse.calculator import seed_standard_materials
+
+        seed_standard_materials(user=self.superadmin)
+        m150 = Material.objects.get(category__code="BETON", name="Beton M150 (B12.5)")
+        self.assertEqual(m150.unit, "kub")
+        self.assertEqual(m150.secondary_unit, "tonna")
+        self.assertEqual(m150.secondary_per_unit, Decimal("2.300000"))
+
 
 
 

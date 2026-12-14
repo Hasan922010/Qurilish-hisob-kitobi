@@ -450,9 +450,19 @@ export function FoodPage() {
           </div>
         </div>
         <div className="p-2.5">
-          <div className="text-[11px] text-slate-500 uppercase">Qarz (UZS)</div>
-          <div className={`text-[15px] font-bold tabular-nums mt-0.5 ${Number(summary?.debt_uzs ?? 0) > 0 ? "text-[#B91C1C]" : "text-slate-700"}`}>
-            {formatMoney(summary?.debt_uzs)}
+          <div className="text-[11px] text-slate-500 uppercase">
+            {Number(summary?.debt_uzs ?? 0) < 0 ? "Avans (Oldindan to'lov)" : "Qarz (UZS)"}
+          </div>
+          <div
+            className={`text-[15px] font-bold tabular-nums mt-0.5 ${
+              Number(summary?.debt_uzs ?? 0) > 0
+                ? "text-[#B91C1C]"
+                : Number(summary?.debt_uzs ?? 0) < 0
+                ? "text-[#107C41]"
+                : "text-slate-700"
+            }`}
+          >
+            {formatMoney(Math.abs(Number(summary?.debt_uzs ?? 0)))}
           </div>
         </div>
         <div className="p-2.5">
@@ -640,8 +650,8 @@ export function FoodPage() {
                       <td className="text-right whitespace-nowrap text-[11.5px] tabular-nums">
                         <span className="text-[#15803D] font-semibold">{formatMoney(inc.total_paid_uzs)}</span>
                         {" / "}
-                        <span className={debt > 0 ? "text-[#B91C1C] font-semibold" : "text-slate-500"}>
-                          {formatMoney(debt)}
+                        <span className={debt > 0 ? "text-[#B91C1C] font-semibold" : debt < 0 ? "text-[#107C41] font-semibold" : "text-slate-500"}>
+                          {debt < 0 ? `Avans: ${formatMoney(Math.abs(debt))}` : formatMoney(debt)}
                         </span>
                       </td>
                       {canWrite && (
@@ -965,9 +975,19 @@ export function FoodPage() {
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={5}>JAMI SUMMA:</td>
+                  <td colSpan={4}>JAMI SUMMA:</td>
                   <td className="num-cell">{formatMoney(incTotalSum)}</td>
-                  <td />
+                  <td colSpan={2} className="text-[11px] font-semibold text-right">
+                    {Number(incHeader.paid_amount_uzs || 0) > incTotalSum ? (
+                      <span className="text-[#107C41]">
+                        Avans: {formatMoney(Number(incHeader.paid_amount_uzs || 0) - incTotalSum)}
+                      </span>
+                    ) : (
+                      <span className="text-[#B91C1C]">
+                        Qarz: {formatMoney(Math.max(0, incTotalSum - Number(incHeader.paid_amount_uzs || 0)))}
+                      </span>
+                    )}
+                  </td>
                 </tr>
               </tfoot>
             </table>

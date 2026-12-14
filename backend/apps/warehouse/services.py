@@ -226,10 +226,8 @@ def create_material_income(validated_data: dict, user) -> MaterialIncome:
     total_price_uzs = _calc_income_total_uzs(payload, rate)
     paid_amount_uzs = quantize_money(payload.get("paid_amount_uzs", Decimal("0.00")))
 
-    if paid_amount_uzs > total_price_uzs:
-        raise ValidationError(
-            {"paid_amount_uzs": "To'langan summa jami kirim summasidan katta bo'lishi mumkin emas."}
-        )
+    if paid_amount_uzs < 0:
+        raise ValidationError({"paid_amount_uzs": "To'langan summa manfiy bo'lishi mumkin emas."})
 
     income = MaterialIncome.objects.create(
         **payload,
@@ -287,15 +285,10 @@ def create_material_income_batch(validated_items: list[dict], total_paid_uzs: De
         rate = Decimal("1.00") if currency == Currency.UZS else item.get("exchange_rate", Decimal("1.00"))
         row_totals.append(_calc_income_total_uzs(item, rate))
 
-    doc_total_uzs = sum(row_totals, Decimal("0.00"))
-    if paid_remaining > doc_total_uzs:
-        raise ValidationError(
-            {"paid_amount_uzs": "To'langan summa hujjat jami summasidan katta bo'lishi mumkin emas."}
-        )
-
     created: list[MaterialIncome] = []
-    for item, row_total in zip(resolved_items, row_totals):
-        row_paid = min(row_total, paid_remaining)
+    last_idx = len(resolved_items) - 1
+    for idx, (item, row_total) in enumerate(zip(resolved_items, row_totals)):
+        row_paid = paid_remaining if idx == last_idx else min(row_total, paid_remaining)
         paid_remaining = quantize_money(paid_remaining - row_paid)
         created.append(create_material_income({**item, "paid_amount_uzs": row_paid}, user))
     return created
@@ -728,10 +721,8 @@ def update_material_income(income: MaterialIncome, validated_data: dict, user) -
         extra_qs = extra_qs.exclude(pk=auto_pay.pk)
     extra_paid = extra_qs.aggregate(s=Coalesce(Sum("amount_uzs"), Decimal("0.00")))["s"]
 
-    if new_paid + extra_paid > new_total_price_uzs:
-        raise ValidationError(
-            {"paid_amount_uzs": "To'langan summa jami kirim summasidan katta bo'lishi mumkin emas."}
-        )
+    if new_paid < 0:
+        raise ValidationError({"paid_amount_uzs": "To'langan summa manfiy bo'lishi mumkin emas."})
 
     for attr, val in payload.items():
         setattr(income, attr, val)

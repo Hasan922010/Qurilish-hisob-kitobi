@@ -71,9 +71,13 @@ export function MaterialCardsGrid({ items }: { items: MaterialCard[] }) {
                 <span className="font-semibold text-[#15803D] tabular-nums">{formatMoney(m.paid_uzs)}</span>
               </div>
               <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Qarz:</span>
-                <span className={`font-semibold tabular-nums ${debtNum > 0 ? "text-[#B91C1C]" : "text-slate-600"}`}>
-                  {formatMoney(m.debt_uzs)}
+                <span className="text-slate-600">{debtNum < 0 ? "Avans:" : "Qarz:"}</span>
+                <span
+                  className={`font-semibold tabular-nums ${
+                    debtNum > 0 ? "text-[#B91C1C]" : debtNum < 0 ? "text-[#107C41]" : "text-slate-600"
+                  }`}
+                >
+                  {formatMoney(Math.abs(debtNum))}
                 </span>
               </div>
             </div>

@@ -323,16 +323,16 @@ export function DashboardPage() {
             </div>
             <div className="mt-2 pt-2 border-t border-[#E2E8F0] space-y-0.5 text-[12px]">
               <div className="flex justify-between gap-2">
-                <span className="text-slate-600">Mahsulot qarzi:</span>
-                <span className="font-semibold text-slate-900 tabular-nums">
-                  {formatMoney(totals?.materials_debt_uzs)}
+                <span className="text-slate-600">{Number(totals?.materials_debt_uzs ?? 0) < 0 ? "Mahsulot avansi:" : "Mahsulot qarzi:"}</span>
+                <span className={`font-semibold tabular-nums ${Number(totals?.materials_debt_uzs ?? 0) < 0 ? "text-[#107C41]" : "text-slate-900"}`}>
+                  {formatMoney(Math.abs(Number(totals?.materials_debt_uzs ?? 0)))}
                 </span>
               </div>
-              {Number(totals?.food_debt_uzs ?? 0) > 0 && (
+              {Number(totals?.food_debt_uzs ?? 0) !== 0 && (
                 <div className="flex justify-between gap-2">
-                  <span className="text-slate-600">Oziq-ovqat qarzi:</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
-                    {formatMoney(totals?.food_debt_uzs)}
+                  <span className="text-slate-600">{Number(totals?.food_debt_uzs ?? 0) < 0 ? "Oziq-ovqat avansi:" : "Oziq-ovqat qarzi:"}</span>
+                  <span className={`font-semibold tabular-nums ${Number(totals?.food_debt_uzs ?? 0) < 0 ? "text-[#107C41]" : "text-slate-900"}`}>
+                    {formatMoney(Math.abs(Number(totals?.food_debt_uzs ?? 0)))}
                   </span>
                 </div>
               )}
@@ -398,6 +398,7 @@ export function DashboardPage() {
         <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {sectionCards.map((item) => {
             const Icon = item.icon;
+            const isNeutral = "neutralLast" in item && item.neutralLast;
             return (
               <button
                 key={item.key}
@@ -434,17 +435,21 @@ export function DashboardPage() {
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-600">{("l3" in item && item.l3) || "Qarz:"}</span>
+                    <span className="text-slate-600">
+                      {!isNeutral && item.debt < 0 ? "Avans:" : ("l3" in item && item.l3) || "Qarz:"}
+                    </span>
                     <span
                       className={`font-semibold tabular-nums ${
-                        "neutralLast" in item && item.neutralLast
+                        isNeutral
                           ? "text-slate-900"
                           : item.debt > 0
                           ? "text-[#B91C1C]"
+                          : item.debt < 0
+                          ? "text-[#107C41]"
                           : "text-slate-600"
                       }`}
                     >
-                      {formatMoney(item.debt)}
+                      {!isNeutral && item.debt < 0 ? formatMoney(Math.abs(item.debt)) : formatMoney(item.debt)}
                     </span>
                   </div>
                 </div>

@@ -1040,9 +1040,9 @@ class QurilishERPTests(TestCase):
         )
         self.assertEqual(forb.status_code, status.HTTP_403_FORBIDDEN)
 
-        # 2. Validation error (paid > document total) rolls back atomically with 0 incomes created
+        # 2. Validation error (negative payment) rolls back atomically with 0 incomes created
         self._auth(self.operator)
-        overpay = self.client.post(
+        neg_pay = self.client.post(
             "/api/warehouse/incomes/batch/",
             {
                 "project": self.proj_a.id,
@@ -1050,15 +1050,15 @@ class QurilishERPTests(TestCase):
                 "currency": Currency.UZS,
                 "exchange_rate": "1.00",
                 "payment_method": PaymentMethod.BANK_TRANSFER,
-                "paid_amount_uzs": "10000000.00",
-                "notes": "Ortiqcha to'lov testi",
+                "paid_amount_uzs": "-1000.00",
+                "notes": "Manfiy to'lov testi",
                 "items": [
                     {"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "5.00", "unit_price": "1000000.00"},
                 ],
             },
             format="json",
         )
-        self.assertEqual(overpay.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(neg_pay.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(MaterialIncome.objects.count(), 0)
 
         # 3. 1C batch document with 2 rows (10M + 20M = 30M) and header paid=15M -> waterfall split (10M + 5M)
@@ -3074,6 +3074,82 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(m150.unit, "kub")
         self.assertEqual(m150.secondary_unit, "tonna")
         self.assertEqual(m150.secondary_per_unit, Decimal("2.300000"))
+
+    def test_material_income_prepayment_overpayment_for_future_purchases(self):
+        self._auth(self.superadmin)
+        # 1. Single-row batch income with paid_amount_uzs > total (5M purchase, 12M paid => -7M avans)
+        res = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-14",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.CASH,
+                "paid_amount_uzs": "12000000.00",
+                "notes": "Avans bilan kirim",
+                "items": [
+                    {"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "5.00", "unit_price": "1000000.00"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+        inc_id = res.data["results"][0]["id"]
+        self.assertEqual(res.data["results"][0]["total_price_uzs"], "5000000.00")
+        self.assertEqual(res.data["results"][0]["total_paid_uzs"], "12000000.00")
+        self.assertEqual(res.data["results"][0]["debt_uzs"], "-7000000.00")
+
+        # 2. Editing a prepaid income via PATCH still works and updates SupplierPayment cleanly
+        patch_res = self.client.patch(
+            f"/api/warehouse/incomes/{inc_id}/",
+            {"paid_amount_uzs": "15000000.00", "notes": "Avans oshirildi"},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK, patch_res.data)
+        self.assertEqual(patch_res.data["debt_uzs"], "-10000000.00")
+
+        # 3. Future unpaid purchase of 10M automatically offsets the 10M avans to 0.00 debt
+        self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "10.00",
+                "unit_price": "1000000.00",
+                "paid_amount_uzs": "0.00",
+                "date": "2026-12-14",
+            },
+            format="json",
+        )
+        from apps.finance.services import get_category_summary
+
+        cat_sum = get_category_summary(self.superadmin, "BETON", project_id=self.proj_a.id)
+        self.assertEqual(cat_sum["total_cost_uzs"], "15000000.00")
+        self.assertEqual(cat_sum["paid_uzs"], "15000000.00")
+        self.assertEqual(cat_sum["debt_uzs"], "0.00")
+
+        # 4. Multi-row batch document (4M + 6M = 10M) with 14M paid puts 4M on row1 and 10M (6M + 4M avans) on last row
+        m_res = self.client.post(
+            "/api/warehouse/incomes/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-14",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.BANK_TRANSFER,
+                "paid_amount_uzs": "14000000.00",
+                "items": [
+                    {"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "4.00", "unit_price": "1000000.00"},
+                    {"material": self.mat_beton.id, "supplier": self.supplier.id, "quantity": "6.00", "unit_price": "1000000.00"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(m_res.status_code, status.HTTP_201_CREATED, m_res.data)
+        self.assertEqual(m_res.data["results"][0]["total_paid_uzs"], "4000000.00")
+        self.assertEqual(m_res.data["results"][1]["total_paid_uzs"], "10000000.00")
 
 
 

@@ -511,11 +511,17 @@ export function MaterialCategoryPage() {
           </div>
         </div>
         <div className="p-2.5">
-          <div className="text-[11px] text-gray-500 uppercase">Berilgan pullar / Qarz (UZS)</div>
+          <div className="text-[11px] text-gray-500 uppercase">
+            {Number(summary?.debt_uzs ?? 0) < 0 ? "Berilgan pullar / Avans (UZS)" : "Berilgan pullar / Qarz (UZS)"}
+          </div>
           <div className="text-[13px] font-bold tabular-nums mt-0.5 flex items-center justify-between gap-2">
             <span className="text-[#15803D]">{formatMoney(summary?.paid_uzs)}</span>
             <span className="text-gray-400">|</span>
-            <span className="text-[#B91C1C]">{formatMoney(summary?.debt_uzs)}</span>
+            <span className={Number(summary?.debt_uzs ?? 0) < 0 ? "text-[#107C41]" : "text-[#B91C1C]"}>
+              {Number(summary?.debt_uzs ?? 0) < 0
+                ? `Avans: ${formatMoney(Math.abs(Number(summary?.debt_uzs ?? 0)))}`
+                : formatMoney(summary?.debt_uzs)}
+            </span>
           </div>
           <div className="text-[10.5px] text-slate-500 mt-0.5">Alohida to&apos;lovlar bilan</div>
         </div>
@@ -630,7 +636,13 @@ export function MaterialCategoryPage() {
                     <div className="font-semibold">{formatMoney(row.total_paid_uzs)}</div>
                     <div className="text-[10px] text-slate-600">{paymentMethodLabel(row.payment_method)}</div>
                   </td>
-                  <td className="num-cell text-[#B91C1C] font-semibold">{formatMoney(row.debt_uzs)}</td>
+                  <td
+                    className={`num-cell font-semibold ${
+                      Number(row.debt_uzs) < 0 ? "text-[#107C41]" : Number(row.debt_uzs) > 0 ? "text-[#B91C1C]" : "text-slate-600"
+                    }`}
+                  >
+                    {Number(row.debt_uzs) < 0 ? `Avans: ${formatMoney(Math.abs(Number(row.debt_uzs)))}` : formatMoney(row.debt_uzs)}
+                  </td>
                   <td className="whitespace-nowrap">
                     {row.is_cancelled ? (
                       <span className="text-[#B91C1C] text-[11px] font-semibold" title={row.cancel_reason}>

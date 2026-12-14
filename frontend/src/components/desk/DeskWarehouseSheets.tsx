@@ -120,20 +120,15 @@ export function DeskWarehouseSheets({
               if (incomeDoc.currency === "USD" && !(Number(incomeDoc.exchange_rate) > 0)) {
                 return "Hujjat sarlavhasi: USD kursini kiriting.";
               }
-              let tot = 0;
               for (let i = 0; i < activeRows.length; i++) {
                 const r = activeRows[i];
                 if (!r.material) return `${i + 1}-qator: Materialni tanlang.`;
                 if (!r.supplier) return `${i + 1}-qator: Yetkazib beruvchini tanlang.`;
                 if (!(Number(r.quantity) > 0)) return `${i + 1}-qator: Miqdor 0 dan katta bo'lishi kerak.`;
                 if (r.unit_price === "" || Number(r.unit_price) < 0) return `${i + 1}-qator: Birlik narxini kiriting.`;
-                tot += Number(r.quantity) * calcUzs(r.unit_price, incomeDoc.currency, incomeDoc.exchange_rate);
               }
               const paid = Number(incomeDoc.paid_amount_uzs || 0);
               if (paid < 0) return "To'langan summa manfiy bo'lishi mumkin emas.";
-              if (paid > Math.round(tot * 100) / 100) {
-                return "To'langan summa hujjat jami summasidan katta bo'lishi mumkin emas.";
-              }
               return null;
             },
             buildPayload: (activeRows) => ({
@@ -390,7 +385,11 @@ export function DeskWarehouseSheets({
             <td className="num-cell">{formatMoney(incTotalSum)}</td>
             <td colSpan={2} className="text-[11px] font-semibold">
               <span className="text-[#15803D]">To&apos;landi: {formatMoney(incPaidSum)}</span> ·{" "}
-              <span className="text-[#B91C1C]">Qarz: {formatMoney(Math.max(0, incTotalSum - incPaidSum))}</span>
+              {incPaidSum > incTotalSum ? (
+                <span className="text-[#107C41]">Avans: {formatMoney(incPaidSum - incTotalSum)}</span>
+              ) : (
+                <span className="text-[#B91C1C]">Qarz: {formatMoney(Math.max(0, incTotalSum - incPaidSum))}</span>
+              )}
             </td>
           </tr>
         </tfoot>

@@ -740,8 +740,9 @@ export function OperatorDeskPage() {
         let headerForExtra: Record<string, unknown> = headerFields;
         if (activeViewKey === "income") {
           const paidTotal = Number(incomeDoc.paid_amount_uzs || 0);
+          const extraItems = items.slice(1);
           const row1Uzs = Number(incomeRows[0]?.quantity || 0) * calcUzs(incomeRows[0]?.unit_price || "0", incomeDoc.currency, incomeDoc.exchange_rate);
-          const row1Paid = Math.min(paidTotal, Math.round(row1Uzs * 100) / 100);
+          const row1Paid = extraItems.length > 0 ? Math.min(paidTotal, Math.round(row1Uzs * 100) / 100) : paidTotal;
           restPaid = Math.max(0, Math.round((paidTotal - row1Paid) * 100) / 100);
           if (canEditExisting) {
             const item0 = { ...items[0] };

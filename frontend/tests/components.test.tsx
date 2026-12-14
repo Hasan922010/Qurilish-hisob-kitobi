@@ -12,8 +12,10 @@ import { PaginationBar } from "../src/components/PaginationBar";
 import { SearchableSelect } from "../src/components/SearchableSelect";
 import { SortableTh } from "../src/components/SortableTh";
 import { QuickCatalogModal } from "../src/components/CatalogSelect";
+import { MaterialCardsGrid } from "../src/components/MaterialCardsGrid";
 import { FoodPage } from "../src/pages/FoodPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 
 test("NumericInput formats currency, rate, and phone values with proper inputMode", () => {
   const moneyHtml = renderToStaticMarkup(
@@ -217,4 +219,35 @@ test("FoodPage renders simple Oziq-ovqat layout, tabs, and per-product cards sec
   assert.match(html, /Chiqimlar/);
   assert.match(html, /To&#x27;lovlar/);
   assert.match(html, /Har bir mahsulot hisob-kitobi/);
+});
+
+test("MaterialCardsGrid labels negative debt_uzs as Avans instead of negative debt", () => {
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <MaterialCardsGrid
+        items={[
+          {
+            code: "BETON",
+            kind: "material",
+            title: "Beton",
+            unit_label: "kub",
+            secondary_unit_label: "",
+            total_quantity: "10.00",
+            secondary_quantity: "0.00",
+            used_quantity: "0.00",
+            remaining_quantity: "10.00",
+            remaining_secondary: "0.00",
+            total_cost_uzs: "5000000.00",
+            paid_uzs: "8000000.00",
+            debt_uzs: "-3000000.00",
+            size_specs: [],
+            route: "/materials/BETON",
+          },
+        ]}
+      />
+    </MemoryRouter>
+  );
+  assert.match(html, /Avans:/);
+  assert.match(html, /3\s000\s000/);
+  assert.doesNotMatch(html, />-\s*3/);
 });

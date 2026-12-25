@@ -3549,15 +3549,17 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         )
         self.assertEqual(ret_cancel.status_code, status.HTTP_200_OK)
 
-        # 6. Cancelled DocumentGroup children yield 0.00 in list serializer
+        # 6. Cancelling single child auto-cancels parent DocumentGroup (excluded from active list)
         self.client.post(
             f"/api/warehouse/incomes/{inc_a.data['id']}/cancel/",
             {"cancel_reason": "Bekor tekshiruvi"},
             format="json",
         )
         grp = self.client.get(f"/api/warehouse/documents/{inc_a.data['doc_group']}/")
-        self.assertEqual(grp.data["rows_count"], 0)
-        self.assertEqual(grp.data["total_sum_uzs"], "0.00")
+        self.assertTrue(grp.data["is_cancelled"])
+        self.assertEqual(grp.data["status"], "CANCELLED")
+        active_list = self.client.get("/api/warehouse/documents/?doc_type=INCOME&is_cancelled=false")
+        self.assertFalse(any(d["id"] == inc_a.data["doc_group"] for d in active_list.data["results"]))
 
         # 7. Excel formula injection & Akt sverki Saldo numbering
         self.assertEqual(_safe_excel_val("\n=CMD()"), "'\n=CMD()")
@@ -3779,6 +3781,73 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
             HTTP_ORIGIN="https://evil.example",
         )
         self.assertEqual(csrf_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 8. Cancelling last active child individually cancels parent DocumentGroup; unpost stays DRAFT
+        from django.test import override_settings
+        from apps.finance.services import get_dashboard_summary
+        from apps.warehouse.models import DocumentGroup
+
+        self._auth(self.superadmin)
+        two_exp = self.client.post(
+            "/api/finance/expenses/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-19",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "items": [
+                    {"category": "OTHER", "title": "Qator-1", "amount": "10000.00"},
+                    {"category": "OTHER", "title": "Qator-2", "amount": "20000.00"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(two_exp.status_code, status.HTTP_201_CREATED, two_exp.data)
+        g2_id = two_exp.data["doc_group"]
+        r1_id, r2_id = two_exp.data["results"][0]["id"], two_exp.data["results"][1]["id"]
+        self.assertEqual(
+            self.client.post(f"/api/finance/expenses/{r1_id}/cancel/", {"cancel_reason": "1-qator xato"}, format="json").status_code,
+            200,
+        )
+        g2 = DocumentGroup.objects.get(pk=g2_id)
+        self.assertFalse(g2.is_cancelled)
+        self.assertEqual(g2.status, "POSTED")
+        self.assertEqual(
+            self.client.post(f"/api/finance/expenses/{r2_id}/cancel/", {"cancel_reason": "2-qator xato"}, format="json").status_code,
+            200,
+        )
+        g2.refresh_from_db()
+        self.assertTrue(g2.is_cancelled)
+        self.assertEqual(g2.status, "CANCELLED")
+
+        # 9. Dashboard cache caches repeat reads and invalidates immediately on mutation
+        cache.clear()
+        with override_settings(DASHBOARD_CACHE_TTL=30):
+            s1 = get_dashboard_summary(self.superadmin, project_id=self.proj_a.id)
+            prev_extra = Decimal(s1["summary_totals"]["extra_expense_uzs"])
+            with self.assertNumQueries(0):
+                # Only cache hit (LocMemCache uses 0 SQL queries)
+                s2 = get_dashboard_summary(self.superadmin, project_id=self.proj_a.id)
+            self.assertEqual(s2["summary_totals"]["extra_expense_uzs"], s1["summary_totals"]["extra_expense_uzs"])
+            with self.captureOnCommitCallbacks(execute=True):
+                add_res = self.client.post(
+                    "/api/finance/expenses/",
+                    {
+                        "project": self.proj_a.id,
+                        "category": "OTHER",
+                        "title": "Cache Invalidation Check",
+                        "amount": "5000.00",
+                        "currency": "UZS",
+                        "exchange_rate": "1.00",
+                        "payment_method": "CASH",
+                        "date": "2026-12-19",
+                    },
+                    format="json",
+                )
+            self.assertEqual(add_res.status_code, status.HTTP_201_CREATED)
+            s3 = get_dashboard_summary(self.superadmin, project_id=self.proj_a.id)
+            self.assertEqual(Decimal(s3["summary_totals"]["extra_expense_uzs"]), prev_extra + Decimal("5000.00"))
 
 
 

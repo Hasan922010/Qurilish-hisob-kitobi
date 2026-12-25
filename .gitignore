@@ -225,6 +225,8 @@ __marimo__/
 # Frontend & Docker artifacts
 node_modules/
 frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
 backups/*.sql.gz
 backend/staticfiles/
 backend/media/

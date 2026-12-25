@@ -316,6 +316,9 @@ class ResetTestDataView(APIView):
             sys_settings.save(update_fields=["is_test_mode", "updated_at"])
 
         def _notify_reset():
+            from apps.realtime.broadcast import invalidate_dashboard_cache
+
+            invalidate_dashboard_cache()
             channel_layer = get_channel_layer()
             if channel_layer is None:
                 return

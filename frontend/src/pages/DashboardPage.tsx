@@ -300,7 +300,7 @@ export function DashboardPage() {
               </div>
             </div>
             <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] space-y-1 text-[12px]">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-1.5 sm:gap-2">
                 <div className="flex justify-between gap-2">
                   <span className="text-slate-600">Naqd xarajat:</span>
                   <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(cashCard?.expense_uzs)}</span>
@@ -310,7 +310,7 @@ export function DashboardPage() {
                   <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(bankCard?.expense_uzs)}</span>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-1.5 sm:gap-2 text-[11px] text-slate-600">
                 <div className="flex justify-between gap-2">
                   <span>Ostatka:</span>
                   <span className="font-semibold text-slate-800 tabular-nums">{formatMoney(totals?.opening_expense_uzs)}</span>
@@ -339,7 +339,7 @@ export function DashboardPage() {
               </div>
               <CalendarDays className="w-4 h-4 text-[#107C41] shrink-0 mt-0.5" aria-hidden="true" />
             </div>
-            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] grid grid-cols-2 gap-2 text-[12px]">
+            <div className="mt-2.5 pt-2 border-t border-[#E2E8F0] grid grid-cols-1 min-[420px]:grid-cols-2 gap-1.5 sm:gap-2 text-[12px]">
               <div className="flex justify-between gap-2">
                 <span className="text-slate-600">Bugun naqd:</span>
                 <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(data?.today_cash_expense_uzs ?? 0)}</span>

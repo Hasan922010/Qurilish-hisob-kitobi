@@ -315,6 +315,9 @@ def cancel_house_purchase(house: HousePurchase, user, reason: str) -> HousePurch
         summary=summary,
         event_type="CANCELLED_TRANSACTION",
     )
+    from apps.warehouse.document_service import sync_group_after_child_cancel
+
+    sync_group_after_child_cancel(house, user, clean)
     return house
 
 
@@ -377,6 +380,9 @@ def cancel_finance_record(obj, user, reason: str, model_label: str):
         summary=summary,
         event_type="CANCELLED_TRANSACTION",
     )
+    from apps.warehouse.document_service import sync_group_after_child_cancel
+
+    sync_group_after_child_cancel(obj, user, clean)
     return obj
 
 
@@ -1265,7 +1271,20 @@ def get_dashboard_summary(
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> dict:
+    from django.conf import settings as dj_settings
+    from django.core.cache import cache
+
     project_ids, operator_user = _resolve_scope(user, project_id)
+    cache_ttl = int(getattr(dj_settings, "DASHBOARD_CACHE_TTL", 0) or 0)
+    cache_key = None
+    if cache_ttl > 0:
+        ver = cache.get("dash_ver") or "0"
+        scope_tag = f"op{operator_user.id}" if operator_user else f"p{','.join(map(str, project_ids)) if project_ids is not None else 'all'}"
+        cache_key = f"dash_sum:{ver}:{scope_tag}:{project_id or 'all'}:{date_from}:{date_to}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
     cards = get_dashboard_cards(
         project_ids=project_ids,
         operator_user=operator_user,
@@ -1435,7 +1454,7 @@ def get_dashboard_summary(
         feed_qs = feed_qs.filter(user=operator_user)
     recent_feed = [serialize_audit_log(log) for log in feed_qs[:15]]
 
-    return {
+    payload = {
         "cards": cards,
         "summary_totals": summary_totals,
         "brigade_cards": get_brigade_summary_cards(project_ids=project_ids, operator_user=operator_user),
@@ -1446,6 +1465,9 @@ def get_dashboard_summary(
         "project_comparison": comparison,
         "recent_feed": recent_feed,
     }
+    if cache_ttl > 0 and cache_key:
+        cache.set(cache_key, payload, timeout=cache_ttl)
+    return payload
 
 
 def get_brigade_summary_cards(

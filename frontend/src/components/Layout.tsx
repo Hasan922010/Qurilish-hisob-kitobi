@@ -385,8 +385,8 @@ export function Layout() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Global Sticky Top Bar */}
-        <header className="h-11 bg-white border-b border-[#CBD5E1] px-3 lg:px-5 flex items-center justify-between gap-2 sticky top-0 z-20">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+        <header className="min-h-11 sm:h-11 py-1.5 sm:py-0 bg-white border-b border-[#CBD5E1] px-3 lg:px-5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sticky top-0 z-20">
+          <div className="contents sm:flex sm:items-center sm:gap-2 sm:min-w-0 sm:flex-1">
             <button
               ref={menuBtnRef}
               type="button"
@@ -397,7 +397,7 @@ export function Layout() {
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="max-w-[260px] w-full min-w-0 flex-1">
+            <div className="order-last basis-full w-full sm:order-none sm:basis-auto sm:max-w-[260px] sm:flex-1 min-w-0">
               <CatalogSelect
                 kind="project"
                 id="topbar-project-filter"
@@ -438,7 +438,7 @@ export function Layout() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto sm:ml-0">
             {sysSettings?.is_test_mode && (
               <button
                 type="button"
@@ -464,14 +464,16 @@ export function Layout() {
               </button>
             )}
             <span
+              aria-label={wsConnected ? "Jonli aloqa faol" : "Ulanmoqda"}
+              title={wsConnected ? "Jonli aloqa faol" : "Jonli aloqa ulanmoqda"}
               className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-[4px] text-[11px] font-semibold border ${
                 wsConnected
                   ? "border-[#15803D]/30 bg-emerald-50 text-[#15803D]"
                   : "border-[#CBD5E1] bg-[#F8FAFC] text-slate-600"
               }`}
             >
-              <span className={`w-2 h-2 rounded-full ${wsConnected ? "bg-[#15803D]" : "bg-slate-400"}`} />
-              {wsConnected ? "Jonli" : "Ulanmoqda"}
+              <span className={`w-2 h-2 rounded-full ${wsConnected ? "bg-[#15803D]" : "bg-slate-400"}`} aria-hidden="true" />
+              <span className="hidden sm:inline">{wsConnected ? "Jonli" : "Ulanmoqda"}</span>
             </span>
           </div>
         </header>

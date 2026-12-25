@@ -2,11 +2,17 @@ import logging
 import time
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.core.cache import cache
 from django.db import transaction
 from apps.realtime.models import AuditLog
 from apps.users.models import UserRole
 
 logger = logging.getLogger(__name__)
+
+
+def invalidate_dashboard_cache() -> None:
+    """Bump dashboard cache version so cached aggregates refresh immediately after any mutation."""
+    cache.set("dash_ver", str(int(time.time() * 1_000_000)), timeout=None)
 
 # Process-local circuit breaker: stops stalled Redis broadcasts from slowing HTTP saves
 _BREAKER_THRESHOLD = 3
@@ -66,6 +72,7 @@ def record_audit_and_broadcast(
 
     def _push():
         global _breaker_failures, _breaker_open_until
+        invalidate_dashboard_cache()
         now = time.monotonic()
         if now < _breaker_open_until:
             return

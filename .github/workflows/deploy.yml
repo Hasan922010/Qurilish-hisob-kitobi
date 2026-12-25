@@ -11,7 +11,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python & test backend
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install --no-cache-dir -r backend/requirements.txt
+          USE_SQLITE=1 USE_INMEMORY_CHANNELS=1 DJANGO_DEBUG=True python backend/manage.py migrate --noinput
+          USE_SQLITE=1 USE_INMEMORY_CHANNELS=1 DJANGO_DEBUG=True python backend/manage.py test tests.test_erp
+
+      - name: Set up Node & test/build frontend
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: |
+          npm --prefix frontend ci
+          npm --prefix frontend test
+          npm --prefix frontend run build
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

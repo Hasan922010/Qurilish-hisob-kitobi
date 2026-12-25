@@ -350,6 +350,9 @@ def cancel_material_income(income: MaterialIncome, user, reason: str) -> Materia
         summary=summary,
         event_type="CANCELLED_TRANSACTION",
     )
+    from apps.warehouse.document_service import sync_group_after_child_cancel
+
+    sync_group_after_child_cancel(income, user, clean_reason)
     return income
 
 
@@ -451,6 +454,9 @@ def cancel_material_expense(expense: MaterialExpense, user, reason: str) -> Mate
         summary=summary,
         event_type="CANCELLED_TRANSACTION",
     )
+    from apps.warehouse.document_service import sync_group_after_child_cancel
+
+    sync_group_after_child_cancel(expense, user, clean_reason)
     return expense
 
 
@@ -597,6 +603,9 @@ def cancel_material_transfer(transfer: MaterialTransfer, user, reason: str) -> M
         summary=summary,
         event_type="CANCELLED_TRANSACTION",
     )
+    from apps.warehouse.document_service import sync_group_after_child_cancel
+
+    sync_group_after_child_cancel(transfer, user, clean_reason)
     return transfer
 
 

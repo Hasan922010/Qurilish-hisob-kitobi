@@ -511,13 +511,12 @@ def unpost_document_group(group: DocumentGroup, user, reason: str = "O'tkazish b
     active_children = list(active_children_qs)
     if active_children:
         group.rows_payload = _sanitize_json([_child_to_row_dict(group.doc_type, c) for c in active_children])
+        active_children[0].__class__.objects.filter(pk__in=[c.pk for c in active_children]).update(doc_group=None)
     for child in active_children:
         if label:
             cancel_fn(child, user, reason, label)
         else:
             cancel_fn(child, user, reason)
-    if active_children:
-        active_children[0].__class__.objects.filter(pk__in=[c.pk for c in active_children]).update(doc_group=None)
 
     group.status = DocumentStatus.DRAFT
     group.save(update_fields=["status", "rows_payload", "updated_at"])
@@ -677,3 +676,26 @@ def cancel_document_group(group: DocumentGroup, user, reason: str) -> DocumentGr
         update_fields=["status", "is_cancelled", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"]
     )
     return group
+
+
+def sync_group_after_child_cancel(child, user, reason: str) -> None:
+    """Cancel parent POSTED DocumentGroup when its final active child row is individually cancelled."""
+    doc_group_id = getattr(child, "doc_group_id", None)
+    if not doc_group_id:
+        return
+    group = DocumentGroup.objects.select_for_update().filter(pk=doc_group_id, is_cancelled=False).first()
+    if not group or group.status != DocumentStatus.POSTED:
+        return
+    cfg = CHILD_MODEL_CONFIG.get(group.doc_type)
+    if not cfg:
+        return
+    _, rel_name, _, _ = cfg
+    if not getattr(group, rel_name).filter(is_cancelled=False).exists():
+        group.status = DocumentStatus.CANCELLED
+        group.is_cancelled = True
+        group.cancelled_at = timezone.now()
+        group.cancelled_by = user
+        group.cancel_reason = (reason or "Barcha qatorlar bekor qilingan").strip()
+        group.save(
+            update_fields=["status", "is_cancelled", "cancelled_at", "cancelled_by", "cancel_reason", "updated_at"]
+        )

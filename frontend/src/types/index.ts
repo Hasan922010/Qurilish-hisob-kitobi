@@ -233,6 +233,8 @@ export interface WorkerPayrollTotals {
 
 export interface Brigade {
   id: number;
+  project?: number | null;
+  project_name?: string;
   name: string;
   leader_name: string;
   phone: string;
@@ -243,6 +245,8 @@ export interface Brigade {
 
 export interface BrigadeCard {
   brigade_id: number | null;
+  project?: number | null;
+  project_name?: string;
   name: string;
   leader_name: string;
   specialty: string;

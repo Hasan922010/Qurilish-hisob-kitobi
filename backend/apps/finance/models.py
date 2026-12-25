@@ -118,7 +118,14 @@ class SupplierPayment(TrackedModel):
 
 
 class Brigade(TrackedModel):
-    name = models.CharField(max_length=200, unique=True, db_index=True)
+    project = models.ForeignKey(
+        "projects.ConstructionProject",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="brigades",
+    )
+    name = models.CharField(max_length=200, db_index=True)
     leader_name = models.CharField(max_length=150, blank=True, default="")
     phone = models.CharField(max_length=32, blank=True, default="")
     specialty = models.CharField(max_length=150, blank=True, default="")
@@ -126,6 +133,7 @@ class Brigade(TrackedModel):
 
     class Meta:
         ordering = ["name", "id"]
+        indexes = [models.Index(fields=["project", "is_cancelled"], name="fin_br_proj_active_idx")]
 
     def __str__(self) -> str:
         return self.name

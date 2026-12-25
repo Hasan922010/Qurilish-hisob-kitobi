@@ -13,6 +13,7 @@ import { SearchableSelect } from "../src/components/SearchableSelect";
 import { SortableTh } from "../src/components/SortableTh";
 import { QuickCatalogModal } from "../src/components/CatalogSelect";
 import { MaterialCardsGrid } from "../src/components/MaterialCardsGrid";
+import { BrigadePayDebtModal } from "../src/components/BrigadePayDebtModal";
 import { FoodPage } from "../src/pages/FoodPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -250,4 +251,33 @@ test("MaterialCardsGrid labels negative debt_uzs as Avans instead of negative de
   assert.match(html, /Avans:/);
   assert.match(html, /3\s000\s000/);
   assert.doesNotMatch(html, />-\s*3/);
+});
+
+test("BrigadePayDebtModal preselects clicked brigade and shows date, amount, and debt hint", () => {
+  const qc = new QueryClient();
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <BrigadePayDebtModal
+        target={{ brigade_id: 7, project: 5, name: "YURIS O'KTAM AKA", debt_uzs: "39000000.00" }}
+        brigades={[
+          {
+            id: 7,
+            project: 5,
+            project_name: "O'KTAM",
+            name: "YURIS O'KTAM AKA",
+            leader_name: "",
+            phone: "",
+            specialty: "YURIS",
+            notes: "",
+            created_at: "",
+          },
+        ]}
+        onClose={() => {}}
+      />
+    </QueryClientProvider>
+  );
+  assert.match(html, /Brigada qarzini to&#x27;lash/);
+  assert.match(html, /YURIS O&#x27;KTAM AKA/);
+  assert.match(html, /To&#x27;lov sanasi/);
+  assert.match(html, /To&#x27;lov summasi/);
 });

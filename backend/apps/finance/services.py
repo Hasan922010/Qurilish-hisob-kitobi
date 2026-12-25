@@ -1429,8 +1429,14 @@ def get_brigade_summary_cards(
         .order_by("worker_or_brigade_name")
     )
 
+    brigades_qs = Brigade.objects.filter(is_cancelled=False).select_related("project").order_by("name", "id")
+    if project_ids is not None:
+        brigades_qs = brigades_qs.filter(
+            Q(project_id__in=project_ids) | Q(project__isnull=True) | Q(id__in=linked_agg.keys())
+        ).distinct()
+
     out: list[dict] = []
-    for br in Brigade.objects.filter(is_cancelled=False).order_by("name", "id"):
+    for br in brigades_qs:
         agg = linked_agg.get(br.id)
         if not include_empty_brigades and not agg:
             continue
@@ -1440,6 +1446,8 @@ def get_brigade_summary_cards(
         out.append(
             {
                 "brigade_id": br.id,
+                "project": br.project_id,
+                "project_name": br.project.name if br.project else "",
                 "name": br.name,
                 "leader_name": br.leader_name,
                 "specialty": br.specialty,
@@ -1457,6 +1465,8 @@ def get_brigade_summary_cards(
         out.append(
             {
                 "brigade_id": None,
+                "project": None,
+                "project_name": "",
                 "name": r["worker_or_brigade_name"],
                 "leader_name": "",
                 "specialty": "Ro'yxatga biriktirilmagan",

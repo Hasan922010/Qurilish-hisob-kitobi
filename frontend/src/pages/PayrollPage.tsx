@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, Trash2, Users, X } from "lucide-react";
+import { Ban, Banknote, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, Trash2, Users, X } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
+import { BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect, QuickCatalogModal } from "../components/CatalogSelect";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
@@ -14,7 +15,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney, paymentMethodLabel } from "../utils/format";
-import type { Brigade, WorkerPayrollResponse } from "../types";
+import type { Brigade, ConstructionProject, Paginated, WorkerPayrollResponse } from "../types";
 
 export function PayrollPage() {
   const navigate = useNavigate();
@@ -37,6 +38,7 @@ export function PayrollPage() {
   const [createBrigadeOpen, setCreateBrigadeOpen] = useState(false);
   const [editingBrigade, setEditingBrigade] = useState<Brigade | null>(null);
   const [brigadeEditErr, setBrigadeEditErr] = useState("");
+  const [payTarget, setPayTarget] = useState<BrigadePayTarget | null>(null);
 
   useEffect(() => {
     const qBr = searchParams.get("brigade") || "";
@@ -88,9 +90,16 @@ export function PayrollPage() {
   const hasFilters = Boolean(brigadeId || dateFrom || dateTo || paymentMethod || search || showCancelled);
 
   const { data: brigades = [] } = useQuery<Brigade[]>({
-    queryKey: ["brigades"],
-    queryFn: async () => (await apiClient.get("/finance/brigades/")).data,
+    queryKey: ["brigades", selectedProjectId],
+    queryFn: async () =>
+      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
   });
+  const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
+    queryKey: ["projects"],
+    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
+    enabled: Boolean(editingBrigade),
+  });
+  const projects = projectsData?.results ?? [];
 
   const { data, isLoading } = useQuery<WorkerPayrollResponse>({
     queryKey: [
@@ -126,6 +135,7 @@ export function PayrollPage() {
   const updateBrigadeMut = useMutation({
     mutationFn: async (b: Brigade) =>
       apiClient.patch(`/finance/brigades/${b.id}/`, {
+        project: b.project ?? null,
         name: b.name.trim(),
         specialty: b.specialty.trim(),
         leader_name: b.leader_name.trim(),
@@ -408,6 +418,7 @@ export function PayrollPage() {
                       <div className="min-w-0">
                         <div className="font-semibold text-[13px] text-slate-900 truncate">{b.name}</div>
                         <div className="text-[11px] text-slate-600 truncate">
+                          {b.project_name ? `${b.project_name} · ` : ""}
                           {b.specialty ? `${b.specialty} · ` : ""}
                           {b.entries_count} ta yozuv
                         </div>
@@ -460,6 +471,27 @@ export function PayrollPage() {
                       </div>
                     </div>
                   </div>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPayTarget({
+                          brigade_id: b.brigade_id,
+                          project: b.project ?? selectedProjectId,
+                          name: b.name,
+                          debt_uzs: b.debt_uzs,
+                        })
+                      }
+                      className={`w-full inline-flex items-center justify-center gap-1.5 min-h-[28px] px-2.5 py-1 rounded text-[11.5px] font-semibold transition-colors ${
+                        debt > 0
+                          ? "bg-[#107C41] text-white hover:bg-[#0B5C2F]"
+                          : "border border-[#CBD5E1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Banknote className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Qarzni to&apos;lash</span>
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -587,6 +619,14 @@ export function PayrollPage() {
         />
       )}
 
+      {canWrite && (
+        <BrigadePayDebtModal
+          target={payTarget}
+          brigades={brigades}
+          onClose={() => setPayTarget(null)}
+        />
+      )}
+
       {editingBrigade && (
         <div
           className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
@@ -614,6 +654,27 @@ export function PayrollPage() {
                   {brigadeEditErr}
                 </div>
               )}
+              <div>
+                <label htmlFor="eb-project" className="block text-[12px] font-semibold text-slate-700 mb-1">Loyiha</label>
+                <select
+                  id="eb-project"
+                  value={editingBrigade.project ? String(editingBrigade.project) : ""}
+                  onChange={(e) =>
+                    setEditingBrigade({
+                      ...editingBrigade,
+                      project: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  className="excel-input w-full bg-white"
+                >
+                  <option value="">Barcha loyihalar (Umumiy)</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label htmlFor="eb-name" className="block text-[12px] font-semibold text-slate-700 mb-1">Brigada nomi *</label>
                 <input

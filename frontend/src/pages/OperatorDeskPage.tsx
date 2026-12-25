@@ -125,8 +125,9 @@ export function OperatorDeskPage() {
     queryFn: async () => (await apiClient.get("/auth/settings/")).data,
   });
   const { data: brigades = [] } = useQuery<Brigade[]>({
-    queryKey: ["brigades"],
-    queryFn: async () => (await apiClient.get("/finance/brigades/")).data,
+    queryKey: ["brigades", selectedProjectId],
+    queryFn: async () =>
+      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
   });
 
   const projects = projectsData?.results ?? [];

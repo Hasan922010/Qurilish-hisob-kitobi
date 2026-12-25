@@ -66,9 +66,11 @@ class SupplierPaymentSerializer(serializers.ModelSerializer):
 
 
 class BrigadeSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True, default="")
+
     class Meta:
         model = Brigade
-        fields = ["id", "name", "leader_name", "phone", "specialty", "notes", "created_at"]
+        fields = ["id", "project", "project_name", "name", "leader_name", "phone", "specialty", "notes", "created_at"]
         read_only_fields = ["created_at"]
 
     def validate_name(self, value: str) -> str:
@@ -76,6 +78,16 @@ class BrigadeSerializer(serializers.ModelSerializer):
         if not name:
             raise serializers.ValidationError("Brigada nomi bo'sh bo'lmasligi kerak.")
         return name
+
+    def validate(self, attrs):
+        name = attrs.get("name", getattr(self.instance, "name", "")).strip()
+        project = attrs.get("project", getattr(self.instance, "project", None))
+        qs = Brigade.objects.filter(project=project, name__iexact=name, is_cancelled=False)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError({"name": "Bu loyihada ushbu nomdagi brigada allaqachon mavjud."})
+        return attrs
 
 
 class WorkerPayrollSerializer(serializers.ModelSerializer):

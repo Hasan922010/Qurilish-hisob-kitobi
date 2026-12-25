@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
+  Banknote,
   CalendarDays,
   Download,
   FileText,
@@ -20,6 +21,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
+import { BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { FormaModal } from "../components/ListShell";
 import { MaterialCardsGrid } from "../components/MaterialCardsGrid";
@@ -27,7 +29,15 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney } from "../utils/format";
-import type { DashboardResponse, FinanceMethodCard, FinanceTotalCard, MaterialCard } from "../types";
+import type {
+  Brigade,
+  ConstructionProject,
+  DashboardResponse,
+  FinanceMethodCard,
+  FinanceTotalCard,
+  MaterialCard,
+  Paginated,
+} from "../types";
 
 type DashTab = "summary" | "materials" | "brigades" | "projects" | "all";
 const DASH_TAB_KEY = "qurilish_dash_tab_v1";
@@ -54,16 +64,32 @@ export function DashboardPage() {
   const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
   const [editingBrigade, setEditingBrigade] = useState<{
     id: number;
+    project: string;
     name: string;
     leader_name: string;
     phone: string;
     specialty: string;
   } | null>(null);
   const [brigadeErr, setBrigadeErr] = useState("");
+  const [payTarget, setPayTarget] = useState<BrigadePayTarget | null>(null);
+
+  const { data: brigades = [] } = useQuery<Brigade[]>({
+    queryKey: ["brigades", selectedProjectId],
+    queryFn: async () =>
+      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
+    enabled: canWrite,
+  });
+  const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
+    queryKey: ["projects"],
+    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
+    enabled: Boolean(editingBrigade),
+  });
+  const projects = projectsData?.results ?? [];
 
   const renameBrigadeMutation = useMutation({
     mutationFn: async (payload: {
       id: number;
+      project: number | null;
       name: string;
       leader_name: string;
       phone: string;
@@ -74,7 +100,7 @@ export function DashboardPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["payroll"] });
+      queryClient.invalidateQueries({ queryKey: ["worker-payroll"] });
       queryClient.invalidateQueries({ queryKey: ["brigades"] });
       setEditingBrigade(null);
       setBrigadeErr("");
@@ -599,6 +625,7 @@ export function DashboardPage() {
                       <div className="min-w-0">
                         <div className="font-semibold text-[13px] text-slate-900 truncate">{b.name}</div>
                         <div className="text-[11px] text-slate-600 truncate">
+                          {b.project_name ? `${b.project_name} · ` : ""}
                           {b.specialty ? `${b.specialty} · ` : ""}
                           {b.entries_count} ta yozuv
                         </div>
@@ -612,6 +639,7 @@ export function DashboardPage() {
                             setBrigadeErr("");
                             setEditingBrigade({
                               id: b.brigade_id!,
+                              project: b.project ? String(b.project) : "",
                               name: b.name,
                               leader_name: b.leader_name,
                               phone: b.phone,
@@ -655,6 +683,27 @@ export function DashboardPage() {
                       </span>
                     </div>
                   </button>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPayTarget({
+                          brigade_id: b.brigade_id,
+                          project: b.project ?? selectedProjectId,
+                          name: b.name,
+                          debt_uzs: b.debt_uzs,
+                        })
+                      }
+                      className={`w-full inline-flex items-center justify-center gap-1.5 min-h-[28px] px-2.5 py-1 rounded text-[11.5px] font-semibold transition-colors ${
+                        debt > 0
+                          ? "bg-[#107C41] text-white hover:bg-[#0B5C2F]"
+                          : "border border-[#CBD5E1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Banknote className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Qarzni to&apos;lash</span>
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -780,6 +829,7 @@ export function DashboardPage() {
               }
               renameBrigadeMutation.mutate({
                 id: editingBrigade.id,
+                project: editingBrigade.project ? Number(editingBrigade.project) : null,
                 name: editingBrigade.name.trim(),
                 leader_name: editingBrigade.leader_name.trim(),
                 phone: editingBrigade.phone.trim(),
@@ -793,6 +843,24 @@ export function DashboardPage() {
                 {brigadeErr}
               </div>
             )}
+            <div>
+              <label htmlFor="dash-br-proj" className="block text-[12px] font-medium text-slate-700 mb-1">
+                Loyiha
+              </label>
+              <select
+                id="dash-br-proj"
+                value={editingBrigade.project}
+                onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, project: e.target.value } : prev))}
+                className="excel-input w-full bg-white"
+              >
+                <option value="">Barcha loyihalar (Umumiy)</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label htmlFor="dash-br-name" className="block text-[12px] font-medium text-slate-700 mb-1">
                 Brigada nomi *
@@ -862,6 +930,14 @@ export function DashboardPage() {
           </form>
         )}
       </FormaModal>
+
+      {canWrite && (
+        <BrigadePayDebtModal
+          target={payTarget}
+          brigades={brigades}
+          onClose={() => setPayTarget(null)}
+        />
+      )}
     </div>
   );
 }

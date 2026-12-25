@@ -31,6 +31,7 @@ import type {
 export function AdminPanelPage() {
   const queryClient = useQueryClient();
   const currentUser = useAuthStore((s) => s.user);
+  const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const addToast = useUIStore((s) => s.addToast);
   const [section, setSection] = useState<"projects" | "users" | "suppliers" | "materials" | "expense-types" | "brigades">("projects");
   const [modalMode, setModalMode] = useState<null | "project" | "user" | "category" | "material" | "supplier" | "expense-type" | "brigade">(null);
@@ -61,8 +62,9 @@ export function AdminPanelPage() {
     queryFn: async () => (await apiClient.get("/finance/expense-types/")).data,
   });
   const { data: brigades } = useQuery<Brigade[]>({
-    queryKey: ["brigades"],
-    queryFn: async () => (await apiClient.get("/finance/brigades/")).data,
+    queryKey: ["brigades", selectedProjectId],
+    queryFn: async () =>
+      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
   });
 
   const [projForm, setProjForm] = useState<{
@@ -143,6 +145,7 @@ export function AdminPanelPage() {
   const [editingExpTypeId, setEditingExpTypeId] = useState<number | null>(null);
 
   const [brigadeForm, setBrigadeForm] = useState({
+    project: selectedProjectId ? String(selectedProjectId) : "",
     name: "",
     specialty: "",
     leader_name: "",
@@ -510,7 +513,13 @@ export function AdminPanelPage() {
 
   const resetBrigadeForm = () => {
     setEditingBrigadeId(null);
-    setBrigadeForm({ name: "", specialty: "", leader_name: "", phone: "" });
+    setBrigadeForm({
+      project: selectedProjectId ? String(selectedProjectId) : "",
+      name: "",
+      specialty: "",
+      leader_name: "",
+      phone: "",
+    });
     setModalMode(null);
   };
 
@@ -518,6 +527,7 @@ export function AdminPanelPage() {
     e.preventDefault();
     setErr("");
     const payload = {
+      project: brigadeForm.project ? Number(brigadeForm.project) : null,
       name: brigadeForm.name.trim(),
       specialty: brigadeForm.specialty.trim(),
       leader_name: brigadeForm.leader_name.trim(),
@@ -1849,6 +1859,19 @@ export function AdminPanelPage() {
             onClose={resetBrigadeForm}
           >
             <form onSubmit={saveBrigade} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <select
+                aria-label="Brigada loyihasi"
+                value={brigadeForm.project}
+                onChange={(e) => setBrigadeForm({ ...brigadeForm, project: e.target.value })}
+                className="excel-input bg-white md:col-span-2"
+              >
+                <option value="">Barcha loyihalar (Umumiy)</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
               <input
                 aria-label="Brigada nomi"
                 required
@@ -1896,6 +1919,7 @@ export function AdminPanelPage() {
                 <tr>
                   <th className="w-10 text-center">№</th>
                   <th>Brigada nomi</th>
+                  <th>Loyiha</th>
                   <th>Yo&apos;nalishi</th>
                   <th>Brigadir</th>
                   <th>Telefon</th>
@@ -1909,6 +1933,7 @@ export function AdminPanelPage() {
                     onDoubleClick={() => {
                       setEditingBrigadeId(b.id);
                       setBrigadeForm({
+                        project: b.project ? String(b.project) : "",
                         name: b.name,
                         specialty: b.specialty || "",
                         leader_name: b.leader_name || "",
@@ -1920,6 +1945,7 @@ export function AdminPanelPage() {
                   >
                     <td className="excel-row-num">{idx + 1}</td>
                     <td className="font-semibold">{b.name}</td>
+                    <td className="text-slate-600">{b.project_name || "Umumiy"}</td>
                     <td>{b.specialty || "-"}</td>
                     <td>{b.leader_name || "-"}</td>
                     <td className="tabular-nums">{b.phone || "-"}</td>
@@ -1929,6 +1955,7 @@ export function AdminPanelPage() {
                         onClick={() => {
                           setEditingBrigadeId(b.id);
                           setBrigadeForm({
+                            project: b.project ? String(b.project) : "",
                             name: b.name,
                             specialty: b.specialty || "",
                             leader_name: b.leader_name || "",

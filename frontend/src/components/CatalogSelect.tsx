@@ -8,7 +8,7 @@ import { useUIStore } from "../store/useUIStore";
 import { todayISO } from "../utils/format";
 import { NumericInput } from "./NumericInput";
 import { SearchableSelect, type SelectOption } from "./SearchableSelect";
-import type { Brigade, ConstructionProject, ExpenseType, Material, MaterialCategory, Supplier } from "../types";
+import type { Brigade, ConstructionProject, ExpenseType, Material, MaterialCategory, Paginated, Supplier } from "../types";
 
 export type CatalogKind = "material" | "supplier" | "project" | "category" | "brigade" | "expense_type";
 
@@ -85,6 +85,7 @@ export function QuickCatalogModal({
   const titleId = `qcm-title-${uid}`;
   const queryClient = useQueryClient();
   const addToast = useUIStore((s) => s.addToast);
+  const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const meta = CATALOG_META[kind];
 
   const { data: categories = [] } = useQuery<MaterialCategory[]>({
@@ -92,6 +93,12 @@ export function QuickCatalogModal({
     queryFn: async () => (await apiClient.get("/warehouse/categories/")).data,
     enabled: open && kind === "material",
   });
+  const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
+    queryKey: ["projects"],
+    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
+    enabled: open && kind === "brigade",
+  });
+  const projectsList = projectsData?.results ?? [];
 
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -105,6 +112,7 @@ export function QuickCatalogModal({
     start_date: todayISO(),
     phone: "",
     contact_person: "",
+    project: selectedProjectId ? String(selectedProjectId) : "",
     leader_name: "",
     specialty: "",
     category: "",
@@ -135,6 +143,7 @@ export function QuickCatalogModal({
       start_date: todayISO(),
       phone: "",
       contact_person: "",
+      project: selectedProjectId ? String(selectedProjectId) : "",
       leader_name: "",
       specialty: "",
       category: matchedCat ? String(matchedCat.id) : "",
@@ -143,7 +152,7 @@ export function QuickCatalogModal({
       secondary_per_unit: "",
       standard_length_m: "",
     });
-  }, [open, kind, initialName, defaultCategoryCode, categories]);
+  }, [open, kind, initialName, defaultCategoryCode, categories, selectedProjectId]);
 
   useEffect(() => {
     if (!open) return;
@@ -239,6 +248,7 @@ export function QuickCatalogModal({
       };
     } else {
       payload = {
+        project: form.project ? Number(form.project) : null,
         name: form.name.trim(),
         leader_name: form.leader_name.trim(),
         specialty: form.specialty.trim(),
@@ -266,8 +276,9 @@ export function QuickCatalogModal({
         return old;
       });
       queryClient.invalidateQueries({ queryKey: [meta.queryKey] });
-      if (kind === "project" || kind === "category") {
+      if (kind === "project" || kind === "category" || kind === "brigade") {
         queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+        queryClient.invalidateQueries({ queryKey: ["worker-payroll"] });
       }
       addToast("success", `"${created.name}" qo'shildi va tanlandi!`);
       onCreated({ id: created.id, name: created.name, code: "code" in created ? created.code : undefined });
@@ -602,6 +613,24 @@ export function QuickCatalogModal({
 
           {kind === "brigade" && (
             <>
+              <div>
+                <label htmlFor={`${uid}-proj`} className="block text-[12px] font-semibold text-slate-700 mb-1">
+                  Loyiha
+                </label>
+                <select
+                  id={`${uid}-proj`}
+                  value={form.project}
+                  onChange={(e) => setForm((p) => ({ ...p, project: e.target.value }))}
+                  className="excel-input w-full text-[13px] bg-white"
+                >
+                  <option value="">Barcha loyihalar (Umumiy)</option>
+                  {projectsList.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label htmlFor={`${uid}-name`} className="block text-[12px] font-semibold text-slate-700 mb-1">
                   Brigada / Usta nomi *

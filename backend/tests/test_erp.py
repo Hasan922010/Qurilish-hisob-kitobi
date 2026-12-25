@@ -3246,6 +3246,95 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         )
         self.assertEqual(exp_res.status_code, status.HTTP_200_OK)
 
+    def test_brigade_project_filtering_and_debt_payment(self):
+        proj_b = ConstructionProject.objects.create(
+            name="O'ktam", code="OK-2", start_date=date(2026, 1, 1), budget_limit=Decimal("500000000.00")
+        )
+        self._auth(self.operator)
+
+        b_a = self.client.post(
+            "/api/finance/brigades/",
+            {"project": self.proj_a.id, "name": "G'ishtchilar", "specialty": "G'isht"},
+            format="json",
+        )
+        self.assertEqual(b_a.status_code, status.HTTP_201_CREATED, b_a.data)
+        b_b = self.client.post(
+            "/api/finance/brigades/",
+            {"project": proj_b.id, "name": "Suvoqchilar", "specialty": "Suvoq"},
+            format="json",
+        )
+        self.assertEqual(b_b.status_code, status.HTTP_201_CREATED, b_b.data)
+
+        # Duplicate name blocked in same project, allowed in another project
+        dup_same = self.client.post(
+            "/api/finance/brigades/",
+            {"project": self.proj_a.id, "name": "g'ishtchilar"},
+            format="json",
+        )
+        self.assertEqual(dup_same.status_code, status.HTTP_400_BAD_REQUEST)
+        dup_other = self.client.post(
+            "/api/finance/brigades/",
+            {"project": proj_b.id, "name": "G'ishtchilar"},
+            format="json",
+        )
+        self.assertEqual(dup_other.status_code, status.HTTP_201_CREATED, dup_other.data)
+
+        # Project-scoped brigade catalog + payroll cards + dashboard cards exclude proj_b's brigades
+        list_a = self.client.get(f"/api/finance/brigades/?project={self.proj_a.id}")
+        self.assertEqual(list_a.status_code, status.HTTP_200_OK)
+        ids_a = {r["id"] for r in list_a.data}
+        self.assertIn(b_a.data["id"], ids_a)
+        self.assertNotIn(b_b.data["id"], ids_a)
+
+        # Accrue work with partial pay on b_a, then settle debt directly (accrued=0, paid=4M)
+        work_res = self.client.post(
+            "/api/finance/payroll/",
+            {
+                "project": self.proj_a.id,
+                "brigade": b_a.data["id"],
+                "work_description": "Fasad terish",
+                "accrued_amount_uzs": "5000000.00",
+                "paid_amount_uzs": "1000000.00",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-25",
+            },
+            format="json",
+        )
+        self.assertEqual(work_res.status_code, status.HTTP_201_CREATED, work_res.data)
+
+        pay_list_before = self.client.get(f"/api/finance/payroll/?project={self.proj_a.id}")
+        by_br_before = pay_list_before.data["by_brigade"]
+        self.assertFalse(any(c["brigade_id"] == b_b.data["id"] for c in by_br_before))
+        card_before = next(c for c in by_br_before if c["brigade_id"] == b_a.data["id"])
+        self.assertEqual(card_before["debt_uzs"], "4000000.00")
+
+        settle_res = self.client.post(
+            "/api/finance/payroll/",
+            {
+                "project": self.proj_a.id,
+                "brigade": b_a.data["id"],
+                "work_description": "Qarz to'lovi",
+                "accrued_amount_uzs": "0.00",
+                "paid_amount_uzs": "4000000.00",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-25",
+            },
+            format="json",
+        )
+        self.assertEqual(settle_res.status_code, status.HTTP_201_CREATED, settle_res.data)
+
+        dash_a = self.client.get(f"/api/finance/dashboard/?project={self.proj_a.id}")
+        self.assertEqual(dash_a.status_code, status.HTTP_200_OK)
+        self.assertFalse(any(c["brigade_id"] == b_b.data["id"] for c in dash_a.data["brigade_cards"]))
+        card_after = next(c for c in dash_a.data["brigade_cards"] if c["brigade_id"] == b_a.data["id"])
+        self.assertEqual(card_after["accrued_uzs"], "5000000.00")
+        self.assertEqual(card_after["paid_uzs"], "5000000.00")
+        self.assertEqual(card_after["debt_uzs"], "0.00")
+
 
 
 

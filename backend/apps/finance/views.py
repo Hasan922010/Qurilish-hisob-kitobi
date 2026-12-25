@@ -43,6 +43,7 @@ from apps.finance.serializers import (
     WorkerPayrollSerializer,
 )
 from apps.finance.services import (
+    _resolve_scope,
     cancel_debtor,
     cancel_finance_record,
     cancel_house_purchase,
@@ -147,11 +148,28 @@ def _list_with_totals(viewset, queryset, totals: dict):
 
 
 class BrigadeViewSet(viewsets.ModelViewSet):
-    queryset = Brigade.objects.filter(is_cancelled=False)
+    queryset = Brigade.objects.filter(is_cancelled=False).select_related("project")
     serializer_class = BrigadeSerializer
     permission_classes = [BrigadePermission]
     pagination_class = None
-    search_fields = ["name", "leader_name", "specialty", "phone"]
+    search_fields = ["name", "leader_name", "specialty", "phone", "project__name"]
+
+    def get_queryset(self):
+        qs = Brigade.objects.filter(is_cancelled=False).select_related("project")
+        user = getattr(self.request, "user", None)
+        if getattr(user, "role", None) == "PROJECT_MANAGER":
+            allowed_ids = list(user.assigned_projects.values_list("id", flat=True))
+            qs = qs.filter(Q(project_id__in=allowed_ids) | Q(project__isnull=True))
+        raw_project = self.request.query_params.get("project")
+        if raw_project:
+            try:
+                pid = int(raw_project)
+            except (TypeError, ValueError):
+                return qs.none()
+            qs = qs.filter(
+                Q(project_id=pid) | Q(project__isnull=True) | Q(payrolls__project_id=pid, payrolls__is_cancelled=False)
+            ).distinct()
+        return qs
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
@@ -218,8 +236,16 @@ class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         # Compute per-brigade summary before brigade filter so all brigade cards stay visible while filtered
         scope_params = request.query_params.copy()
         scope_params.pop("brigade", None)
+        raw_project = request.query_params.get("project")
+        project_id_arg = None
+        if raw_project:
+            try:
+                project_id_arg = int(raw_project)
+            except (TypeError, ValueError):
+                project_id_arg = None
+        proj_ids, _ = _resolve_scope(request.user, project_id_arg)
         scope_filter = WorkerPayrollFilter(scope_params, queryset=self.get_queryset().filter(is_cancelled=False))
-        by_brigade = get_brigade_summary_cards(payroll_qs=scope_filter.qs)
+        by_brigade = get_brigade_summary_cards(project_ids=proj_ids, payroll_qs=scope_filter.qs)
 
         resp = _list_with_totals(self, queryset, totals)
         resp.data["by_brigade"] = by_brigade

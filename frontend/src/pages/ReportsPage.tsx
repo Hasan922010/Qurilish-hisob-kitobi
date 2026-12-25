@@ -34,8 +34,9 @@ export function ReportsPage() {
     queryFn: async () => (await apiClient.get("/warehouse/suppliers/", { params: { page_size: 500 } })).data,
   });
   const { data: brigades = [] } = useQuery<Brigade[]>({
-    queryKey: ["brigades"],
-    queryFn: async () => (await apiClient.get("/finance/brigades/")).data,
+    queryKey: ["brigades", selectedProjectId],
+    queryFn: async () =>
+      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
   });
 
   const accParams = {

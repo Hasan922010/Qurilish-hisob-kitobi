@@ -67,9 +67,23 @@ def _set_refresh_cookie(response: Response, refresh_token: str) -> None:
         max_age=REFRESH_COOKIE_MAX_AGE,
         httponly=True,
         secure=settings.COOKIE_SECURE,
-        samesite="Lax",
+        samesite="Strict",
         path="/api/auth/",
     )
+
+
+def _origin_is_trusted(request) -> bool:
+    """Validate Origin/Referer on cookie-based auth mutations to stop cross-origin CSRF."""
+    origin = (request.META.get("HTTP_ORIGIN") or "").strip().rstrip("/")
+    if not origin:
+        referer = (request.META.get("HTTP_REFERER") or "").strip()
+        if referer and "://" in referer:
+            origin = "/".join(referer.split("/", 3)[:3]).rstrip("/")
+    if not origin:
+        return True
+    allowed = {o.rstrip("/") for o in getattr(settings, "CSRF_TRUSTED_ORIGINS", [])}
+    allowed.add(f"{request.scheme}://{request.get_host()}".rstrip("/"))
+    return origin in allowed
 
 
 class LoginView(TokenObtainPairView):
@@ -89,6 +103,8 @@ class RefreshView(TokenRefreshView):
     throttle_scope = "login"
 
     def post(self, request, *args, **kwargs):
+        if not _origin_is_trusted(request):
+            return Response({"detail": "Ishonchsiz origin."}, status=status.HTTP_403_FORBIDDEN)
         body_refresh = request.data.get("refresh") if isinstance(request.data, dict) else None
         raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME) or body_refresh
         if not raw_refresh:
@@ -119,6 +135,8 @@ class LogoutView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
+        if not _origin_is_trusted(request):
+            return Response({"detail": "Ishonchsiz origin."}, status=status.HTTP_403_FORBIDDEN)
         body_refresh = request.data.get("refresh") if isinstance(request.data, dict) else None
         raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME) or body_refresh
         if raw_refresh:
@@ -127,7 +145,7 @@ class LogoutView(APIView):
             except (TokenError, Exception):
                 pass
         response = Response({"detail": "Tizimdan chiqildi."}, status=status.HTTP_200_OK)
-        response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth/", samesite="Lax")
+        response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth/", samesite="Strict")
         return response
 
 
@@ -147,7 +165,7 @@ class MeView(generics.RetrieveUpdateAPIView):
     serializer_class = ProfileSerializer
 
     def get_object(self):
-        return self.request.user
+        return User.objects.prefetch_related("assigned_projects").get(pk=self.request.user.pk)
 
 
 class ChangePasswordView(APIView):

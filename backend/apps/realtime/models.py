@@ -32,6 +32,11 @@ class AuditLog(models.Model):
 
     class Meta:
         ordering = ["-timestamp", "-id"]
+        indexes = [
+            models.Index(fields=["-timestamp", "-id"], name="rt_audit_order_idx"),
+            models.Index(fields=["project", "-timestamp", "-id"], name="rt_audit_proj_order_idx"),
+            models.Index(fields=["user", "-timestamp", "-id"], name="rt_audit_user_order_idx"),
+        ]
 
     def __str__(self) -> str:
         return f"[{self.action}] {self.model_name}#{self.object_id}: {self.summary[:60]}"

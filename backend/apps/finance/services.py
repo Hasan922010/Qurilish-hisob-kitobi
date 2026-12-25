@@ -1033,9 +1033,16 @@ def get_dashboard_cards(
         "route": "/food",
     }
 
-    # Extra expenses card (excludes OPENING_EXPENSE so opening costs stay in their own card)
-    opening_expense_total = _sum(expenses_qs.filter(category="OPENING_EXPENSE"), "amount_uzs")
-    extra_expense_total = _sum(expenses_qs.exclude(category="OPENING_EXPENSE"), "amount_uzs")
+    # Aggregate expenses cleanly in one query (opening expense vs extra expenses, cash vs bank)
+    exp_agg = expenses_qs.aggregate(
+        opening=Coalesce(Sum("amount_uzs", filter=Q(category="OPENING_EXPENSE")), ZERO),
+        ext_cash=Coalesce(Sum("amount_uzs", filter=Q(payment_method=PaymentMethod.CASH)), ZERO),
+        ext_bank=Coalesce(Sum("amount_uzs", filter=Q(payment_method=PaymentMethod.BANK_TRANSFER)), ZERO),
+    )
+    opening_expense_total = exp_agg["opening"]
+    ext_c = exp_agg["ext_cash"]
+    ext_b = exp_agg["ext_bank"]
+    extra_expense_total = (ext_c + ext_b) - opening_expense_total
     extra_card = {
         "code": "QOSHIMCHA_XARAJAT",
         "kind": "extra_expense",
@@ -1044,12 +1051,15 @@ def get_dashboard_cards(
         "route": "/daily-expenses",
     }
 
-    # Worker payroll card
+    # Worker payroll card (one conditional aggregate covering totals + cash/bank breakdown)
     payroll_agg = payroll_qs.aggregate(
         accrued=Coalesce(Sum("accrued_amount_uzs"), ZERO),
         paid=Coalesce(Sum("paid_amount_uzs"), ZERO),
+        cash=Coalesce(Sum("paid_amount_uzs", filter=Q(payment_method=PaymentMethod.CASH)), ZERO),
+        bank=Coalesce(Sum("paid_amount_uzs", filter=Q(payment_method=PaymentMethod.BANK_TRANSFER)), ZERO),
     )
     payroll_debt = payroll_agg["accrued"] - payroll_agg["paid"]
+    pr_c, pr_b = payroll_agg["cash"], payroll_agg["bank"]
     payroll_card = {
         "code": "ISHCHILAR_HAQI",
         "kind": "payroll",
@@ -1102,8 +1112,6 @@ def get_dashboard_cards(
 
     # Cash & Bank financial summaries (1 conditional aggregate per table)
     pay_c, pay_b = _sum_cash_bank(payments_qs, "amount_uzs")
-    pr_c, pr_b = _sum_cash_bank(payroll_qs, "paid_amount_uzs")
-    ext_c, ext_b = _sum_cash_bank(expenses_qs, "amount_uzs")
     cash_revenue, bank_revenue = _sum_cash_bank(revenues_qs, "amount_uzs")
     dp_c, dp_b = _sum_cash_bank(debtor_payments_qs, "amount_uzs")
     dcf_agg = director_qs.aggregate(
@@ -1222,6 +1230,36 @@ def get_dashboard_cards(
     ]
 
 
+def _get_daily_expense_totals(project_ids, operator_user, day: date) -> dict:
+    """Lightweight aggregate of daily cash/bank expenses for dashboard summary without loading ORM objects."""
+    def _day_sum(model, field: str) -> tuple[Decimal, Decimal]:
+        qs = model.objects.filter(date=day, is_cancelled=False)
+        if project_ids is not None:
+            qs = qs.filter(project_id__in=project_ids)
+        if operator_user is not None:
+            qs = qs.filter(created_by=operator_user)
+        return _sum_cash_bank(qs, field)
+
+    c_tot = ZERO
+    b_tot = ZERO
+    for mdl, fld in (
+        (SupplierPayment, "amount_uzs"),
+        (WorkerPayroll, "paid_amount_uzs"),
+        (ProjectExpense, "amount_uzs"),
+        (HousePurchasePayment, "amount_uzs"),
+        (ApartmentAllowance, "amount_uzs"),
+    ):
+        c, b = _day_sum(mdl, fld)
+        c_tot += c
+        b_tot += b
+    return {
+        "date": day.isoformat(),
+        "cash_total_uzs": f"{c_tot:.2f}",
+        "bank_total_uzs": f"{b_tot:.2f}",
+        "total_uzs": f"{(c_tot + b_tot):.2f}",
+    }
+
+
 def get_dashboard_summary(
     user,
     project_id: int | None = None,
@@ -1292,9 +1330,9 @@ def get_dashboard_summary(
     }
 
     today = timezone.localdate()
-    daily = get_daily_expenses(user, today, project_id=project_id)
+    daily = _get_daily_expense_totals(project_ids, operator_user, today)
 
-    # Project comparison table (5 grouped queries instead of 7 per project)
+    # Project comparison table (grouped aggregates)
     projects_qs = ConstructionProject.objects.filter(is_cancelled=False)
     if project_ids is not None:
         projects_qs = projects_qs.filter(id__in=project_ids)
@@ -1313,33 +1351,23 @@ def get_dashboard_summary(
     incomes_by_p = _grouped(MaterialIncome, "total_price_uzs")
     open_sup_by_p = _grouped(OpeningSupplierDebt, "amount_uzs")
     ret_qs = _apply_date_range(
-        MaterialReturn.objects.filter(
-            project_id__in=pids,
-            is_cancelled=False,
-            refund_method=ReturnRefundMethod.DEBT_REDUCTION,
-        ),
+        MaterialReturn.objects.filter(project_id__in=pids, is_cancelled=False),
         date_from,
         date_to,
     )
     if operator_user is not None:
         ret_qs = ret_qs.filter(created_by=operator_user)
-    returns_debt_by_p = {
-        r["project_id"]: r["s"] for r in ret_qs.values("project_id").annotate(s=Coalesce(Sum("total_uzs"), ZERO))
-    }
-    ret_cash_by_p = {
-        r["project_id"]: r["s"]
-        for r in _apply_date_range(
-            MaterialReturn.objects.filter(
-                project_id__in=pids,
-                is_cancelled=False,
-                refund_method__in=[ReturnRefundMethod.CASH_REFUND, ReturnRefundMethod.BANK_REFUND],
-            ).filter(**({"created_by": operator_user} if operator_user is not None else {})),
-            date_from,
-            date_to,
-        )
-        .values("project_id")
-        .annotate(s=Coalesce(Sum("total_uzs"), ZERO))
-    }
+    returns_debt_by_p: dict[int, Decimal] = {}
+    ret_cash_by_p: dict[int, Decimal] = {}
+    for r in ret_qs.values("project_id").annotate(
+        debt=Coalesce(Sum("total_uzs", filter=Q(refund_method=ReturnRefundMethod.DEBT_REDUCTION)), ZERO),
+        cash=Coalesce(
+            Sum("total_uzs", filter=Q(refund_method__in=[ReturnRefundMethod.CASH_REFUND, ReturnRefundMethod.BANK_REFUND])),
+            ZERO,
+        ),
+    ):
+        returns_debt_by_p[r["project_id"]] = r["debt"]
+        ret_cash_by_p[r["project_id"]] = r["cash"]
     payments_by_p = _grouped(SupplierPayment, "amount_uzs")
     expenses_by_p = _grouped(ProjectExpense, "amount_uzs")
     revenues_by_p = _grouped(ProjectRevenue, "amount_uzs")

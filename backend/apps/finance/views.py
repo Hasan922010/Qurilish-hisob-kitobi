@@ -112,7 +112,7 @@ class SupplierPaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def batch(self, request):
-        data = request.data
+        data = request.data if isinstance(request.data, dict) else {}
         return execute_batch_create(
             self,
             request,
@@ -333,6 +333,20 @@ class ProjectExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     serializer_class = ProjectExpenseSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = ProjectExpenseFilter
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        req = self.request
+        et_map = getattr(req, "_cached_et_map", None)
+        if et_map is None:
+            all_et = list(ExpenseType.objects.values_list("code", "name", "is_cancelled"))
+            et_map = {c: n for c, n, _ in all_et}
+            active_codes = {c for c, _, cancelled in all_et if not cancelled}
+            req._cached_et_map = et_map
+            req._cached_active_codes = active_codes
+        ctx["expense_type_map"] = et_map
+        ctx["active_expense_codes"] = req._cached_active_codes
+        return ctx
     search_fields = ["title", "notes"]
     ordering_fields = ["id", "date", "title", "category", "project__name", "amount_uzs"]
 
@@ -363,7 +377,7 @@ class ProjectExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def batch(self, request):
-        data = request.data
+        data = request.data if isinstance(request.data, dict) else {}
         return execute_batch_create(
             self,
             request,
@@ -429,7 +443,7 @@ class ProjectRevenueViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def batch(self, request):
-        data = request.data
+        data = request.data if isinstance(request.data, dict) else {}
         return execute_batch_create(
             self,
             request,
@@ -1083,7 +1097,11 @@ class GlobalSearchView(APIView):
                 }
             )
 
-        for br in Brigade.objects.filter(is_cancelled=False, name__icontains=q)[:3]:
+        brigade_qs = Brigade.objects.filter(is_cancelled=False, name__icontains=q)
+        if getattr(request.user, "role", None) == "PROJECT_MANAGER":
+            allowed_ids = list(request.user.assigned_projects.values_list("id", flat=True))
+            brigade_qs = brigade_qs.filter(Q(project_id__in=allowed_ids) | Q(project__isnull=True))
+        for br in brigade_qs[:3]:
             items.append(
                 {
                     "kind": "brigade",

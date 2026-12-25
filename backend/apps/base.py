@@ -12,7 +12,20 @@ from rest_framework.response import Response
 class FlexiblePagination(PageNumberPagination):
     page_size = 50
     page_size_query_param = "page_size"
-    max_page_size = 1000
+    max_page_size = 500
+
+
+MAX_BATCH_ITEMS = 500
+_BATCH_ENFORCED_KEYS = {"project", "date", "from_project", "to_project"}
+
+
+def merge_batch_row(row: dict, header_defaults: dict) -> dict:
+    """Merge header defaults without letting optional header defaults override row-level currency/notes."""
+    base_defaults = {k: v for k, v in header_defaults.items() if v is not None}
+    return {
+        **base_defaults,
+        **{k: v for k, v in row.items() if k not in _BATCH_ENFORCED_KEYS or not base_defaults.get(k)},
+    }
 
 
 def quantize_money(value: Decimal) -> Decimal:
@@ -58,6 +71,36 @@ def validate_cancel(obj, user, reason: str) -> str:
     return clean
 
 
+def serialize_created_records(viewset, created: list) -> list:
+    """Re-fetch created objects through viewset queryset so annotations/select_related prevent N+1 queries."""
+    if not created:
+        return []
+    order = {obj.pk: idx for idx, obj in enumerate(created)}
+    fetched = sorted(viewset.get_queryset().filter(pk__in=order.keys()), key=lambda obj: order[obj.pk])
+    return viewset.get_serializer(fetched, many=True).data
+
+
+def validate_batch_items(viewset, raw_items, header_defaults: dict) -> list[dict]:
+    """Validate batch row list (capped at MAX_BATCH_ITEMS) and merge with header defaults."""
+    if not isinstance(raw_items, list) or len(raw_items) == 0:
+        raise ValidationError({"items": "Kamida bitta qator kiritilishi kerak."})
+    if len(raw_items) > MAX_BATCH_ITEMS:
+        raise ValidationError({"items": f"Bitta hujjatda maksimal {MAX_BATCH_ITEMS} ta qator bo'lishi mumkin."})
+
+    validated_items: list[dict] = []
+    for idx, row in enumerate(raw_items, start=1):
+        if not isinstance(row, dict):
+            raise ValidationError({"detail": f"{idx}-qator ma'lumoti noto'g'ri."})
+        merged_row = merge_batch_row(row, header_defaults)
+        serializer = viewset.get_serializer(data=merged_row)
+        if not serializer.is_valid():
+            first_err = next(iter(serializer.errors.values()))
+            msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)
+            raise ValidationError({"detail": f"{idx}-qator: {msg}"})
+        validated_items.append(serializer.validated_data)
+    return validated_items
+
+
 def execute_batch_create(
     viewset,
     request,
@@ -69,25 +112,7 @@ def execute_batch_create(
     if not isinstance(request.data, dict):
         raise ValidationError({"detail": "So'rov tanasi JSON obyekt bo'lishi kerak."})
     raw_items = request.data.get("items")
-    if not isinstance(raw_items, list) or len(raw_items) == 0:
-        raise ValidationError({"items": "Kamida bitta qator kiritilishi kerak."})
-
-    enforced_keys = {"project", "date", "from_project", "to_project"}
-    base_defaults = {k: v for k, v in header_defaults.items() if v is not None}
-    validated_items: list[dict] = []
-    for idx, row in enumerate(raw_items, start=1):
-        if not isinstance(row, dict):
-            raise ValidationError({"detail": f"{idx}-qator ma'lumoti noto'g'ri."})
-        merged_row = {
-            **base_defaults,
-            **{k: v for k, v in row.items() if k not in enforced_keys or not base_defaults.get(k)},
-        }
-        serializer = viewset.get_serializer(data=merged_row)
-        if not serializer.is_valid():
-            first_err = next(iter(serializer.errors.values()))
-            msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)
-            raise ValidationError({"detail": f"{idx}-qator: {msg}"})
-        validated_items.append(serializer.validated_data)
+    validated_items = validate_batch_items(viewset, raw_items, header_defaults)
 
     created = []
     doc_group = None
@@ -115,7 +140,7 @@ def execute_batch_create(
                 user=request.user,
             )
 
-    payload = {"count": len(created), "results": viewset.get_serializer(created, many=True).data}
+    payload = {"count": len(created), "results": serialize_created_records(viewset, created)}
     if doc_group is not None:
         payload["doc_group"] = doc_group.id
         payload["doc_number"] = doc_group.doc_number

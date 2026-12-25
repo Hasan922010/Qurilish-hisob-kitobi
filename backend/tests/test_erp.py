@@ -3595,6 +3595,192 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         )
         self.assertEqual(rst.status_code, status.HTTP_200_OK, rst.data)
 
+    def test_post_review_security_money_and_db_invariants(self):
+        from apps.finance.models import Brigade, ProjectExpense, WorkerPayroll
+        from apps.finance.services import get_monthly_summary
+        from apps.reports.accounting_reports import build_kassa_kitobi_report, build_osv_report
+        from apps.users.models import SystemSettings
+        from apps.warehouse.models import ProjectStock
+        from apps.warehouse.services import create_material_income, create_material_return
+
+        # 1. MaterialReturn.save() preserves full-depletion dust total_value_uzs
+        self._auth(self.operator)
+        inc_dust = create_material_income(
+            {
+                "project": self.proj_a,
+                "material": self.mat_beton,
+                "supplier": self.supplier,
+                "quantity": Decimal("3.00"),
+                "unit_price": Decimal("333333.33"),
+                "currency": Currency.UZS,
+                "exchange_rate": Decimal("1.00"),
+                "payment_method": PaymentMethod.BANK_TRANSFER,
+                "date": date(2026, 12, 10),
+            },
+            self.operator,
+        )
+        # Force a 0.01 dust mismatch in stock total_value_uzs (1,000,000.00 vs 3 * 333,333.33 = 999,999.99)
+        stock = ProjectStock.objects.get(project=self.proj_a, material=self.mat_beton)
+        stock.total_value_uzs = Decimal("1000000.00")
+        stock.save(update_fields=["total_value_uzs"])
+        ret = create_material_return(
+            {
+                "project": self.proj_a,
+                "material": self.mat_beton,
+                "supplier": self.supplier,
+                "quantity": Decimal("3.00"),
+                "unit_price_uzs": stock.average_unit_price_uzs,
+                "refund_method": "CASH_REFUND",
+                "date": date(2026, 12, 15),
+            },
+            self.operator,
+        )
+        self.assertEqual(ret.total_uzs, Decimal("1000000.00"))
+        stock.refresh_from_db()
+        self.assertEqual(stock.total_value_uzs, Decimal("0.00"))
+        self.assertTrue(inc_dust.id)
+
+        # 2. OSV & Kassa Kitobi pre-period opening balance + Monthly summary includes CASH_REFUND return
+        _, _, _, osv_rows, _, _ = build_osv_report(
+            [self.proj_a.id], None, date(2026, 12, 12), date(2026, 12, 20)
+        )
+        self.assertTrue(any(r[2] == "Beton M350" and r[5] == Decimal("1000000.00") for r in osv_rows))
+        _, _, _, kassa_rows, _, _ = build_kassa_kitobi_report(
+            [self.proj_a.id], None, date(2026, 12, 15), date(2026, 12, 20)
+        )
+        self.assertTrue(any("Tovar qaytarish" in str(r[4]) for r in kassa_rows))
+        monthly = get_monthly_summary(self.superadmin, months=6, project_id=self.proj_a.id)
+        dec_m = next((m for m in monthly if m["month"] == "2026-12"), None)
+        self.assertIsNotNone(dec_m)
+        self.assertGreaterEqual(Decimal(dec_m["revenue_uzs"]), Decimal("1000000.00"))
+
+        # 3. doc_group mass-assignment ignored on PATCH
+        SystemSettings.objects.update_or_create(pk=1, defaults={"allow_operator_edit": True})
+        other_op = User.objects.create_user("op_other_doc", password="password123", role=UserRole.OPERATOR)
+        exp_other = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "project": self.proj_a.id,
+                "category": "OTHER",
+                "title": "Boshqa operator hujjati",
+                "amount": "50000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "date": "2026-12-16",
+            },
+            format="json",
+        )
+        victim_grp = exp_other.data["doc_group"]
+        self._auth(other_op)
+        own_exp = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "project": self.proj_a.id,
+                "category": "OTHER",
+                "title": "Mening xarajatim",
+                "amount": "10000.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "date": "2026-12-16",
+            },
+            format="json",
+        )
+        own_grp = own_exp.data["doc_group"]
+        patch_exp = self.client.patch(
+            f"/api/finance/expenses/{own_exp.data['id']}/",
+            {"doc_group": victim_grp, "title": "Yangilangan"},
+            format="json",
+        )
+        self.assertEqual(patch_exp.status_code, status.HTTP_200_OK)
+        self.assertEqual(ProjectExpense.objects.get(pk=own_exp.data["id"]).doc_group_id, own_grp)
+
+        # 4. USD PAYROLL DocumentGroup unpost + re-post does not double-multiply by exchange_rate
+        brig = Brigade.objects.create(name="USD Brigada", created_by=other_op)
+        pay_batch = self.client.post(
+            "/api/finance/payroll/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-17",
+                "currency": "USD",
+                "exchange_rate": "12500.00",
+                "payment_method": "CASH",
+                "items": [
+                    {
+                        "brigade": brig.id,
+                        "worker_or_brigade_name": brig.name,
+                        "work_description": "Qolip",
+                        "accrued_amount_uzs": "100.00",
+                        "paid_amount_uzs": "50.00",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(pay_batch.status_code, status.HTTP_201_CREATED, pay_batch.data)
+        grp_id = pay_batch.data["doc_group"]
+        self.assertEqual(
+            WorkerPayroll.objects.get(pk=pay_batch.data["results"][0]["id"]).accrued_amount_uzs,
+            Decimal("1250000.00"),
+        )
+        self._auth(self.superadmin)
+        self.assertEqual(self.client.post(f"/api/warehouse/documents/{grp_id}/unpost/", {}, format="json").status_code, 200)
+        self.assertEqual(self.client.post(f"/api/warehouse/documents/{grp_id}/post/", {}, format="json").status_code, 200)
+        reposted = WorkerPayroll.objects.get(doc_group_id=grp_id, is_cancelled=False)
+        self.assertEqual(reposted.accrued_amount_uzs, Decimal("1250000.00"))
+        self.assertEqual(reposted.paid_amount_uzs, Decimal("625000.00"))
+
+        # 5. Non-dict JSON body on batch & DocumentGroupViewSet returns 400 (not 500)
+        for url in (
+            "/api/finance/expenses/batch/",
+            "/api/finance/revenues/batch/",
+            "/api/finance/supplier-payments/batch/",
+            "/api/warehouse/expenses/batch/",
+            "/api/warehouse/transfers/batch/",
+            "/api/warehouse/opening-stocks/batch/",
+            "/api/warehouse/documents/",
+        ):
+            bad_res = self.client.post(url, ["bad"], format="json")
+            self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST, f"{url} -> {bad_res.status_code}")
+
+        # 6. BrigadePermission blocks operator from editing shared template used by another operator
+        shared_brig = Brigade.objects.filter(created_by__isnull=True, is_cancelled=False).first()
+        self._auth(self.operator)
+        self.client.post(
+            "/api/finance/payroll/",
+            {
+                "project": self.proj_a.id,
+                "brigade": shared_brig.id,
+                "work_description": "Beton",
+                "accrued_amount_uzs": "100000.00",
+                "paid_amount_uzs": "0.00",
+                "currency": "UZS",
+                "exchange_rate": "1.00",
+                "payment_method": "CASH",
+                "date": "2026-12-18",
+            },
+            format="json",
+        )
+        self._auth(other_op)
+        blocked_ren = self.client.patch(
+            f"/api/finance/brigades/{shared_brig.id}/",
+            {"name": "O'g'irlangan nom"},
+            format="json",
+        )
+        self.assertEqual(blocked_ren.status_code, status.HTTP_403_FORBIDDEN)
+
+        # 7. Untrusted Origin rejected on cookie refresh/logout (CSRF guard)
+        anon_client = APIClient()
+        csrf_res = anon_client.post(
+            "/api/auth/refresh/",
+            {},
+            format="json",
+            HTTP_ORIGIN="https://evil.example",
+        )
+        self.assertEqual(csrf_res.status_code, status.HTTP_403_FORBIDDEN)
+
+
 
 
 

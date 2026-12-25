@@ -124,6 +124,7 @@ class MaterialIncomeSerializer(serializers.ModelSerializer):
             "created_by_name",
         ]
         read_only_fields = [
+            "doc_group",
             "total_price_uzs",
             "is_cancelled",
             "cancel_reason",
@@ -217,6 +218,7 @@ class MaterialExpenseSerializer(serializers.ModelSerializer):
             "created_by_name",
         ]
         read_only_fields = [
+            "doc_group",
             "unit_cost_snapshot",
             "total_cost_uzs",
             "is_cancelled",
@@ -276,6 +278,7 @@ class MaterialTransferSerializer(serializers.ModelSerializer):
             "created_by_name",
         ]
         read_only_fields = [
+            "doc_group",
             "unit_cost_snapshot",
             "is_cancelled",
             "cancel_reason",
@@ -423,13 +426,16 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
         return value
 
     def _active_children(self, obj):
+        cached = getattr(obj, "_cached_active_children", None)
+        if cached is not None:
+            return cached
         rel = self._REL_MAP.get(obj.doc_type)
         if not rel:
             return []
         all_rows = list(getattr(obj, rel).all())
-        if obj.is_cancelled:
-            return all_rows
-        return [r for r in all_rows if not r.is_cancelled]
+        res = all_rows if obj.is_cancelled else [r for r in all_rows if not r.is_cancelled]
+        obj._cached_active_children = res
+        return res
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
@@ -473,7 +479,9 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
                 p = Decimal(str(r.get("input_unit_price") or r.get("unit_price") or 0))
                 total += q * p * row_mul
             elif obj.doc_type == "PAYROLL":
-                total += Decimal(str(r.get("paid_amount_uzs") or r.get("accrued_amount_uzs") or 0))
+                paid_val = Decimal(str(r.get("paid_amount_uzs") or 0))
+                acc_val = Decimal(str(r.get("accrued_amount_uzs") or 0))
+                total += (paid_val or acc_val) * row_mul
             elif obj.doc_type == "HOUSE_PURCHASE":
                 total += Decimal(str(r.get("agreed_price") or 0)) * row_mul
             else:

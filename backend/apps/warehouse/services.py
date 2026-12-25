@@ -912,7 +912,13 @@ def update_material_transfer(transfer: MaterialTransfer, validated_data: dict, u
             {"quantity": f"{from_project.name} omborida yetarli qoldiq yo'q. Mavjud: {new_from.quantity_remaining} {material.unit}."}
         )
     unit_cost = new_from.average_unit_price_uzs
-    new_val = quantize_money(qty * unit_cost)
+    if new_from.quantity_remaining == qty:
+        new_val = new_from.total_value_uzs
+        if new_from.secondary_remaining > 0 and sec_qty is not None:
+            sec_qty = new_from.secondary_remaining
+            payload["secondary_quantity"] = sec_qty
+    else:
+        new_val = min(new_from.total_value_uzs, quantize_money(qty * unit_cost))
     _apply_stock_out(new_from, qty, sec_qty, new_val)
     _apply_stock_in(new_to, qty, sec_qty, new_val)
 

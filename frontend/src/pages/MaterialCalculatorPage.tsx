@@ -679,17 +679,17 @@ export function MaterialCalculatorPage() {
                         <>
                           <button
                             type="button"
-                            aria-label={`${m.name} ni tahrirlash`}
+                            aria-label={`${m.name}ni tahrirlash`}
                             onClick={() => openEditModal(m)}
-                            className="p-1 rounded border border-[#CBD5E1] bg-white text-slate-700 hover:bg-slate-100"
+                            className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center p-1.5 rounded border border-[#CBD5E1] bg-white text-slate-700 hover:bg-slate-100"
                           >
                             <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                           <button
                             type="button"
-                            aria-label={`${m.name} ni o'chirish`}
+                            aria-label={`${m.name}ni o'chirish`}
                             onClick={() => setConfirmDeleteMat(m)}
-                            className="p-1 rounded border border-red-200 bg-white text-[#B91C1C] hover:bg-red-50"
+                            className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center p-1.5 rounded border border-red-200 bg-white text-[#B91C1C] hover:bg-red-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>

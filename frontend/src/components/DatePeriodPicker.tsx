@@ -78,7 +78,7 @@ export function DatePeriodPicker({
 
   useEffect(() => {
     if (!open) return;
-    const timer = window.setTimeout(() => focusFirstFormField(dialogRef.current), 0);
+    const timer = window.setTimeout(() => focusFirstFormField(dialogRef.current, true), 0);
     const onOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (!rootRef.current?.contains(target) && !dialogRef.current?.contains(target)) {
@@ -154,6 +154,7 @@ export function DatePeriodPicker({
             ref={dialogRef}
             id={dialogId}
             role="dialog"
+            aria-modal="true"
             aria-label="Kalendar va hisobot davri"
             style={{
               position: "fixed",

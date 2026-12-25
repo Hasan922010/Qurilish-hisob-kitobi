@@ -443,8 +443,8 @@ export function Layout() {
               <button
                 type="button"
                 onClick={() => navigate(isSuperAdmin ? "/settings?tab=system" : "/settings")}
-                title="Sinov (Test) rejimi faol — tayyor bo'lgach Sozlanmalardan Real rejimga o'tkazing"
-                aria-label="Sinov (Test) rejimi faol"
+                title="Sinov rejimi faol (Test) — tayyor bo'lgach Sozlanmalardan Real rejimga o'tkazing"
+                aria-label="Sinov rejimi faol (Test)"
                 className="inline-flex items-center gap-1.5 px-2 md:px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors"
               >
                 <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
@@ -503,7 +503,7 @@ export function Layout() {
                         if (active) navigate(fallback);
                       }}
                       aria-label={`${t.label} oynasini yopish`}
-                      className="rounded p-0.5 hover:bg-slate-200 text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41]"
+                      className="rounded min-w-[24px] min-h-[24px] inline-flex items-center justify-center p-1 hover:bg-slate-200 text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41]"
                     >
                       <X className="w-3 h-3" aria-hidden="true" />
                     </button>

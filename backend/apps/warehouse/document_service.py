@@ -318,6 +318,8 @@ def _child_to_row_dict(doc_type: str, c) -> dict:
             "work_description": c.work_description,
             "accrued_amount_uzs": f"{c.accrued_amount_uzs}",
             "paid_amount_uzs": f"{c.paid_amount_uzs}",
+            "currency": Currency.UZS,
+            "exchange_rate": "1.00",
         }
     if doc_type == DocumentType.EXTRA:
         return {"category": c.category, "title": c.title, "amount": f"{c.amount}"}
@@ -446,9 +448,13 @@ def post_document_group(group: DocumentGroup, user) -> DocumentGroup:
 
     defaults = HEADER_CREATE_DEFAULTS[group.doc_type](header)
     ser_cls, _, _, _ = CHILD_MODEL_CONFIG[group.doc_type]
+    from apps.base import merge_batch_row
+    from apps.finance.models import ExpenseType
+
+    ctx = {"active_expense_codes": set(ExpenseType.objects.filter(is_cancelled=False).values_list("code", flat=True))} if group.doc_type == DocumentType.EXTRA else {}
     validated_items = []
     for idx, row in enumerate(raw_rows, start=1):
-        s = ser_cls(data={**row, **defaults})
+        s = ser_cls(data=merge_batch_row(row, defaults), context=ctx)
         if not s.is_valid():
             first_err = next(iter(s.errors.values()))
             msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)
@@ -499,7 +505,10 @@ def unpost_document_group(group: DocumentGroup, user, reason: str = "O'tkazish b
 
     _, rel_name, cancel_getter, label = CHILD_MODEL_CONFIG[group.doc_type]
     cancel_fn = cancel_getter(group)
-    active_children = list(getattr(group, rel_name).filter(is_cancelled=False).order_by("id"))
+    active_children_qs = getattr(group, rel_name).filter(is_cancelled=False).order_by("id")
+    if group.doc_type == DocumentType.HOUSE_PURCHASE:
+        active_children_qs = active_children_qs.prefetch_related("payments")
+    active_children = list(active_children_qs)
     if active_children:
         group.rows_payload = _sanitize_json([_child_to_row_dict(group.doc_type, c) for c in active_children])
     for child in active_children:
@@ -507,8 +516,8 @@ def unpost_document_group(group: DocumentGroup, user, reason: str = "O'tkazish b
             cancel_fn(child, user, reason, label)
         else:
             cancel_fn(child, user, reason)
-        child.doc_group = None
-        child.save(update_fields=["doc_group"])
+    if active_children:
+        active_children[0].__class__.objects.filter(pk__in=[c.pk for c in active_children]).update(doc_group=None)
 
     group.status = DocumentStatus.DRAFT
     group.save(update_fields=["status", "rows_payload", "updated_at"])
@@ -568,9 +577,13 @@ def sync_document_group(
             merged_header["project"] = group.project_id
 
         defaults = HEADER_CREATE_DEFAULTS[group.doc_type](merged_header)
+        from apps.base import merge_batch_row
+        from apps.finance.models import ExpenseType
+
+        ctx = {"active_expense_codes": set(ExpenseType.objects.filter(is_cancelled=False).values_list("code", flat=True))} if group.doc_type == DocumentType.EXTRA else {}
         validated_extra = []
         for idx, row in enumerate(extra_rows, start=1):
-            s = ser_cls(data={**row, **defaults})
+            s = ser_cls(data=merge_batch_row(row, defaults), context=ctx)
             if not s.is_valid():
                 first_err = next(iter(s.errors.values()))
                 msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)

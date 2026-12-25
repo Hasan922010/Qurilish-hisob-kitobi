@@ -409,7 +409,7 @@ export function PayrollPage() {
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
-                          aria-label={`${b.name} ni tahrirlash`}
+                          aria-label={`${b.name}ni tahrirlash`}
                           onClick={() =>
                             setEditingBrigade({
                               id: brigadeObj.id,
@@ -420,7 +420,7 @@ export function PayrollPage() {
                               specialty: brigadeObj.specialty || "",
                             })
                           }
-                          className="p-1 rounded border border-[#CBD5E1] bg-white text-slate-600 hover:bg-slate-100"
+                          className="min-w-[28px] min-h-[28px] inline-flex items-center justify-center p-1.5 rounded border border-[#CBD5E1] bg-white text-slate-600 hover:bg-slate-100"
                           title="Nomini o'zgartirish"
                         >
                           <Pencil className="w-3 h-3" aria-hidden="true" />

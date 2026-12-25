@@ -641,7 +641,10 @@ export function OperatorDeskPage() {
       },
       duplicateRow: (idx) => {
         const cur = sheetMirrorRef.current[draftKey] as T[];
-        const next = [...cur.slice(0, idx + 1), { ...cur[idx] }, ...cur.slice(idx + 1)];
+        const appendOnly = Boolean(openedGroup && openedGroup.status === "POSTED" && !canEditExisting);
+        const next = appendOnly
+          ? [...cur, { ...cur[idx] }]
+          : [...cur.slice(0, idx + 1), { ...cur[idx] }, ...cur.slice(idx + 1)];
         sheetMirrorRef.current[draftKey] = next;
         setter(next);
         if (!isAnyOpened) saveDraft(draftKey, { rows: next });
@@ -1105,13 +1108,16 @@ export function OperatorDeskPage() {
         headers: ["Material", "Yetkazib beruvchi", "Miqdor", "Birlik narx", "Jami (UZS)"],
         rows: incomeRows
           .filter((r) => r.material)
-          .map((r) => [
-            matNameById(r.material),
-            supNameById(r.supplier),
-            `${r.quantity} ${r.input_unit || ""}`.trim(),
-            `${r.unit_price} ${incomeDoc.currency}`,
-            Math.round(Number(r.quantity || 0) * calcUzs(r.unit_price, incomeDoc.currency, incomeDoc.exchange_rate)).toLocaleString("ru-RU"),
-          ]),
+          .map((r) => {
+            const u = r.input_unit || matList.find((m) => String(m.id) === r.material)?.unit || "";
+            return [
+              matNameById(r.material),
+              supNameById(r.supplier),
+              `${r.quantity} ${u}`.trim(),
+              `${r.unit_price} ${incomeDoc.currency}`,
+              Math.round(calcRowUzs(r.quantity, r.unit_price, incomeDoc.currency, incomeDoc.exchange_rate)).toLocaleString("ru-RU"),
+            ];
+          }),
         totalLabel: "HUJJAT JAMI:",
         totalAmount: incTotalSum,
       });

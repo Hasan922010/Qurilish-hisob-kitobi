@@ -1,7 +1,7 @@
 from decimal import Decimal, InvalidOperation
 import django_filters
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Q, Sum, prefetch_related_objects
 from django.db.models.functions import Coalesce
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -9,7 +9,14 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.base import AdminCrudTransactionMixin, Currency, execute_batch_create, soft_archive_catalog
+from apps.base import (
+    AdminCrudTransactionMixin,
+    Currency,
+    execute_batch_create,
+    serialize_created_records,
+    soft_archive_catalog,
+    validate_batch_items,
+)
 from apps.finance.models import OpeningSupplierDebt, SupplierPayment
 
 from apps.users.permissions import (
@@ -266,8 +273,6 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
             raise ValidationError({"detail": "So'rov tanasi JSON obyekt bo'lishi kerak."})
         data = request.data
         raw_items = data.get("items")
-        if not isinstance(raw_items, list) or len(raw_items) == 0:
-            raise ValidationError({"items": "Kamida bitta kirim qatori kiritilishi kerak."})
 
         try:
             paid_uzs = Decimal(str(data.get("paid_amount_uzs") or "0.00"))
@@ -283,22 +288,7 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
             "notes": data.get("notes") or "",
             "paid_amount_uzs": "0.00",
         }
-
-        validated_items = []
-        for idx, row in enumerate(raw_items, start=1):
-            if not isinstance(row, dict):
-                raise ValidationError({"detail": f"{idx}-qator ma'lumoti noto'g'ri."})
-            serializer = self.get_serializer(
-                data={
-                    **{k: v for k, v in header_defaults.items() if v is not None},
-                    **{k: v for k, v in row.items() if k not in ("project", "date") or not header_defaults.get(k)},
-                }
-            )
-            if not serializer.is_valid():
-                first_err = next(iter(serializer.errors.values()))
-                msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)
-                raise ValidationError({"detail": f"{idx}-qator: {msg}"})
-            validated_items.append(serializer.validated_data)
+        validated_items = validate_batch_items(self, raw_items, header_defaults)
 
         created = create_material_income_batch(validated_items, paid_uzs, request.user)
         doc_group = create_posted_group_for_records(
@@ -314,7 +304,7 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
                 "doc_group": doc_group.id,
                 "doc_number": doc_group.doc_number,
                 "doc_status": doc_group.status,
-                "results": self.get_serializer(created, many=True).data,
+                "results": serialize_created_records(self, created),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -367,7 +357,7 @@ class MaterialExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def batch(self, request):
-        data = request.data
+        data = request.data if isinstance(request.data, dict) else {}
         return execute_batch_create(
             self,
             request,
@@ -436,7 +426,7 @@ class MaterialTransferViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def batch(self, request):
-        data = request.data
+        data = request.data if isinstance(request.data, dict) else {}
         return execute_batch_create(
             self,
             request,
@@ -501,7 +491,7 @@ class OpeningStockViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def batch(self, request):
-        data = request.data
+        data = request.data if isinstance(request.data, dict) else {}
         return execute_batch_create(
             self,
             request,
@@ -574,12 +564,8 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
         qs = DocumentGroup.objects.select_related("project", "secondary_project", "created_by")
         req = getattr(self, "request", None)
         doc_type = (req.query_params.get("doc_type") or "").strip().upper() if req else ""
-        if self.action == "list":
-            if doc_type in self._DOC_PREFETCH_MAP:
-                qs = qs.prefetch_related(*self._DOC_PREFETCH_MAP[doc_type])
-            else:
-                all_prefetches = tuple(p for prefs in self._DOC_PREFETCH_MAP.values() for p in prefs)
-                qs = qs.prefetch_related(*all_prefetches)
+        if self.action == "list" and doc_type in self._DOC_PREFETCH_MAP:
+            qs = qs.prefetch_related(*self._DOC_PREFETCH_MAP[doc_type])
         user = self.request.user
         from apps.users.models import UserRole
 
@@ -587,6 +573,31 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
             allowed_ids = list(user.assigned_projects.values_list("id", flat=True))
             return qs.filter(Q(project_id__in=allowed_ids) | Q(secondary_project_id__in=allowed_ids))
         return scope_queryset(qs, user, project_field="project", operator_own_only=True)
+
+    def _prefetch_groups_by_type(self, groups: list[DocumentGroup]) -> None:
+        by_type: dict[str, list[DocumentGroup]] = {}
+        for g in groups:
+            if g.doc_type in self._DOC_PREFETCH_MAP:
+                by_type.setdefault(g.doc_type, []).append(g)
+        for dt, subset in by_type.items():
+            prefetch_related_objects(subset, *self._DOC_PREFETCH_MAP[dt])
+
+    def _refetch_group(self, pk: int) -> DocumentGroup:
+        group = self.get_queryset().get(pk=pk)
+        self._prefetch_groups_by_type([group])
+        return group
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        doc_type = (request.query_params.get("doc_type") or "").strip().upper()
+        page = self.paginate_queryset(queryset)
+        items = list(page) if page is not None else list(queryset)
+        if doc_type not in self._DOC_PREFETCH_MAP:
+            self._prefetch_groups_by_type(items)
+        serializer = self.get_serializer(items, many=True)
+        if page is not None:
+            return self.get_paginated_response(serializer.data)
+        return Response(serializer.data)
 
     _CHILD_SELECT_MAP = {
         "INCOME": ("project", "material__category", "supplier", "created_by", "doc_group"),
@@ -641,7 +652,12 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
         return Response(data)
 
     def create(self, request, *args, **kwargs):
+        if not isinstance(request.data, dict):
+            raise ValidationError({"detail": "So'rov tanasi JSON obyekt bo'lishi kerak."})
         data = request.data
+        self.get_serializer(data={**data, "doc_number": data.get("doc_number") or "PENDING"}).is_valid(
+            raise_exception=True
+        )
         group = save_draft_group(
             group=None,
             doc_type=data.get("doc_type", "INCOME"),
@@ -654,8 +670,11 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(group).data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
+        if not isinstance(request.data, dict):
+            raise ValidationError({"detail": "So'rov tanasi JSON obyekt bo'lishi kerak."})
         group = self.get_object()
         data = request.data
+        self.get_serializer(data=data, partial=True).is_valid(raise_exception=True)
         updated = save_draft_group(
             group=group,
             doc_type=data.get("doc_type") or group.doc_type,
@@ -671,14 +690,14 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
     def post(self, request, pk=None):
         group = self.get_object()
         updated = post_document_group(group, request.user)
-        return Response(self.get_serializer(self.get_queryset().get(pk=updated.pk)).data)
+        return Response(self.get_serializer(self._refetch_group(updated.pk)).data)
 
     @action(detail=True, methods=["post"])
     def unpost(self, request, pk=None):
         group = self.get_object()
         reason = (request.data.get("reason") if isinstance(request.data, dict) else None) or "O'tkazish bekor qilindi"
         updated = unpost_document_group(group, request.user, reason)
-        return Response(self.get_serializer(self.get_queryset().get(pk=updated.pk)).data)
+        return Response(self.get_serializer(self._refetch_group(updated.pk)).data)
 
     @action(detail=True, methods=["post"])
     def sync(self, request, pk=None):
@@ -692,7 +711,7 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
             extra_rows=data.get("extra_rows"),
             user=request.user,
         )
-        return Response(self.get_serializer(self.get_queryset().get(pk=updated.pk)).data)
+        return Response(self.get_serializer(self._refetch_group(updated.pk)).data)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):

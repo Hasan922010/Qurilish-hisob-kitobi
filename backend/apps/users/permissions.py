@@ -86,5 +86,18 @@ class BrigadePermission(CatalogPermission):
 
     def has_object_permission(self, request, view, obj):
         if request.method in ("PUT", "PATCH") and request.user.role == UserRole.OPERATOR:
-            return getattr(obj, "created_by_id", None) in (None, request.user.id)
+            owner_id = getattr(obj, "created_by_id", None)
+            if owner_id == request.user.id:
+                return True
+            if owner_id is not None:
+                return False
+            # Shared seeded template (`created_by=None`): block edits once another user has active payrolls on it
+            from django.db.models import Q
+            from apps.finance.models import WorkerPayroll
+
+            return not (
+                WorkerPayroll.objects.filter(brigade=obj, is_cancelled=False)
+                .exclude(Q(created_by_id=request.user.id) | Q(created_by__isnull=True))
+                .exists()
+            )
         return True

@@ -21,12 +21,13 @@ export function useInsertHotkey(onInsert?: () => void, enabled = true) {
 }
 
 /** Focus the primary form field inside a modal body without ever hitting the header close button. */
-export function focusFirstFormField(container: HTMLElement | null) {
+export function focusFirstFormField(container: HTMLElement | null, fallbackToButton = false) {
   if (!container) return;
   const el =
     container.querySelector<HTMLElement>("[data-autofocus]") ??
     container.querySelector<HTMLElement>("input:not([type=hidden]):not([disabled])") ??
-    container.querySelector<HTMLElement>("textarea:not([disabled]), select:not([disabled])");
+    container.querySelector<HTMLElement>("textarea:not([disabled]), select:not([disabled])") ??
+    (fallbackToButton ? container.querySelector<HTMLElement>("button:not([disabled])") : null);
   el?.focus();
 }
 
@@ -39,6 +40,11 @@ export function trapFocusOnTab(container: HTMLElement | null, e: KeyboardEvent) 
   if (focusables.length === 0) return;
   const first = focusables[0];
   const last = focusables[focusables.length - 1];
+  if (!container.contains(document.activeElement)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+    return;
+  }
   if (e.shiftKey && document.activeElement === first) {
     e.preventDefault();
     last.focus();

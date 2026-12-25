@@ -418,7 +418,7 @@ export function DashboardPage() {
               role="tab"
               aria-selected={dashTab === k}
               onClick={() => selectDashTab(k)}
-              className={`px-2.5 py-1 rounded-[4px] text-[12px] font-semibold transition-colors ${
+              className={`px-2.5 py-1.5 min-h-[28px] rounded-[4px] text-[12px] font-semibold transition-colors ${
                 dashTab === k
                   ? "bg-[#107C41] text-white"
                   : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"

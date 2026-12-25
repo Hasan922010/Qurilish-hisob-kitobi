@@ -104,6 +104,26 @@ class SupplierPayment(TrackedModel):
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["payment_method", "is_cancelled"]),
             models.Index(
+                fields=["material_income"],
+                condition=models.Q(is_cancelled=False, material_income__isnull=False),
+                name="fin_sp_active_income_idx",
+            ),
+            models.Index(
+                fields=["supplier", "date"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_sp_active_sup_date_idx",
+            ),
+            models.Index(
+                fields=["project", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_sp_active_proj_ord_idx",
+            ),
+            models.Index(
+                fields=["created_by", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_sp_active_user_ord_idx",
+            ),
+            models.Index(
                 fields=["-date", "-id"],
                 condition=models.Q(is_cancelled=False),
                 name="fin_sp_active_order_idx",
@@ -252,7 +272,23 @@ class ProjectExpense(TrackedModel):
         ordering = ["-date", "-id"]
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["category", "is_cancelled"], name="fin_pe_cat_active_idx"),
+            models.Index(
+                fields=["project", "category", "date"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_pe_proj_cat_date_idx",
+            ),
             models.Index(fields=["payment_method", "is_cancelled"]),
+            models.Index(
+                fields=["project", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_pe_active_proj_ord_idx",
+            ),
+            models.Index(
+                fields=["created_by", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="fin_pe_active_user_ord_idx",
+            ),
             models.Index(
                 fields=["-date", "-id"],
                 condition=models.Q(is_cancelled=False),
@@ -704,6 +740,7 @@ class OpeningSupplierDebt(TrackedModel):
         indexes = [
             models.Index(fields=["project", "category", "is_cancelled"]),
             models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["supplier", "is_cancelled"], name="fin_osd_sup_active_idx"),
             models.Index(
                 fields=["-date", "-id"],
                 condition=models.Q(is_cancelled=False),

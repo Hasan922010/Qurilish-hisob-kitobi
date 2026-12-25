@@ -25,7 +25,7 @@ map $http_x_forwarded_proto $forwarded_proto {
 server {
     listen 80;
     server_name _;
-    include /etc/nginx/snippets/app-locations.conf;
+    return 301 https://$host$request_uri;
 }
 
 server {
@@ -35,6 +35,7 @@ server {
     ssl_certificate /etc/nginx/ssl/cert.pem;
     ssl_certificate_key /etc/nginx/ssl/key.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
+    set $forwarded_proto https;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
     include /etc/nginx/snippets/app-locations.conf;

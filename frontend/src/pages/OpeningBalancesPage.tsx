@@ -255,6 +255,7 @@ export function OpeningBalancesPage() {
     setDebtorForm((p) => ({ ...p, project: defaultProj || p.project, exchange_rate: p.exchange_rate || defaultRate }));
     setSupDebtForm((p) => ({ ...p, project: defaultProj || p.project, exchange_rate: p.exchange_rate || defaultRate }));
     setWorkerDebtForm((p) => ({ ...p, project: defaultProj || p.project }));
+    setDebtPayForm((p) => ({ ...p, exchange_rate: p.exchange_rate || defaultRate }));
   }, [defaultProj, defaultRate, formOpen]);
 
   // Queries per tab

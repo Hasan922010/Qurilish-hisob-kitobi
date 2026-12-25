@@ -163,6 +163,16 @@ class DocumentGroup(TrackedModel):
                 condition=models.Q(is_cancelled=False),
                 name="wh_doc_active_type_order_idx",
             ),
+            models.Index(
+                fields=["-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_doc_active_order_idx",
+            ),
+            models.Index(
+                fields=["project", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_doc_active_proj_ord_idx",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -259,6 +269,16 @@ class MaterialIncome(TrackedModel):
                 condition=models.Q(is_cancelled=False),
                 name="wh_inc_active_order_idx",
             ),
+            models.Index(
+                fields=["project", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_inc_active_proj_ord_idx",
+            ),
+            models.Index(
+                fields=["created_by", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_inc_active_user_ord_idx",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -325,6 +345,16 @@ class MaterialExpense(TrackedModel):
                 condition=models.Q(is_cancelled=False),
                 name="wh_exp_active_order_idx",
             ),
+            models.Index(
+                fields=["project", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_exp_active_proj_ord_idx",
+            ),
+            models.Index(
+                fields=["created_by", "-date", "-id"],
+                condition=models.Q(is_cancelled=False),
+                name="wh_exp_active_user_ord_idx",
+            ),
         ]
 
 
@@ -380,10 +410,23 @@ class MaterialTransfer(TrackedModel):
         indexes = [
             models.Index(fields=["from_project", "is_cancelled"]),
             models.Index(fields=["to_project", "is_cancelled"]),
+            models.Index(fields=["from_project", "date", "is_cancelled"], name="wh_trf_from_date_idx"),
+            models.Index(fields=["to_project", "date", "is_cancelled"], name="wh_trf_to_date_idx"),
+            models.Index(fields=["material", "is_cancelled"], name="wh_trf_mat_active_idx"),
             models.Index(
                 fields=["-date", "-id"],
                 condition=models.Q(is_cancelled=False),
                 name="wh_trf_active_order_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(from_project=models.F("to_project")),
+                name="wh_trf_diff_projects_chk",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(quantity__gt=Decimal("0.00")),
+                name="wh_trf_qty_pos_chk",
             ),
         ]
 
@@ -408,6 +451,19 @@ class ProjectStock(models.Model):
     class Meta:
         unique_together = ("project", "material")
         ordering = ["project_id", "material__category__display_order", "material__name"]
+        indexes = [
+            models.Index(
+                fields=["material"],
+                condition=models.Q(quantity_remaining__gt=Decimal("0.00")),
+                name="wh_stk_mat_pos_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(quantity_remaining__gte=Decimal("0.00")), name="wh_stk_qty_nonneg_chk"),
+            models.CheckConstraint(condition=models.Q(secondary_remaining__gte=Decimal("0.00")), name="wh_stk_sec_nonneg_chk"),
+            models.CheckConstraint(condition=models.Q(average_unit_price_uzs__gte=Decimal("0.00")), name="wh_stk_price_nonneg_chk"),
+            models.CheckConstraint(condition=models.Q(total_value_uzs__gte=Decimal("0.00")), name="wh_stk_val_nonneg_chk"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.project.code} | {self.material.name}: {self.quantity_remaining}"
@@ -531,6 +587,7 @@ class MaterialReturn(TrackedModel):
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
             models.Index(fields=["supplier", "is_cancelled"]),
+            models.Index(fields=["material", "is_cancelled"], name="wh_ret_mat_active_idx"),
             models.Index(
                 fields=["-date", "-id"],
                 condition=models.Q(is_cancelled=False),
@@ -540,7 +597,10 @@ class MaterialReturn(TrackedModel):
 
     def save(self, *args, **kwargs):
         self.unit_price_uzs = quantize_money(self.unit_price_uzs)
-        self.total_uzs = quantize_money(self.quantity * self.unit_price_uzs)
+        if self.total_uzs is None or self.total_uzs <= Decimal("0.00"):
+            self.total_uzs = quantize_money(self.quantity * self.unit_price_uzs)
+        else:
+            self.total_uzs = quantize_money(self.total_uzs)
         super().save(*args, **kwargs)
 
 
@@ -573,6 +633,7 @@ class InventoryAudit(TrackedModel):
         ordering = ["-date", "-id"]
         indexes = [
             models.Index(fields=["project", "date", "is_cancelled"]),
+            models.Index(fields=["material", "is_cancelled"], name="wh_aud_mat_active_idx"),
             models.Index(
                 fields=["-date", "-id"],
                 condition=models.Q(is_cancelled=False),

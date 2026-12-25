@@ -204,7 +204,7 @@ class ProjectExpenseSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["doc_group", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
 
     def get_category_display(self, obj) -> str:
         et_map = self.context.get("expense_type_map")
@@ -217,7 +217,11 @@ class ProjectExpenseSerializer(serializers.ModelSerializer):
 
     def validate_category(self, value: str) -> str:
         code = (value or "").strip().upper()
-        if not ExpenseType.objects.filter(code=code, is_cancelled=False).exists():
+        active_codes = self.context.get("active_expense_codes")
+        if active_codes is None:
+            active_codes = set(ExpenseType.objects.filter(is_cancelled=False).values_list("code", flat=True))
+            self.context["active_expense_codes"] = active_codes
+        if code not in active_codes:
             raise serializers.ValidationError("Tanlangan xarajat turi topilmadi yoki faol emas.")
         return code
 
@@ -258,7 +262,7 @@ class ProjectRevenueSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["doc_group", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
@@ -540,7 +544,7 @@ class DebtorPaymentSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["doc_group", "project", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["project", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""

@@ -85,6 +85,11 @@ if os.environ.get("USE_SQLITE", "0") == "1":
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            "OPTIONS": {
+                "timeout": 20,
+                "transaction_mode": "IMMEDIATE",
+                "init_command": "PRAGMA journal_mode=WAL;",
+            },
         }
     }
 else:
@@ -197,9 +202,9 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.ScopedRateThrottle",
     ),
     "DEFAULT_THROTTLE_RATES": {
-        "user": "120/min",
-        "login": "10/min",
-        "report_export": "20/min",
+        "user": os.environ.get("DRF_USER_THROTTLE", "300/min"),
+        "login": os.environ.get("DRF_LOGIN_THROTTLE", "10/min"),
+        "report_export": os.environ.get("DRF_REPORT_THROTTLE", "20/min"),
     },
 }
 

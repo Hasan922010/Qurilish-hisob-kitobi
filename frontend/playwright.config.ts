@@ -17,6 +17,7 @@ function resolveCachedChromium(): string | undefined {
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  workers: 1,
   retries: 0,
   timeout: 30_000,
   outputDir: "test-results",

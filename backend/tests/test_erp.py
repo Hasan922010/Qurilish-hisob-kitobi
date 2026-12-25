@@ -3822,7 +3822,9 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(g2.status, "CANCELLED")
 
         # 9. Dashboard cache caches repeat reads and invalidates immediately on mutation
-        cache.clear()
+        from apps.realtime.broadcast import invalidate_dashboard_cache
+
+        invalidate_dashboard_cache()
         with override_settings(DASHBOARD_CACHE_TTL=30):
             s1 = get_dashboard_summary(self.superadmin, project_id=self.proj_a.id)
             prev_extra = Decimal(s1["summary_totals"]["extra_expense_uzs"])

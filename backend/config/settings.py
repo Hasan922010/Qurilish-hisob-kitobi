@@ -142,6 +142,8 @@ else:
                 "hosts": [
                     {
                         "address": REDIS_URL,
+                        # Must exceed channels_redis brpop_timeout (5s) so idle WS reads don't time out
+                        "socket_timeout": 15,
                         "socket_connect_timeout": 2,
                     }
                 ],

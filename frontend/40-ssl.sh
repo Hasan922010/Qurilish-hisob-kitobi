@@ -16,16 +16,22 @@ if [ ! -s /etc/nginx/ssl/cert.pem ] || [ ! -s /etc/nginx/ssl/key.pem ]; then
   chmod 600 /etc/nginx/ssl/key.pem
 fi
 
-cat > /etc/nginx/conf.d/default.conf <<'EOF'
-map $http_x_forwarded_proto $forwarded_proto {
-    default $http_x_forwarded_proto;
-    ""      $scheme;
+if [ "${REDIRECT_HTTP_TO_HTTPS:-false}" = "true" ]; then
+  PORT80_BLOCK="return 301 https://\$host\$request_uri;"
+else
+  PORT80_BLOCK="include /etc/nginx/snippets/app-locations.conf;"
+fi
+
+cat > /etc/nginx/conf.d/default.conf <<EOF
+map \$http_x_forwarded_proto \$forwarded_proto {
+    default \$http_x_forwarded_proto;
+    ""      \$scheme;
 }
 
 server {
     listen 80;
     server_name _;
-    return 301 https://$host$request_uri;
+    ${PORT80_BLOCK}
 }
 
 server {
@@ -35,7 +41,6 @@ server {
     ssl_certificate /etc/nginx/ssl/cert.pem;
     ssl_certificate_key /etc/nginx/ssl/key.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
-    set $forwarded_proto https;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
     include /etc/nginx/snippets/app-locations.conf;

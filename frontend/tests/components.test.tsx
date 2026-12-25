@@ -8,7 +8,7 @@ import { ConfirmModal } from "../src/components/ConfirmModal";
 import { DatePeriodPicker } from "../src/components/DatePeriodPicker";
 import { DocPrintModal } from "../src/components/desk/DocPrintModal";
 import { ExcelSheetFrame } from "../src/components/desk/ExcelSheetFrame";
-import { focusFirstFormField, FormaModal } from "../src/components/ListShell";
+import { focusFirstFormField, FormaModal, trapFocusOnTab } from "../src/components/ListShell";
 import { NumericInput } from "../src/components/NumericInput";
 import { PaginationBar } from "../src/components/PaginationBar";
 import { SearchableSelect } from "../src/components/SearchableSelect";
@@ -375,4 +375,33 @@ test("MaterialCardsGrid renders semantic link and remaining_secondary rather tha
   assert.match(html, /href="\/materials\/ARMATURA"/);
   assert.match(html, /40 dona \(4 tonna\)/);
   assert.doesNotMatch(html, /10 tonna/);
+});
+
+test("focusFirstFormField button fallback and trapFocusOnTab keep Tab inside dialog", () => {
+  let focused = "";
+  const firstBtn = { focus: () => { focused = "first"; } };
+  const lastBtn = { focus: () => { focused = "last"; } };
+  const container = {
+    contains: () => false,
+    querySelector: (sel: string) => (sel.includes("button:not([disabled])") ? firstBtn : null),
+    querySelectorAll: () => [firstBtn, lastBtn],
+  } as unknown as HTMLElement;
+
+  focusFirstFormField(container, true);
+  assert.equal(focused, "first");
+
+  const origDoc = globalThis.document;
+  globalThis.document = { activeElement: null } as unknown as Document;
+  try {
+    let prevented = false;
+    trapFocusOnTab(container, {
+      key: "Tab",
+      shiftKey: true,
+      preventDefault: () => { prevented = true; },
+    } as unknown as KeyboardEvent);
+    assert.equal(prevented, true);
+    assert.equal(focused, "last");
+  } finally {
+    globalThis.document = origDoc;
+  }
 });

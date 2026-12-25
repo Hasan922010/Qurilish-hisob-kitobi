@@ -1253,9 +1253,8 @@ def _get_daily_expense_totals(project_ids, operator_user, day: date) -> dict:
         c_tot += c
         b_tot += b
     return {
-        "date": day.isoformat(),
-        "cash_total_uzs": f"{c_tot:.2f}",
-        "bank_total_uzs": f"{b_tot:.2f}",
+        "cash_uzs": f"{c_tot:.2f}",
+        "bank_uzs": f"{b_tot:.2f}",
         "total_uzs": f"{(c_tot + b_tot):.2f}",
     }
 
@@ -1441,9 +1440,9 @@ def get_dashboard_summary(
         "summary_totals": summary_totals,
         "brigade_cards": get_brigade_summary_cards(project_ids=project_ids, operator_user=operator_user),
         "today_date": today.isoformat(),
-        "today_expense_uzs": daily["totals"]["total_uzs"],
-        "today_cash_expense_uzs": daily["totals"]["cash_uzs"],
-        "today_bank_expense_uzs": daily["totals"]["bank_uzs"],
+        "today_expense_uzs": daily["total_uzs"],
+        "today_cash_expense_uzs": daily["cash_uzs"],
+        "today_bank_expense_uzs": daily["bank_uzs"],
         "project_comparison": comparison,
         "recent_feed": recent_feed,
     }

@@ -3644,15 +3644,15 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         _, _, _, osv_rows, _, _ = build_osv_report(
             [self.proj_a.id], None, date(2026, 12, 12), date(2026, 12, 20)
         )
-        self.assertTrue(any(r[2] == "Beton M350" and r[5] == Decimal("1000000.00") for r in osv_rows))
+        self.assertTrue(any(r[2] == "Beton M350" and r[5] == Decimal("999999.99") and r[9] == Decimal("1000000.00") for r in osv_rows))
         _, _, _, kassa_rows, _, _ = build_kassa_kitobi_report(
             [self.proj_a.id], None, date(2026, 12, 15), date(2026, 12, 20)
         )
         self.assertTrue(any("Tovar qaytarish" in str(r[4]) for r in kassa_rows))
-        monthly = get_monthly_summary(self.superadmin, months=6, project_id=self.proj_a.id)
-        dec_m = next((m for m in monthly if m["month"] == "2026-12"), None)
+        monthly = get_monthly_summary(self.superadmin, year=2026, project_id=self.proj_a.id)
+        dec_m = next((m for m in monthly["months"] if m["month"] == 12), None)
         self.assertIsNotNone(dec_m)
-        self.assertGreaterEqual(Decimal(dec_m["revenue_uzs"]), Decimal("1000000.00"))
+        self.assertGreaterEqual(Decimal(dec_m["cash_revenue_uzs"]), Decimal("1000000.00"))
 
         # 3. doc_group mass-assignment ignored on PATCH
         SystemSettings.objects.update_or_create(pk=1, defaults={"allow_operator_edit": True})

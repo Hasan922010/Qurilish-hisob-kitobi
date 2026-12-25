@@ -20,7 +20,7 @@ import {
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
-import { apiClient, downloadReport } from "../api/client";
+import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { BrigadeEditModal, type BrigadeEditValue } from "../components/BrigadeEditModal";
 import { BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
@@ -85,7 +85,7 @@ export function DashboardPage() {
   };
   const dashSuffix = periodFileSuffix(period);
 
-  const { data, isLoading, isError, refetch } = useQuery<DashboardResponse>({
+  const { data, isLoading, isError, error, refetch } = useQuery<DashboardResponse>({
     queryKey: ["dashboard", selectedProjectId, period.dateFrom, period.dateTo],
     queryFn: async () => {
       const params: Record<string, string | number> = {};
@@ -278,8 +278,15 @@ export function DashboardPage() {
 
       {/* Top Executive KPI Cards */}
       {isError ? (
-        <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
-          <span>Asosiy panel ma&apos;lumotlarini yuklashda xatolik yuz berdi.</span>
+        <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span>Asosiy panel ma&apos;lumotlarini yuklashda xatolik yuz berdi.</span>
+            {error && (
+              <span className="ml-1.5 text-[12px] text-red-700 font-medium">
+                ({extractErrorMessage(error)})
+              </span>
+            )}
+          </div>
           <button type="button" onClick={() => refetch()} className="excel-btn-secondary text-[12px]">
             Qayta yuklash
           </button>

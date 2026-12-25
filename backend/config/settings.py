@@ -117,7 +117,7 @@ else:
     }
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
-if os.environ.get("USE_INMEMORY_CHANNELS", "0") == "1":
+if os.environ.get("USE_INMEMORY_CHANNELS", "0") == "1" or "test" in sys.argv:
     CACHES = {
         "default": {
             "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -142,7 +142,6 @@ else:
                 "hosts": [
                     {
                         "address": REDIS_URL,
-                        "socket_timeout": 2,
                         "socket_connect_timeout": 2,
                     }
                 ],

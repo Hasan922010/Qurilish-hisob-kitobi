@@ -11,5 +11,6 @@ test("parseErrorPayload handles DRF fields, detail, HTML, and fallback", () => {
     "Server xatosi (502). Backend serverni qayta ishga tushirib ko'ring."
   );
   assert.equal(parseErrorPayload("Oddiy xato matni"), "Oddiy xato matni");
+  assert.equal(parseErrorPayload("", 502), "Server xatosi (502). Qayta urinib ko'ring.");
   assert.equal(parseErrorPayload(null), "Xatolik yuz berdi. Qayta urinib ko'ring.");
 });

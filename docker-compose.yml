@@ -86,7 +86,8 @@ services:
         VITE_WS_URL: ${VITE_WS_URL:-ws://localhost:8000/ws}
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
       ENABLE_HTTPS: ${ENABLE_HTTPS:-false}
       HTTPS_PUBLIC_PORT: ${HTTPS_PUBLIC_PORT:-8443}

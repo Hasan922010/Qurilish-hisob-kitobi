@@ -129,6 +129,9 @@ export { parseErrorPayload };
 
 export function extractErrorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
+    if (!err.response && err.message) {
+      return err.code ? `${err.message} (${err.code})` : err.message;
+    }
     return parseErrorPayload(err.response?.data, err.response?.status);
   }
   return "Xatolik yuz berdi. Qayta urinib ko'ring.";

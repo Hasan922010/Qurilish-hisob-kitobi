@@ -14,5 +14,5 @@ export function parseErrorPayload(data: unknown, status?: number): string {
     if (Array.isArray(firstVal) && typeof firstVal[0] === "string") return firstVal[0];
     if (typeof firstVal === "string") return firstVal;
   }
-  return "Xatolik yuz berdi. Qayta urinib ko'ring.";
+  return status ? `Server xatosi (${status}). Qayta urinib ko'ring.` : "Xatolik yuz berdi. Qayta urinib ko'ring.";
 }

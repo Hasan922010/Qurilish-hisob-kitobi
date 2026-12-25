@@ -50,7 +50,7 @@ export function DailyExpensesPage() {
   const suffix = periodFileSuffix(period);
   const periodLabel = formatPeriodSummary(period);
 
-  const { data, isLoading } = useQuery<DailyExpensesResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<DailyExpensesResponse>({
     queryKey: ["daily-expenses", period.dateFrom, period.dateTo, selectedProjectId],
     queryFn: async () =>
       (
@@ -159,11 +159,26 @@ export function DailyExpensesPage() {
       </div>
 
       {/* Excel Table */}
-      <div className="surface-card overflow-x-auto">
+      {isError && (
+        <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
+          <span>Kunlik xarajatlar ma&apos;lumotlarini yuklashda xatolik yuz berdi.</span>
+          <button type="button" onClick={() => refetch()} className="excel-btn-secondary text-[12px]">
+            Qayta yuklash
+          </button>
+        </div>
+      )}
+      <div className="surface-card">
         <div className="px-3.5 py-2 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[12.5px] font-semibold text-slate-800">
-            Kunlik operatsiyalar ({items.length})
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12.5px] font-semibold text-slate-800">
+              Kunlik operatsiyalar ({items.length})
+            </span>
+            {search.trim() && (
+              <span className="text-[11px] text-slate-600">
+                (Jami davr: {formatMoney(data?.totals.total_uzs)} UZS · qidiruv bo&apos;yicha: {formatMoney(items.reduce((a, b) => a + Number(b.amount_uzs), 0))} UZS)
+              </span>
+            )}
+          </div>
           <div className="relative min-w-[220px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" aria-hidden="true" />
             <input
@@ -177,6 +192,7 @@ export function DailyExpensesPage() {
             />
           </div>
         </div>
+        <div className="overflow-x-auto">
         <table className="excel-table">
           <thead>
             <tr>
@@ -188,19 +204,20 @@ export function DailyExpensesPage() {
               <SortableTh label="Summa (UZS)" field="amount_uzs" ordering={ordering} onSort={setOrdering} align="right" />
               <th>Izoh</th>
               <th>Xodim</th>
+              {canWrite && <th className="text-right">Amal</th>}
             </tr>
           </thead>
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={8} className="text-center py-6 text-slate-600">
+                <td colSpan={canWrite ? 9 : 8} className="text-center py-6 text-slate-600">
                   Yuklanmoqda...
                 </td>
               </tr>
             )}
             {!isLoading && items.length === 0 && (
               <tr>
-                <td colSpan={8} className="text-center py-8 text-slate-600 space-y-2">
+                <td colSpan={canWrite ? 9 : 8} className="text-center py-8 text-slate-600 space-y-2">
                   <div>{periodLabel} uchun xarajatlar kiritilmagan.</div>
                   {canWrite && (
                     <button
@@ -216,7 +233,7 @@ export function DailyExpensesPage() {
               </tr>
             )}
             {items.map((item, idx) => {
-              const target = docRouteForDailyExpense(item);
+              const target = canWrite ? docRouteForDailyExpense(item) : null;
               return (
               <tr
                 key={item.id}
@@ -224,7 +241,6 @@ export function DailyExpensesPage() {
                   if (target) navigate(target);
                 }}
                 className={target ? "cursor-pointer" : ""}
-                title={target ? "Hujjatni ochish uchun ikki marta bosing" : undefined}
               >
                 <td className="tabular-nums text-slate-600">{idx + 1}</td>
                 <td>{item.project_name}</td>
@@ -241,6 +257,21 @@ export function DailyExpensesPage() {
                 <td className="num-cell font-semibold text-[#B91C1C]">{formatMoney(item.amount_uzs)}</td>
                 <td className="text-[12px] text-slate-600">{item.notes}</td>
                 <td className="text-[12px] text-slate-700">{item.created_by_name}</td>
+                {canWrite && (
+                  <td className="text-right whitespace-nowrap">
+                    {target ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(target)}
+                        className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 text-[11px] font-semibold text-[#107C41] bg-emerald-50 hover:bg-emerald-100 rounded"
+                      >
+                        <span>Ochish</span>
+                      </button>
+                    ) : (
+                      "-"
+                    )}
+                  </td>
+                )}
               </tr>
               );
             })}
@@ -249,10 +280,11 @@ export function DailyExpensesPage() {
             <tr>
               <td colSpan={5}>JAMI ({periodLabel}):</td>
               <td className="num-cell text-[#B91C1C]">{formatMoney(data?.totals.total_uzs)}</td>
-              <td colSpan={2} />
+              <td colSpan={canWrite ? 3 : 2} />
             </tr>
           </tfoot>
         </table>
+        </div>
       </div>
     </div>
   );

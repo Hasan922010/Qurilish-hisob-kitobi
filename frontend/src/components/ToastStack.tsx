@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useUIStore } from "../store/useUIStore";
 
@@ -7,9 +8,9 @@ export function ToastStack() {
 
   if (toasts.length === 0) return null;
 
-  return (
+  const content = (
     <div
-      className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md"
+      className="fixed bottom-4 left-4 sm:left-auto right-4 z-[10000] flex flex-col gap-2 max-w-md pointer-events-none"
       aria-live="polite"
     >
       {toasts.map((t) => {
@@ -24,20 +25,23 @@ export function ToastStack() {
         return (
           <div
             key={t.id}
-            className={`flex items-start justify-between gap-3 border px-3 py-2 text-[12px] shadow-sm ${tone}`}
+            role={t.type === "error" ? "alert" : "status"}
+            className={`pointer-events-auto flex items-start justify-between gap-3 border px-3 py-2 text-[12px] shadow-md rounded-[4px] ${tone}`}
           >
             <span>{t.text}</span>
             <button
               type="button"
               onClick={() => removeToast(t.id)}
               aria-label="Yopish"
-              className="opacity-70 hover:opacity-100"
+              className="min-w-[28px] min-h-[28px] -my-1 -mr-1 flex items-center justify-center rounded opacity-70 hover:opacity-100 hover:bg-black/5 shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         );
       })}
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
 }

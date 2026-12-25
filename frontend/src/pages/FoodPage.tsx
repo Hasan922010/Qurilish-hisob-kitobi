@@ -181,20 +181,20 @@ export function FoodPage() {
     is_cancelled: showCancelled ? undefined : "false",
   };
 
-  const { data: incomesData, isLoading: loadingIncomes } = useQuery<Paginated<MaterialIncome>>({
+  const { data: incomesData, isLoading: loadingIncomes, isError: incomesError, refetch: refetchIncomes } = useQuery<Paginated<MaterialIncome>>({
     queryKey: ["food-incomes", selectedMaterialId, selectedProjectId, dateFrom, dateTo, supplierId, search, ordering, showCancelled, page],
     queryFn: async () =>
       (await apiClient.get("/warehouse/incomes/", { params: { ...baseParams, supplier: supplierId || undefined } })).data,
     enabled: tab === "incomes",
   });
 
-  const { data: expensesData, isLoading: loadingExpenses } = useQuery<Paginated<MaterialExpense>>({
+  const { data: expensesData, isLoading: loadingExpenses, isError: expensesError, refetch: refetchExpenses } = useQuery<Paginated<MaterialExpense>>({
     queryKey: ["food-expenses", selectedMaterialId, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
     queryFn: async () => (await apiClient.get("/warehouse/expenses/", { params: baseParams })).data,
     enabled: tab === "expenses",
   });
 
-  const { data: paymentsData, isLoading: loadingPayments } = useQuery<Paginated<SupplierPayment>>({
+  const { data: paymentsData, isLoading: loadingPayments, isError: paymentsError, refetch: refetchPayments } = useQuery<Paginated<SupplierPayment>>({
     queryKey: ["food-payments", selectedProjectId, dateFrom, dateTo, supplierId, search, ordering, showCancelled, page],
     queryFn: async () =>
       (await apiClient.get("/finance/supplier-payments/", { params: { ...baseParams, supplier: supplierId || undefined } })).data,
@@ -237,7 +237,7 @@ export function FoodPage() {
       setModalKind(null);
       refreshAll();
     },
-    onError: (e) => setModalErr(e instanceof Error && !("response" in e) ? e.message : extractErrorMessage(e)),
+    onError: (e) => setModalErr(extractErrorMessage(e)),
   });
 
   const saveExpenseMut = useMutation({
@@ -266,7 +266,7 @@ export function FoodPage() {
       setModalKind(null);
       refreshAll();
     },
-    onError: (e) => setModalErr(e instanceof Error && !("response" in e) ? e.message : extractErrorMessage(e)),
+    onError: (e) => setModalErr(extractErrorMessage(e)),
   });
 
   const savePayMut = useMutation({
@@ -294,7 +294,7 @@ export function FoodPage() {
       setModalKind(null);
       refreshAll();
     },
-    onError: (e) => setModalErr(e instanceof Error && !("response" in e) ? e.message : extractErrorMessage(e)),
+    onError: (e) => setModalErr(extractErrorMessage(e)),
   });
 
   const cancelMut = useMutation({
@@ -604,6 +604,22 @@ export function FoodPage() {
       </div>
 
       {/* Simple Table */}
+      {((tab === "incomes" && incomesError) || (tab === "expenses" && expensesError) || (tab === "payments" && paymentsError)) && (
+        <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
+          <span>Oziq-ovqat jadvalini yuklashda xatolik yuz berdi.</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (tab === "incomes") refetchIncomes();
+              else if (tab === "expenses") refetchExpenses();
+              else refetchPayments();
+            }}
+            className="excel-btn-secondary text-[12px]"
+          >
+            Qayta yuklash
+          </button>
+        </div>
+      )}
       <div className="surface-card overflow-x-auto">
         {tab === "incomes" && (
           <table className="excel-table">
@@ -670,12 +686,13 @@ export function FoodPage() {
                               )}
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  setCancelErr("");
                                   setCancelTarget({
                                     endpoint: `/warehouse/incomes/${inc.id}/cancel/`,
                                     title: `${inc.material_name} kirimi`,
-                                  })
-                                }
+                                  });
+                                }}
                                 className="inline-flex items-center gap-1 min-h-[28px] px-2 py-0.5 text-[11.5px] text-[#B91C1C] hover:bg-red-50 rounded"
                               >
                                 <Ban className="w-3 h-3" aria-hidden="true" />
@@ -735,12 +752,13 @@ export function FoodPage() {
                         {!exp.is_cancelled && (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              setCancelErr("");
                               setCancelTarget({
                                 endpoint: `/warehouse/expenses/${exp.id}/cancel/`,
                                 title: `${exp.material_name} chiqimi`,
-                              })
-                            }
+                              });
+                            }}
                             className="inline-flex items-center gap-1 min-h-[28px] px-2 py-0.5 text-[11.5px] text-[#B91C1C] hover:bg-red-50 rounded"
                           >
                             <Ban className="w-3 h-3" aria-hidden="true" />
@@ -794,12 +812,13 @@ export function FoodPage() {
                         {!p.is_cancelled && (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              setCancelErr("");
                               setCancelTarget({
                                 endpoint: `/finance/supplier-payments/${p.id}/cancel/`,
                                 title: `${p.supplier_name} to'lovi`,
-                              })
-                            }
+                              });
+                            }}
                             className="inline-flex items-center gap-1 min-h-[28px] px-2 py-0.5 text-[11.5px] text-[#B91C1C] hover:bg-red-50 rounded"
                           >
                             <Ban className="w-3 h-3" aria-hidden="true" />
@@ -841,8 +860,9 @@ export function FoodPage() {
         >
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 bg-[#F8FAFC] p-2.5 rounded-[5px] border border-[#E2E8F0]">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Loyiha *</label>
+              <label htmlFor="food-inc-proj" className="block text-[11px] font-semibold text-slate-700 mb-1">Loyiha *</label>
               <CatalogSelect
+                id="food-inc-proj"
                 kind="project"
                 ariaLabel="Loyiha"
                 variant="form"
@@ -852,8 +872,9 @@ export function FoodPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Sana *</label>
+              <label htmlFor="food-inc-date" className="block text-[11px] font-semibold text-slate-700 mb-1">Sana *</label>
               <input
+                id="food-inc-date"
                 type="date"
                 required
                 value={incHeader.date}
@@ -862,8 +883,9 @@ export function FoodPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">To&apos;lov usuli</label>
+              <label htmlFor="food-inc-method" className="block text-[11px] font-semibold text-slate-700 mb-1">To&apos;lov usuli</label>
               <select
+                id="food-inc-method"
                 value={incHeader.payment_method}
                 onChange={(e) => setIncHeader((p) => ({ ...p, payment_method: e.target.value as PaymentMethod }))}
                 className="excel-input w-full"
@@ -873,9 +895,10 @@ export function FoodPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">To&apos;langan (UZS)</label>
+              <label htmlFor="food-inc-paid" className="block text-[11px] font-semibold text-slate-700 mb-1">To&apos;langan (UZS)</label>
               <div className="flex gap-1">
                 <NumericInput
+                  id="food-inc-paid"
                   aria-label="To'langan summa"
                   mode="currency"
                   min={0}
@@ -975,9 +998,12 @@ export function FoodPage() {
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={4}>JAMI SUMMA:</td>
+                  <td colSpan={5}>JAMI SUMMA:</td>
                   <td className="num-cell">{formatMoney(incTotalSum)}</td>
-                  <td colSpan={2} className="text-[11px] font-semibold text-right">
+                  <td />
+                </tr>
+                <tr>
+                  <td colSpan={7} className="text-[11px] font-semibold text-right bg-[#F8FAFC]">
                     {Number(incHeader.paid_amount_uzs || 0) > incTotalSum ? (
                       <span className="text-[#107C41]">
                         Avans: {formatMoney(Number(incHeader.paid_amount_uzs || 0) - incTotalSum)}
@@ -994,14 +1020,16 @@ export function FoodPage() {
           </div>
 
           <input
+            id="food-inc-notes"
             type="text"
+            aria-label="Izoh"
             placeholder="Izoh (ixtiyoriy)..."
             value={incHeader.notes}
             onChange={(e) => setIncHeader((p) => ({ ...p, notes: e.target.value }))}
             className="excel-input w-full"
           />
 
-          {modalErr && <div className="text-[12px] text-[#B91C1C]">{modalErr}</div>}
+          {modalErr && <div role="alert" className="text-[12px] text-[#B91C1C] bg-red-50 border border-red-200 rounded px-2.5 py-1.5">{modalErr}</div>}
 
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]">
             <button
@@ -1041,8 +1069,9 @@ export function FoodPage() {
         >
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[#F8FAFC] p-2.5 rounded-[5px] border border-[#E2E8F0]">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Loyiha *</label>
+              <label htmlFor="food-exp-proj" className="block text-[11px] font-semibold text-slate-700 mb-1">Loyiha *</label>
               <CatalogSelect
+                id="food-exp-proj"
                 kind="project"
                 ariaLabel="Loyiha"
                 variant="form"
@@ -1052,8 +1081,9 @@ export function FoodPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Sana *</label>
+              <label htmlFor="food-exp-date" className="block text-[11px] font-semibold text-slate-700 mb-1">Sana *</label>
               <input
+                id="food-exp-date"
                 type="date"
                 required
                 value={expHeader.date}
@@ -1062,8 +1092,9 @@ export function FoodPage() {
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">Izoh</label>
+              <label htmlFor="food-exp-notes" className="block text-[11px] font-semibold text-slate-700 mb-1">Izoh</label>
               <input
+                id="food-exp-notes"
                 type="text"
                 placeholder="Oshxona sarfi..."
                 value={expHeader.notes}
@@ -1134,7 +1165,7 @@ export function FoodPage() {
             </table>
           </div>
 
-          {modalErr && <div className="text-[12px] text-[#B91C1C]">{modalErr}</div>}
+          {modalErr && <div role="alert" className="text-[12px] text-[#B91C1C] bg-red-50 border border-red-200 rounded px-2.5 py-1.5">{modalErr}</div>}
 
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0]">
             <button
@@ -1173,8 +1204,9 @@ export function FoodPage() {
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Loyiha *</label>
+              <label htmlFor="food-pay-proj" className="block text-[11.5px] font-semibold text-slate-700 mb-1">Loyiha *</label>
               <CatalogSelect
+                id="food-pay-proj"
                 kind="project"
                 ariaLabel="Loyiha"
                 variant="form"
@@ -1184,8 +1216,9 @@ export function FoodPage() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Yetkazib beruvchi *</label>
+              <label htmlFor="food-pay-sup" className="block text-[11.5px] font-semibold text-slate-700 mb-1">Yetkazib beruvchi *</label>
               <CatalogSelect
+                id="food-pay-sup"
                 kind="supplier"
                 ariaLabel="Yetkazib beruvchi"
                 variant="form"
@@ -1195,8 +1228,9 @@ export function FoodPage() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Summa (UZS) *</label>
+              <label htmlFor="food-pay-amt" className="block text-[11.5px] font-semibold text-slate-700 mb-1">Summa (UZS) *</label>
               <NumericInput
+                id="food-pay-amt"
                 aria-label="To'lov summasi"
                 mode="currency"
                 min={0}
@@ -1207,8 +1241,9 @@ export function FoodPage() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">To&apos;lov usuli *</label>
+              <label htmlFor="food-pay-method" className="block text-[11.5px] font-semibold text-slate-700 mb-1">To&apos;lov usuli *</label>
               <select
+                id="food-pay-method"
                 value={payForm.payment_method}
                 onChange={(e) => setPayForm((p) => ({ ...p, payment_method: e.target.value as PaymentMethod }))}
                 className="excel-input w-full"
@@ -1218,8 +1253,9 @@ export function FoodPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Sana *</label>
+              <label htmlFor="food-pay-date" className="block text-[11.5px] font-semibold text-slate-700 mb-1">Sana *</label>
               <input
+                id="food-pay-date"
                 type="date"
                 required
                 value={payForm.date}
@@ -1228,8 +1264,9 @@ export function FoodPage() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold text-slate-700 mb-1">Izoh</label>
+              <label htmlFor="food-pay-notes" className="block text-[11.5px] font-semibold text-slate-700 mb-1">Izoh</label>
               <input
+                id="food-pay-notes"
                 type="text"
                 value={payForm.notes}
                 onChange={(e) => setPayForm((p) => ({ ...p, notes: e.target.value }))}
@@ -1238,7 +1275,7 @@ export function FoodPage() {
             </div>
           </div>
 
-          {modalErr && <div className="text-[12px] text-[#B91C1C]">{modalErr}</div>}
+          {modalErr && <div role="alert" className="text-[12px] text-[#B91C1C] bg-red-50 border border-red-200 rounded px-2.5 py-1.5">{modalErr}</div>}
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
             <button type="button" onClick={() => setModalKind(null)} className="excel-btn-secondary">

@@ -124,11 +124,6 @@ export function OperatorDeskPage() {
     queryKey: ["system-settings"],
     queryFn: async () => (await apiClient.get("/auth/settings/")).data,
   });
-  const { data: brigades = [] } = useQuery<Brigade[]>({
-    queryKey: ["brigades", selectedProjectId],
-    queryFn: async () =>
-      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
-  });
 
   const projects = projectsData?.results ?? [];
   const suppliers = suppliersData?.results ?? [];
@@ -167,15 +162,6 @@ export function OperatorDeskPage() {
   const categoryOptions = useMemo<SelectOption[]>(
     () => catList.map((c) => ({ value: String(c.id), label: c.name, keywords: c.code })),
     [catList]
-  );
-  const brigadeOptions = useMemo<SelectOption[]>(
-    () =>
-      brigades.map((b) => ({
-        value: String(b.id),
-        label: b.specialty ? `${b.name} (${b.specialty})` : b.name,
-        keywords: `${b.leader_name} ${b.phone} ${b.specialty}`,
-      })),
-    [brigades]
   );
   const houseOptions = useMemo<SelectOption[]>(
     () =>
@@ -304,6 +290,22 @@ export function OperatorDeskPage() {
   const [houseRows, setHouseRows] = useState<HousePurchaseRow[]>(() => loadDocDraft("sheet_house", makeIncomeDoc, makeHouseRow).rows);
   const [housePayRows, setHousePayRows] = useState<HousePaymentRow[]>(() => loadDocDraft("sheet_house_pay", makeIncomeDoc, makeHousePayRow).rows);
   const [allowanceRows, setAllowanceRows] = useState<AllowanceRow[]>(() => loadDocDraft("sheet_allowance", makeIncomeDoc, makeAllowanceRow).rows);
+
+  const brigadeProjectParam = payrollDoc.project || (selectedProjectId ? String(selectedProjectId) : "");
+  const { data: brigades = [] } = useQuery<Brigade[]>({
+    queryKey: ["brigades", brigadeProjectParam || null],
+    queryFn: async () =>
+      (await apiClient.get("/finance/brigades/", { params: { project: brigadeProjectParam || undefined } })).data,
+  });
+  const brigadeOptions = useMemo<SelectOption[]>(
+    () =>
+      brigades.map((b) => ({
+        value: String(b.id),
+        label: b.specialty ? `${b.name} (${b.specialty})` : b.name,
+        keywords: `${b.leader_name} ${b.phone} ${b.specialty}`,
+      })),
+    [brigades]
+  );
 
   const canEditExisting = isSuperAdmin || Boolean(sysSettings?.allow_operator_edit);
   const qDoc = searchParams.get("doc");
@@ -479,30 +481,24 @@ export function OperatorDeskPage() {
       const m = matList.find((x) => String(x.id) === matId);
       return Boolean(m && m.category_code.toUpperCase() === categoryFilter);
     };
-    if (tab === "expense") {
-      setExpenseRows((prev) => {
-        if (!prev.some((r) => !isMatch(r.material))) return prev;
-        const next = prev.map((r) => (isMatch(r.material) ? r : makeExpenseRow()));
-        if (next.every((r) => !r.material && !r.quantity && !r.block_or_floor)) {
-          clearDraft("sheet_expense");
-          setRestoredNotice(false);
-        } else {
-          saveDraft("sheet_expense", { header: expenseDoc, rows: next });
-        }
-        return next;
-      });
-    } else if (tab === "income") {
-      setIncomeRows((prev) => {
-        if (!prev.some((r) => !isMatch(r.material))) return prev;
-        const next = prev.map((r) => (isMatch(r.material) ? r : makeIncomeRow()));
-        if (next.every((r) => !r.material && !r.supplier && !r.quantity && !r.unit_price)) {
-          clearDraft("sheet_income");
-          setRestoredNotice(false);
-        } else {
-          saveDraft("sheet_income", { header: incomeDoc, rows: next });
-        }
-        return next;
-      });
+    if (tab === "expense" && expenseRows.some((r) => !isMatch(r.material))) {
+      const next = expenseRows.map((r) => (isMatch(r.material) ? r : makeExpenseRow()));
+      setExpenseRows(next);
+      if (next.every((r) => !r.material && !r.quantity && !r.block_or_floor)) {
+        clearDraft("sheet_expense");
+        setRestoredNotice(false);
+      } else {
+        saveDraft("sheet_expense", { header: expenseDoc, rows: next });
+      }
+    } else if (tab === "income" && incomeRows.some((r) => !isMatch(r.material))) {
+      const next = incomeRows.map((r) => (isMatch(r.material) ? r : makeIncomeRow()));
+      setIncomeRows(next);
+      if (next.every((r) => !r.material && !r.supplier && !r.quantity && !r.unit_price)) {
+        clearDraft("sheet_income");
+        setRestoredNotice(false);
+      } else {
+        saveDraft("sheet_income", { header: incomeDoc, rows: next });
+      }
     }
   }, [categoryFilter, tab, matList]);
 
@@ -522,10 +518,15 @@ export function OperatorDeskPage() {
     if (!hasDraft("sheet_allowance")) setAllowanceRows((rows) => rows.map((r) => ({ ...r, currency: effectiveCurrency, exchange_rate: effectiveRate })));
   }, [sysSettings, effectiveCurrency, effectiveRate]);
 
+  const prevPreferredProjectRef = useRef(preferredProjectId);
   useEffect(() => {
     if (!preferredProjectId) return;
+    const prevProj = prevPreferredProjectRef.current;
+    prevPreferredProjectRef.current = preferredProjectId;
     const fillHeader = <H extends { project: string }>(key: string, setter: React.Dispatch<React.SetStateAction<H>>) => {
-      if (!hasDraft(key)) setter((d) => (d.project ? d : { ...d, project: preferredProjectId }));
+      if (!hasDraft(key)) {
+        setter((d) => (!d.project || d.project === prevProj ? { ...d, project: preferredProjectId } : d));
+      }
     };
     fillHeader("sheet_income", setIncomeDoc);
     fillHeader("sheet_expense", setExpenseDoc);
@@ -533,11 +534,18 @@ export function OperatorDeskPage() {
     fillHeader("sheet_payroll", setPayrollDoc);
     fillHeader("sheet_extra", setExtraDoc);
     fillHeader("sheet_revenue", setRevenueDoc);
-    if (!hasDraft("sheet_transfer")) setTransferDoc((d) => (d.from_project ? d : { ...d, from_project: preferredProjectId }));
-    if (!hasDraft("sheet_house")) setHouseRows((r) => r.map((row) => (row.project ? row : { ...row, project: preferredProjectId })));
-    if (!hasDraft("sheet_allowance")) setAllowanceRows((r) => r.map((row) => (row.project ? row : { ...row, project: preferredProjectId })));
+    if (!hasDraft("sheet_transfer")) {
+      setTransferDoc((d) => (!d.from_project || d.from_project === prevProj ? { ...d, from_project: preferredProjectId } : d));
+    }
+    if (!hasDraft("sheet_house")) {
+      setHouseRows((r) => r.map((row) => (!row.project || row.project === prevProj ? { ...row, project: preferredProjectId } : row)));
+    }
+    if (!hasDraft("sheet_allowance")) {
+      setAllowanceRows((r) => r.map((row) => (!row.project || row.project === prevProj ? { ...row, project: preferredProjectId } : row)));
+    }
   }, [preferredProjectId]);
 
+  const docMirrorRef = useRef<Record<string, { header: unknown; rows: unknown[] }>>({});
   const makeDocOps = <H extends object, R extends object>(
     draftKey: string,
     header: H,
@@ -546,60 +554,76 @@ export function OperatorDeskPage() {
     setRows: React.Dispatch<React.SetStateAction<R[]>>,
     makeBlankHeader: () => H,
     makeBlankRow: () => R
-  ): DocOps<H, R> => ({
-    updateHeader: (patch) =>
-      setHeader((prev) => {
-        const nextHeader = { ...prev, ...patch };
-        if (!isAnyOpened) saveDraft(draftKey, { header: nextHeader, rows });
-        return nextHeader;
-      }),
-    updateRow: (idx, patch) =>
-      setRows((prev) => {
-        const nextRows = prev.map((r, i) => (i === idx ? { ...r, ...patch } : r));
-        if (!isAnyOpened) saveDraft(draftKey, { header, rows: nextRows });
-        return nextRows;
-      }),
-    addRows: (count = 1) =>
-      setRows((prev) => {
-        const nextRows = [...prev, ...Array.from({ length: count }, () => makeBlankRow())];
-        if (!isAnyOpened) saveDraft(draftKey, { header, rows: nextRows });
-        return nextRows;
-      }),
-    duplicateRow: (idx) =>
-      setRows((prev) => {
-        const nextRows = [...prev.slice(0, idx + 1), { ...prev[idx] }, ...prev.slice(idx + 1)];
-        if (!isAnyOpened) saveDraft(draftKey, { header, rows: nextRows });
-        return nextRows;
-      }),
-    removeRow: (idx) =>
-      setRows((prev) => {
-        if (prev.length <= 1) return prev;
-        const nextRows = prev.filter((_, i) => i !== idx);
-        if (!isAnyOpened) saveDraft(draftKey, { header, rows: nextRows });
-        return nextRows;
-      }),
-    clear: () => {
-      if (!isAnyOpened) clearDraft(draftKey);
-      setRestoredNotice(false);
-      setHeader(makeBlankHeader());
-      setRows([makeBlankRow()]);
-    },
-  });
+  ): DocOps<H, R> => {
+    docMirrorRef.current[draftKey] = { header, rows };
+    return {
+      updateHeader: (patch) => {
+        const cur = docMirrorRef.current[draftKey] as { header: H; rows: R[] };
+        const nextHeader = { ...cur.header, ...patch };
+        cur.header = nextHeader;
+        setHeader(nextHeader);
+        if (!isAnyOpened) saveDraft(draftKey, { header: nextHeader, rows: cur.rows });
+      },
+      updateRow: (idx, patch) => {
+        const cur = docMirrorRef.current[draftKey] as { header: H; rows: R[] };
+        const nextRows = cur.rows.map((r, i) => (i === idx ? { ...r, ...patch } : r));
+        cur.rows = nextRows;
+        setRows(nextRows);
+        if (!isAnyOpened) saveDraft(draftKey, { header: cur.header, rows: nextRows });
+      },
+      addRows: (count = 1) => {
+        const cur = docMirrorRef.current[draftKey] as { header: H; rows: R[] };
+        const nextRows = [...cur.rows, ...Array.from({ length: count }, () => makeBlankRow())];
+        cur.rows = nextRows;
+        setRows(nextRows);
+        if (!isAnyOpened) saveDraft(draftKey, { header: cur.header, rows: nextRows });
+      },
+      duplicateRow: (idx) => {
+        const cur = docMirrorRef.current[draftKey] as { header: H; rows: R[] };
+        const nextRows = [...cur.rows.slice(0, idx + 1), { ...cur.rows[idx] }, ...cur.rows.slice(idx + 1)];
+        cur.rows = nextRows;
+        setRows(nextRows);
+        if (!isAnyOpened) saveDraft(draftKey, { header: cur.header, rows: nextRows });
+      },
+      removeRow: (idx) => {
+        const cur = docMirrorRef.current[draftKey] as { header: H; rows: R[] };
+        if (cur.rows.length <= 1) return;
+        const nextRows = cur.rows.filter((_, i) => i !== idx);
+        cur.rows = nextRows;
+        setRows(nextRows);
+        if (!isAnyOpened) saveDraft(draftKey, { header: cur.header, rows: nextRows });
+      },
+      clear: () => {
+        if (!isAnyOpened) clearDraft(draftKey);
+        setRestoredNotice(false);
+        const h = makeBlankHeader();
+        const r = [makeBlankRow()];
+        docMirrorRef.current[draftKey] = { header: h, rows: r };
+        setHeader(h);
+        setRows(r);
+      },
+    };
+  };
 
+  const sheetMirrorRef = useRef<Record<string, unknown[]>>({});
   const makeSheetOps = <T extends object>(
     draftKey: string,
+    rows: T[],
     setter: React.Dispatch<React.SetStateAction<T[]>>,
     makeBlank: () => T
-  ): SheetOps<T> => ({
-    updateRow: (idx, patch) =>
-      setter((prev) => {
-        const next = prev.map((r, i) => (i === idx ? { ...r, ...patch } : r));
+  ): SheetOps<T> => {
+    sheetMirrorRef.current[draftKey] = rows;
+    return {
+      updateRow: (idx, patch) => {
+        const cur = sheetMirrorRef.current[draftKey] as T[];
+        const next = cur.map((r, i) => (i === idx ? { ...r, ...patch } : r));
+        sheetMirrorRef.current[draftKey] = next;
+        setter(next);
         if (!isAnyOpened) saveDraft(draftKey, { rows: next });
-        return next;
-      }),
-    addRows: (count = 1) =>
-      setter((prev) => {
-        const last = (prev[prev.length - 1] ?? makeBlank()) as Record<string, unknown>;
+      },
+      addRows: (count = 1) => {
+        const cur = sheetMirrorRef.current[draftKey] as T[];
+        const last = (cur[cur.length - 1] ?? makeBlank()) as Record<string, unknown>;
         const extra: T[] = Array.from({ length: count }, () => {
           const base = makeBlank() as Record<string, unknown>;
           for (const key of ["project", "date", "currency", "exchange_rate", "payment_method"]) {
@@ -607,29 +631,35 @@ export function OperatorDeskPage() {
           }
           return base as T;
         });
-        const next = [...prev, ...extra];
+        const next = [...cur, ...extra];
+        sheetMirrorRef.current[draftKey] = next;
+        setter(next);
         if (!isAnyOpened) saveDraft(draftKey, { rows: next });
-        return next;
-      }),
-    duplicateRow: (idx) =>
-      setter((prev) => {
-        const next = [...prev.slice(0, idx + 1), { ...prev[idx] }, ...prev.slice(idx + 1)];
+      },
+      duplicateRow: (idx) => {
+        const cur = sheetMirrorRef.current[draftKey] as T[];
+        const next = [...cur.slice(0, idx + 1), { ...cur[idx] }, ...cur.slice(idx + 1)];
+        sheetMirrorRef.current[draftKey] = next;
+        setter(next);
         if (!isAnyOpened) saveDraft(draftKey, { rows: next });
-        return next;
-      }),
-    removeRow: (idx) =>
-      setter((prev) => {
-        if (prev.length <= 1) return prev;
-        const next = prev.filter((_, i) => i !== idx);
+      },
+      removeRow: (idx) => {
+        const cur = sheetMirrorRef.current[draftKey] as T[];
+        if (cur.length <= 1) return;
+        const next = cur.filter((_, i) => i !== idx);
+        sheetMirrorRef.current[draftKey] = next;
+        setter(next);
         if (!isAnyOpened) saveDraft(draftKey, { rows: next });
-        return next;
-      }),
-    clear: () => {
-      if (!isAnyOpened) clearDraft(draftKey);
-      setRestoredNotice(false);
-      setter([makeBlank()]);
-    },
-  });
+      },
+      clear: () => {
+        if (!isAnyOpened) clearDraft(draftKey);
+        setRestoredNotice(false);
+        const blank = [makeBlank()];
+        sheetMirrorRef.current[draftKey] = blank;
+        setter(blank);
+      },
+    };
+  };
 
   const incOps = makeDocOps("sheet_income", incomeDoc, incomeRows, setIncomeDoc, setIncomeRows, makeIncomeDoc, makeIncomeRow);
   const expOps = makeDocOps("sheet_expense", expenseDoc, expenseRows, setExpenseDoc, setExpenseRows, makeExpenseDoc, makeExpenseRow);
@@ -639,9 +669,9 @@ export function OperatorDeskPage() {
   const extOps = makeDocOps("sheet_extra", extraDoc, extraRows, setExtraDoc, setExtraRows, () => makeCurrencyDoc("CASH"), makeExtraRow);
   const revOps = makeDocOps("sheet_revenue", revenueDoc, revenueRows, setRevenueDoc, setRevenueRows, () => makeCurrencyDoc("CASH"), makeRevenueRow);
 
-  const hpOps = makeSheetOps("sheet_house", setHouseRows, makeHouseRow);
-  const hppOps = makeSheetOps("sheet_house_pay", setHousePayRows, makeHousePayRow);
-  const aaOps = makeSheetOps("sheet_allowance", setAllowanceRows, makeAllowanceRow);
+  const hpOps = makeSheetOps("sheet_house", houseRows, setHouseRows, makeHouseRow);
+  const hppOps = makeSheetOps("sheet_house_pay", housePayRows, setHousePayRows, makeHousePayRow);
+  const aaOps = makeSheetOps("sheet_allowance", allowanceRows, setAllowanceRows, makeAllowanceRow);
 
   const currentStockLookup = (projectIdStr: string, materialIdStr: string): ProjectStock | undefined => {
     if (!projectIdStr || !materialIdStr || !stocks) return undefined;
@@ -658,6 +688,10 @@ export function OperatorDeskPage() {
     successNoun,
   }) => {
     setError("");
+    if (rows.length === 0) {
+      setError("Kamida bitta qator bo'lishi kerak.");
+      return;
+    }
     const active = rows.filter(isTouched);
     const toProcess = active.length > 0 ? active : [rows[0]];
     const msg = validate(toProcess);
@@ -804,7 +838,8 @@ export function OperatorDeskPage() {
     }
   };
 
-  const hydrateFromRows = (rawDocs: Record<string, unknown>[], groupHeader: Record<string, unknown> | null, isCopy: boolean) => {
+  const hydrateFromRows = (rawDocsInput: Record<string, unknown>[], groupHeader: Record<string, unknown> | null, isCopy: boolean) => {
+    const rawDocs = rawDocsInput.length > 0 ? rawDocsInput : [{}];
     const doc = rawDocs[0] ?? groupHeader ?? {};
     const docDate = isCopy ? todayISO() : String((groupHeader?.date ?? doc.date) || todayISO());
     const s = (obj: Record<string, unknown>, k: string) => (obj[k] == null ? "" : String(obj[k]));
@@ -1125,7 +1160,7 @@ export function OperatorDeskPage() {
         rows: extraRows.filter((r) => r.title).map((r) => [r.expense_category, r.title, `${r.amount} ${extraDoc.currency}`]),
         totalAmount: extTotalSum,
       });
-    } else if (activeViewKey === "housing:house_purchase") {
+    } else if (activeViewKey === "houses:house_purchase") {
       const tot = houseRows.reduce((acc, r) => acc + calcUzs(r.agreed_price, r.currency, r.exchange_rate), 0);
       setPrintPayload({
         ...base,
@@ -1137,7 +1172,7 @@ export function OperatorDeskPage() {
         rows: houseRows.filter((r) => r.owner_name).map((r) => [r.owner_name, r.house_address, `${r.agreed_price} ${r.currency}`, r.paid_amount_uzs || "0"]),
         totalAmount: tot,
       });
-    } else if (activeViewKey === "housing:house_payment") {
+    } else if (activeViewKey === "houses:house_payment") {
       const tot = housePayRows.reduce((acc, r) => acc + calcUzs(r.amount, r.currency, r.exchange_rate), 0);
       setPrintPayload({
         ...base,
@@ -1149,7 +1184,7 @@ export function OperatorDeskPage() {
         rows: housePayRows.filter((r) => r.house_purchase).map((r) => [houseList.find((h) => String(h.id) === r.house_purchase)?.owner_name || r.house_purchase, `${r.amount} ${r.currency}`, r.payment_method, r.notes || "-"]),
         totalAmount: tot,
       });
-    } else if (activeViewKey === "housing:allowance") {
+    } else if (activeViewKey === "rent") {
       const tot = allowanceRows.reduce((acc, r) => acc + calcUzs(r.amount, r.currency, r.exchange_rate), 0);
       setPrintPayload({
         ...base,
@@ -1248,11 +1283,11 @@ export function OperatorDeskPage() {
   const readyTransfer = transferRows.filter((r) => r.material && Number(r.quantity) > 0).length;
   const readyPayment = paymentRows.filter((r) => r.supplier && r.category && Number(r.amount) > 0).length;
   const readyPayroll = payrollRows.filter((r) => (r.brigade || r.worker_or_brigade_name) && (Number(r.accrued_amount_uzs) > 0 || Number(r.paid_amount_uzs) > 0)).length;
-  const readyExtra = extraRows.filter((r) => r.title && r.amount).length;
-  const readyHouse = houseRows.filter((r) => r.owner_name || r.house_address || r.agreed_price).length;
-  const readyHousePay = housePayRows.filter((r) => r.house_purchase || r.amount).length;
-  const readyAllowance = allowanceRows.filter((r) => r.recipient_name || r.house_purchase || r.amount).length;
-  const readyRevenue = revenueRows.filter((r) => r.payer_name || r.amount).length;
+  const readyExtra = extraRows.filter((r) => r.title.trim() && Number(r.amount) > 0).length;
+  const readyHouse = houseRows.filter((r) => r.project && r.owner_name.trim() && r.house_address.trim() && Number(r.agreed_price) > 0).length;
+  const readyHousePay = housePayRows.filter((r) => r.house_purchase && Number(r.amount) > 0).length;
+  const readyAllowance = allowanceRows.filter((r) => r.project && (r.recipient_name.trim() || r.house_purchase) && Number(r.amount) > 0).length;
+  const readyRevenue = revenueRows.filter((r) => r.payer_name.trim() && Number(r.amount) > 0).length;
 
   const incTotalSum = useMemo(
     () =>
@@ -1291,7 +1326,7 @@ export function OperatorDeskPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {viewMode === "form" && openedDocId === null && categoryFilter && (
+            {viewMode === "form" && !isAnyOpened && categoryFilter && (
               <button
                 type="button"
                 onClick={() => goToNewForm(tab)}
@@ -1301,7 +1336,7 @@ export function OperatorDeskPage() {
                 Kategoriya: {categoryFilter} ×
               </button>
             )}
-            {restoredNotice && viewMode === "form" && openedDocId === null && (
+            {restoredNotice && viewMode === "form" && !isAnyOpened && (
               <span className="px-2.5 py-1 rounded-[5px] border border-amber-400 bg-amber-50 text-amber-900 text-[11.5px] font-medium">
                 Tugallanmagan qoralama tiklandi
               </span>
@@ -1321,7 +1356,7 @@ export function OperatorDeskPage() {
                 type="button"
                 onClick={() => goToNewForm()}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[12px] font-semibold ${
-                  viewMode === "form" && openedDocId === null
+                  viewMode === "form" && !isAnyOpened
                     ? "bg-[#107C41] text-white"
                     : "text-slate-700 hover:text-slate-900"
                 }`}
@@ -1673,6 +1708,7 @@ export function OperatorDeskPage() {
           mode={tab}
           housingSub={housingSub}
           setHousingSub={setHousingSub}
+          onCreateHouse={() => setSearchParams({ tab: "houses", sub: "house_purchase", mode: "form" })}
           saving={saving}
           error={error}
           projectOptions={projectOptions}

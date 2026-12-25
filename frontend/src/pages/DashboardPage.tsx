@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   Banknote,
@@ -20,10 +20,10 @@ import {
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
-import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
+import { apiClient, downloadReport } from "../api/client";
+import { BrigadeEditModal, type BrigadeEditValue } from "../components/BrigadeEditModal";
 import { BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
-import { FormaModal } from "../components/ListShell";
 import { MaterialCardsGrid } from "../components/MaterialCardsGrid";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
@@ -31,12 +31,10 @@ import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRa
 import { formatMoney } from "../utils/format";
 import type {
   Brigade,
-  ConstructionProject,
   DashboardResponse,
   FinanceMethodCard,
   FinanceTotalCard,
   MaterialCard,
-  Paginated,
 } from "../types";
 
 type DashTab = "summary" | "materials" | "brigades" | "projects" | "all";
@@ -54,23 +52,13 @@ function loadDashTab(): DashTab {
 
 export function DashboardPage() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const setSelectedProjectId = useUIStore((s) => s.setSelectedProjectId);
-  const addToast = useUIStore((s) => s.addToast);
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   const [dashTab, setDashTab] = useState<DashTab>(loadDashTab);
   const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
-  const [editingBrigade, setEditingBrigade] = useState<{
-    id: number;
-    project: string;
-    name: string;
-    leader_name: string;
-    phone: string;
-    specialty: string;
-  } | null>(null);
-  const [brigadeErr, setBrigadeErr] = useState("");
+  const [editingBrigade, setEditingBrigade] = useState<BrigadeEditValue | null>(null);
   const [payTarget, setPayTarget] = useState<BrigadePayTarget | null>(null);
 
   const { data: brigades = [] } = useQuery<Brigade[]>({
@@ -78,35 +66,6 @@ export function DashboardPage() {
     queryFn: async () =>
       (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
     enabled: canWrite,
-  });
-  const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
-    queryKey: ["projects"],
-    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
-    enabled: Boolean(editingBrigade),
-  });
-  const projects = projectsData?.results ?? [];
-
-  const renameBrigadeMutation = useMutation({
-    mutationFn: async (payload: {
-      id: number;
-      project: number | null;
-      name: string;
-      leader_name: string;
-      phone: string;
-      specialty: string;
-    }) => {
-      const { id, ...body } = payload;
-      return (await apiClient.patch(`/finance/brigades/${id}/`, body)).data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["worker-payroll"] });
-      queryClient.invalidateQueries({ queryKey: ["brigades"] });
-      setEditingBrigade(null);
-      setBrigadeErr("");
-      addToast("success", "Brigada nomi yangilandi");
-    },
-    onError: (err) => setBrigadeErr(extractErrorMessage(err)),
   });
 
   const selectDashTab = (next: DashTab) => {
@@ -318,23 +277,21 @@ export function DashboardPage() {
       </div>
 
       {/* Top Executive KPI Cards */}
-      {isError && (
+      {isError ? (
         <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
           <span>Asosiy panel ma&apos;lumotlarini yuklashda xatolik yuz berdi.</span>
           <button type="button" onClick={() => refetch()} className="excel-btn-secondary text-[12px]">
             Qayta yuklash
           </button>
         </div>
-      )}
-      {isLoading ? (
-        <div className="surface-card p-8 text-center text-slate-600">Ma&apos;lumotlar yuklanmoqda...</div>
+      ) : isLoading ? (
+        <div role="status" className="surface-card p-8 text-center text-slate-600">Ma&apos;lumotlar yuklanmoqda...</div>
       ) : (
         <section aria-label="Asosiy moliyaviy ko'rsatkichlar" className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {/* 1. Jami xarajatlar yig'indisi */}
-          <button
-            type="button"
-            onClick={() => navigate("/monthly-charts")}
-            className="surface-card text-left border-t-[3px] border-t-[#B91C1C] p-3.5 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+          <Link
+            to="/monthly-charts"
+            className="surface-card text-left border-t-[3px] border-t-[#B91C1C] p-3.5 hover:border-[#107C41] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] transition-colors flex flex-col justify-between"
           >
             <div>
               <div className="text-[12px] font-semibold text-slate-600">Jami xarajatlar yig&apos;indisi (so&apos;m)</div>
@@ -364,13 +321,12 @@ export function DashboardPage() {
                 </div>
               </div>
             </div>
-          </button>
+          </Link>
 
           {/* 2. Bugungi kunlik xarajat */}
-          <button
-            type="button"
-            onClick={() => navigate("/daily-expenses")}
-            className="surface-card text-left border-t-[3px] border-t-[#107C41] p-3.5 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+          <Link
+            to="/daily-expenses"
+            className="surface-card text-left border-t-[3px] border-t-[#107C41] p-3.5 hover:border-[#107C41] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] transition-colors flex flex-col justify-between"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -393,13 +349,12 @@ export function DashboardPage() {
                 <span className="font-semibold text-slate-900 tabular-nums">{formatMoney(data?.today_bank_expense_uzs ?? 0)}</span>
               </div>
             </div>
-          </button>
+          </Link>
 
           {/* 3. Jami qarzdorlik (Bizning qarz) */}
-          <button
-            type="button"
-            onClick={() => navigate("/reports")}
-            className="surface-card text-left border-t-[3px] border-t-[#D97706] p-3.5 hover:border-[#107C41] transition-colors flex flex-col justify-between"
+          <Link
+            to="/reports"
+            className="surface-card text-left border-t-[3px] border-t-[#D97706] p-3.5 hover:border-[#107C41] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] transition-colors flex flex-col justify-between"
           >
             <div>
               <div className="text-[12px] font-semibold text-slate-600">
@@ -441,7 +396,7 @@ export function DashboardPage() {
                 </span>
               </div>
             </div>
-          </button>
+          </Link>
         </section>
       )}
 
@@ -492,10 +447,9 @@ export function DashboardPage() {
             const Icon = item.icon;
             const isNeutral = "neutralLast" in item && item.neutralLast;
             return (
-              <button
+              <Link
                 key={item.key}
-                type="button"
-                onClick={() => navigate(item.route)}
+                to={item.route}
                 className="text-left rounded-[6px] border border-[#E2E8F0] bg-white p-3 hover:border-[#107C41] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] transition-colors flex flex-col justify-between gap-2"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -522,7 +476,7 @@ export function DashboardPage() {
                   </div>
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-600">{("l2" in item && item.l2) || "Berilgan:"}</span>
-                    <span className="font-semibold text-[#15803D] tabular-nums">
+                    <span className={`font-semibold tabular-nums ${isNeutral ? "text-slate-900" : "text-[#15803D]"}`}>
                       {formatMoney(item.paid)}
                     </span>
                   </div>
@@ -545,7 +499,7 @@ export function DashboardPage() {
                     </span>
                   </div>
                 </div>
-              </button>
+              </Link>
             );
           })}
 
@@ -636,7 +590,6 @@ export function DashboardPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            setBrigadeErr("");
                             setEditingBrigade({
                               id: b.brigade_id!,
                               project: b.project ? String(b.project) : "",
@@ -810,126 +763,12 @@ export function DashboardPage() {
       </section>
       )}
 
-      <FormaModal
-        open={Boolean(editingBrigade)}
-        title="Brigada nomini o'zgartirish"
-        onClose={() => {
-          setEditingBrigade(null);
-          setBrigadeErr("");
-        }}
-        maxWidthClass="max-w-md"
-      >
-        {editingBrigade && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!editingBrigade.name.trim()) {
-                setBrigadeErr("Brigada nomini kiriting.");
-                return;
-              }
-              renameBrigadeMutation.mutate({
-                id: editingBrigade.id,
-                project: editingBrigade.project ? Number(editingBrigade.project) : null,
-                name: editingBrigade.name.trim(),
-                leader_name: editingBrigade.leader_name.trim(),
-                phone: editingBrigade.phone.trim(),
-                specialty: editingBrigade.specialty.trim(),
-              });
-            }}
-            className="p-4 space-y-3"
-          >
-            {brigadeErr && (
-              <div className="text-[12px] text-red-700 bg-red-50 border border-red-200 rounded px-2.5 py-1.5">
-                {brigadeErr}
-              </div>
-            )}
-            <div>
-              <label htmlFor="dash-br-proj" className="block text-[12px] font-medium text-slate-700 mb-1">
-                Loyiha
-              </label>
-              <select
-                id="dash-br-proj"
-                value={editingBrigade.project}
-                onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, project: e.target.value } : prev))}
-                className="excel-input w-full bg-white"
-              >
-                <option value="">Barcha loyihalar (Umumiy)</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={String(p.id)}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="dash-br-name" className="block text-[12px] font-medium text-slate-700 mb-1">
-                Brigada nomi *
-              </label>
-              <input
-                id="dash-br-name"
-                type="text"
-                required
-                value={editingBrigade.name}
-                onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
-                className="excel-input w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="dash-br-leader" className="block text-[12px] font-medium text-slate-700 mb-1">
-                Brigadir / Usta boshi
-              </label>
-              <input
-                id="dash-br-leader"
-                type="text"
-                value={editingBrigade.leader_name}
-                onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, leader_name: e.target.value } : prev))}
-                className="excel-input w-full"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label htmlFor="dash-br-spec" className="block text-[12px] font-medium text-slate-700 mb-1">
-                  Yo&apos;nalishi
-                </label>
-                <input
-                  id="dash-br-spec"
-                  type="text"
-                  value={editingBrigade.specialty}
-                  onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, specialty: e.target.value } : prev))}
-                  className="excel-input w-full"
-                />
-              </div>
-              <div>
-                <label htmlFor="dash-br-phone" className="block text-[12px] font-medium text-slate-700 mb-1">
-                  Telefon
-                </label>
-                <input
-                  id="dash-br-phone"
-                  type="text"
-                  value={editingBrigade.phone}
-                  onChange={(e) => setEditingBrigade((prev) => (prev ? { ...prev, phone: e.target.value } : prev))}
-                  className="excel-input w-full"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingBrigade(null);
-                  setBrigadeErr("");
-                }}
-                className="excel-btn-secondary"
-              >
-                Bekor
-              </button>
-              <button type="submit" disabled={renameBrigadeMutation.isPending} className="excel-btn-primary">
-                {renameBrigadeMutation.isPending ? "Saqlanmoqda..." : "Saqlash"}
-              </button>
-            </div>
-          </form>
-        )}
-      </FormaModal>
+      <BrigadeEditModal
+        value={editingBrigade}
+        idPrefix="dash-br"
+        onChange={setEditingBrigade}
+        onClose={() => setEditingBrigade(null)}
+      />
 
       {canWrite && (
         <BrigadePayDebtModal

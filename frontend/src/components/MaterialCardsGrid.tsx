@@ -1,19 +1,17 @@
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { ArrowRight, Package } from "lucide-react";
 import { formatMoney, formatQty } from "../utils/format";
 import type { MaterialCard } from "../types";
 
 export function MaterialCardsGrid({ items }: { items: MaterialCard[] }) {
-  const navigate = useNavigate();
   return (
     <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
       {items.map((m) => {
         const debtNum = Number(m.debt_uzs);
         return (
-          <button
+          <Link
             key={m.code}
-            type="button"
-            onClick={() => navigate(m.route)}
+            to={m.route}
             className="text-left rounded-[6px] border border-[#E2E8F0] bg-white p-3 hover:border-[#107C41] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] transition-colors flex flex-col justify-between gap-2"
           >
             <div className="space-y-1.5">
@@ -57,8 +55,8 @@ export function MaterialCardsGrid({ items }: { items: MaterialCard[] }) {
                   {formatQty(m.remaining_quantity)} {m.unit_label}
                   {Number(m.remaining_meters) > 0
                     ? ` (${formatQty(m.remaining_meters)} m)`
-                    : m.secondary_unit_label && Number(m.secondary_quantity) > 0
-                    ? ` (${formatQty(m.secondary_quantity)} ${m.secondary_unit_label})`
+                    : m.secondary_unit_label && Number(m.remaining_secondary) > 0
+                    ? ` (${formatQty(m.remaining_secondary)} ${m.secondary_unit_label})`
                     : ""}
                 </span>
               </div>
@@ -81,7 +79,7 @@ export function MaterialCardsGrid({ items }: { items: MaterialCard[] }) {
                 </span>
               </div>
             </div>
-          </button>
+          </Link>
         );
       })}
     </div>

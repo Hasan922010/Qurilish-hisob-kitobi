@@ -83,6 +83,11 @@ export function ExcelSheetFrame({
       if (document.querySelector('[role="dialog"]')) return;
       const expanded = document.querySelector('[aria-expanded="true"]');
       if (expanded) return;
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) {
+        active.blur();
+        return;
+      }
       onBackToList();
     };
     window.addEventListener("keydown", onEsc);
@@ -137,10 +142,7 @@ export function ExcelSheetFrame({
       return;
     }
 
-    if (
-      e.key === "Delete" &&
-      ((e.ctrlKey || e.metaKey) || (target.tagName !== "INPUT" && target.tagName !== "TEXTAREA"))
-    ) {
+    if (e.key === "Delete" && (e.ctrlKey || e.metaKey)) {
       const delBtn = tr.querySelector<HTMLButtonElement>('button[title*="chirish"]');
       if (delBtn) {
         e.preventDefault();

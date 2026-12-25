@@ -52,10 +52,25 @@ export function DirectorCashPage() {
   const [cancelErr, setCancelErr] = useState("");
   const [formErr, setFormErr] = useState("");
 
+  const resetDCForm = () => {
+    setEditingId(null);
+    setFormErr("");
+    setForm({
+      project: defaultProj,
+      director_name: "",
+      direction: "TAKE",
+      amount: "",
+      currency: "UZS",
+      exchange_rate: defaultRate,
+      payment_method: "CASH",
+      date: todayISO(),
+      notes: "",
+    });
+  };
+
   useInsertHotkey(
     () => {
-      setFormErr("");
-      setEditingId(null);
+      resetDCForm();
       setShowForm(true);
     },
     canWrite && !showForm
@@ -94,14 +109,15 @@ export function DirectorCashPage() {
   });
 
   useEffect(() => {
+    if (showForm || editingId !== null) return;
     setForm((prev) => ({
       ...prev,
-      project: prev.project || defaultProj,
-      exchange_rate: prev.exchange_rate || defaultRate,
+      project: defaultProj || prev.project,
+      exchange_rate: defaultRate,
     }));
-  }, [defaultProj, defaultRate]);
+  }, [defaultProj, defaultRate, showForm, editingId]);
 
-  const { data, isLoading } = useQuery<DirectorCashResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<DirectorCashResponse>({
     queryKey: [
       "director-cash",
       selectedProjectId,
@@ -199,14 +215,18 @@ export function DirectorCashPage() {
     .reduce((a, b) => a + Number(b.amount_uzs), 0);
 
   const handleQuickReturn = (directorName: string, heldAmt: number) => {
-    setForm((prev) => ({
-      ...prev,
-      project: prev.project || defaultProj,
+    setEditingId(null);
+    setForm({
+      project: defaultProj,
       director_name: directorName,
       direction: "RETURN",
       currency: "UZS",
+      exchange_rate: defaultRate,
+      payment_method: "CASH",
       amount: heldAmt > 0 ? String(heldAmt) : "",
-    }));
+      date: todayISO(),
+      notes: "",
+    });
     setFormErr("");
     setShowForm(true);
   };
@@ -253,9 +273,13 @@ export function DirectorCashPage() {
             <button
               type="button"
               onClick={() => {
-                setFormErr("");
-                setEditingId(null);
-                setShowForm((s) => !s);
+                if (showForm) {
+                  setShowForm(false);
+                  resetDCForm();
+                } else {
+                  resetDCForm();
+                  setShowForm(true);
+                }
               }}
               className="excel-btn-primary"
             >
@@ -308,8 +332,7 @@ export function DirectorCashPage() {
         maxWidthClass="max-w-4xl"
         onClose={() => {
           setShowForm(false);
-          setEditingId(null);
-          setFormErr("");
+          resetDCForm();
         }}
       >
         <form
@@ -488,7 +511,7 @@ export function DirectorCashPage() {
           </div>
 
           {formErr && (
-            <div className="rounded-[5px] border border-[#B91C1C] bg-red-50 text-[#B91C1C] px-3 py-2 text-[12px]">
+            <div role="alert" className="rounded-[5px] border border-[#B91C1C] bg-red-50 text-[#B91C1C] px-3 py-2 text-[12px]">
               {formErr}
             </div>
           )}
@@ -498,7 +521,7 @@ export function DirectorCashPage() {
               type="button"
               onClick={() => {
                 setShowForm(false);
-                setEditingId(null);
+                resetDCForm();
               }}
               className="excel-btn-secondary"
             >
@@ -671,7 +694,16 @@ export function DirectorCashPage() {
             </tr>
           </thead>
           <tbody>
-            {isLoading ? (
+            {isError ? (
+              <tr>
+                <td colSpan={canWrite ? 9 : 8} className="text-center py-6 text-red-700 bg-red-50">
+                  Ma&apos;lumotlarni yuklashda xatolik yuz berdi.{" "}
+                  <button type="button" onClick={() => refetch()} className="underline font-semibold ml-1">
+                    Qayta yuklash
+                  </button>
+                </td>
+              </tr>
+            ) : isLoading ? (
               <tr>
                 <td colSpan={canWrite ? 9 : 8} className="text-center py-6 text-slate-500">
                   Yuklanmoqda...

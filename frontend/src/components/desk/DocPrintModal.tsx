@@ -1,4 +1,6 @@
+import { useEffect, useRef } from "react";
 import { Printer, X } from "lucide-react";
+import { trapFocusOnTab } from "../ListShell";
 import { formatMoney } from "../../utils/format";
 
 export interface DocPrintPayload {
@@ -25,6 +27,33 @@ export function DocPrintModal({
   payload: DocPrintPayload | null;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const printBtnRef = useRef<HTMLButtonElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const open = Boolean(payload);
+  useEffect(() => {
+    if (!open) return;
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    const timer = window.setTimeout(() => printBtnRef.current?.focus(), 0);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      trapFocusOnTab(dialogRef.current, e);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+      if (prevFocusRef.current?.isConnected) prevFocusRef.current.focus();
+    };
+  }, [open]);
+
   if (!payload) return null;
 
   return (
@@ -33,11 +62,13 @@ export function DocPrintModal({
       aria-modal="true"
       aria-label="Hujjatni chop etish"
       className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 no-print-overlay"
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
+        ref={dialogRef}
         className="w-full max-w-3xl bg-white rounded-[6px] border border-[#CBD5E1] shadow-xl overflow-hidden max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 py-2.5 bg-[#F8FAFC] border-b border-[#CBD5E1] flex items-center justify-between no-print">
           <div className="font-bold text-[13.5px] text-slate-900">
@@ -45,6 +76,7 @@ export function DocPrintModal({
           </div>
           <div className="flex items-center gap-2">
             <button
+              ref={printBtnRef}
               type="button"
               onClick={() => window.print()}
               className="excel-btn-primary text-[12px]"
@@ -56,7 +88,7 @@ export function DocPrintModal({
               type="button"
               onClick={onClose}
               aria-label="Yopish"
-              className="p-1 rounded hover:bg-slate-200 text-slate-600"
+              className="min-w-[28px] min-h-[28px] flex items-center justify-center rounded hover:bg-slate-200 text-slate-600"
             >
               <X className="w-4 h-4" />
             </button>
@@ -88,12 +120,13 @@ export function DocPrintModal({
             </div>
           </div>
 
+          <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[12px]">
             <thead>
               <tr className="bg-slate-100">
                 <th className="border border-slate-400 px-2 py-1.5 text-left w-8">№</th>
-                {payload.headers.map((h) => (
-                  <th key={h} className="border border-slate-400 px-2 py-1.5 text-left">
+                {payload.headers.map((h, hi) => (
+                  <th key={`${h}-${hi}`} className="border border-slate-400 px-2 py-1.5 text-left">
                     {h}
                   </th>
                 ))}
@@ -124,6 +157,7 @@ export function DocPrintModal({
               </tfoot>
             )}
           </table>
+          </div>
 
           <div className="pt-8 grid grid-cols-2 gap-8 text-[12px]">
             <div>

@@ -32,6 +32,7 @@ export function useRealtimeDashboard() {
       return;
     }
 
+    retryRef.current = 0;
     let socket: WebSocket | null = null;
     let timer: number | null = null;
     let closedByEffect = false;
@@ -42,10 +43,14 @@ export function useRealtimeDashboard() {
         const res = await apiClient.post<{ ticket: string }>("/auth/ws-ticket/");
         ticket = res.data.ticket;
       } catch {
-        if (!closedByEffect && retryRef.current < MAX_WS_RETRIES) {
-          const delay = Math.min(15000, 1500 * Math.pow(1.6, retryRef.current));
-          retryRef.current += 1;
-          timer = window.setTimeout(connect, delay);
+        if (!closedByEffect) {
+          if (retryRef.current < MAX_WS_RETRIES) {
+            const delay = Math.min(15000, 1500 * Math.pow(1.6, retryRef.current));
+            retryRef.current += 1;
+            timer = window.setTimeout(connect, delay);
+          } else {
+            addToast("warning", "Jonli aloqa uzildi. Qayta ulash uchun sahifani yangilang.");
+          }
         }
         return;
       }
@@ -55,7 +60,12 @@ export function useRealtimeDashboard() {
       const path = selectedProjectId ? `/projects/${selectedProjectId}/` : "/dashboard/";
       const url = `${wsBase}${path}?ticket=${encodeURIComponent(ticket)}`;
 
-      socket = new WebSocket(url);
+      try {
+        socket = new WebSocket(url);
+      } catch {
+        setWsConnected(false);
+        return;
+      }
 
       socket.onopen = () => {
         retryRef.current = 0;
@@ -90,26 +100,36 @@ export function useRealtimeDashboard() {
 
           // Invalidate cached queries so role-scoped tables and 4x4 cards update live
           queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          queryClient.invalidateQueries({ queryKey: ["dashboard-opening-exp"] });
           queryClient.invalidateQueries({ queryKey: ["category-summary"] });
           queryClient.invalidateQueries({ queryKey: ["material-incomes"] });
           queryClient.invalidateQueries({ queryKey: ["material-expenses"] });
           queryClient.invalidateQueries({ queryKey: ["material-transfers"] });
+          queryClient.invalidateQueries({ queryKey: ["material-returns"] });
+          queryClient.invalidateQueries({ queryKey: ["inventory-audits"] });
+          queryClient.invalidateQueries({ queryKey: ["food-incomes"] });
+          queryClient.invalidateQueries({ queryKey: ["food-expenses"] });
+          queryClient.invalidateQueries({ queryKey: ["food-payments"] });
           queryClient.invalidateQueries({ queryKey: ["supplier-payments"] });
           queryClient.invalidateQueries({ queryKey: ["project-stocks"] });
           queryClient.invalidateQueries({ queryKey: ["daily-expenses"] });
           queryClient.invalidateQueries({ queryKey: ["monthly-charts"] });
           queryClient.invalidateQueries({ queryKey: ["worker-payroll"] });
+          queryClient.invalidateQueries({ queryKey: ["brigades"] });
           queryClient.invalidateQueries({ queryKey: ["house-purchases"] });
           queryClient.invalidateQueries({ queryKey: ["house-purchase-payments"] });
           queryClient.invalidateQueries({ queryKey: ["apartment-allowances"] });
           queryClient.invalidateQueries({ queryKey: ["desk-recent"] });
           queryClient.invalidateQueries({ queryKey: ["desk-doc"] });
+          queryClient.invalidateQueries({ queryKey: ["desk-doc-group"] });
           queryClient.invalidateQueries({ queryKey: ["opening-stocks"] });
+          queryClient.invalidateQueries({ queryKey: ["opening-expenses"] });
           queryClient.invalidateQueries({ queryKey: ["opening-supplier-debts"] });
           queryClient.invalidateQueries({ queryKey: ["debtors"] });
           queryClient.invalidateQueries({ queryKey: ["debtor-payments"] });
           queryClient.invalidateQueries({ queryKey: ["director-cash"] });
           queryClient.invalidateQueries({ queryKey: ["opening-revenues"] });
+          queryClient.invalidateQueries({ queryKey: ["accounting-report"] });
         } catch {
           // ignore malformed frames
         }

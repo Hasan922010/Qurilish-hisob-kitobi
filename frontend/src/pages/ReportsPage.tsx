@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Download, Eye, FileText } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
@@ -23,7 +23,14 @@ export function ReportsPage() {
   const [brigadeId, setBrigadeId] = useState("");
   const [kassaMethod, setKassaMethod] = useState("");
   const [previewReport, setPreviewReport] = useState<"osv" | "akt_sverki" | "kassa_kitobi" | null>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const resolvedYear = Number(year) || new Date().getFullYear();
+
+  useEffect(() => {
+    if (previewReport) {
+      previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [previewReport]);
 
   const { data: categories } = useQuery<MaterialCategory[]>({
     queryKey: ["categories"],
@@ -49,7 +56,7 @@ export function ReportsPage() {
     payment_method: previewReport === "kassa_kitobi" && kassaMethod ? kassaMethod : undefined,
   };
 
-  const { data: accData, isLoading: accLoading } = useQuery<AccountingReportResponse>({
+  const { data: accData, isLoading: accLoading, isError: accError, refetch: refetchAcc } = useQuery<AccountingReportResponse>({
     queryKey: ["accounting-report", accParams],
     queryFn: async () => (await apiClient.get("/reports/accounting/", { params: accParams })).data,
     enabled: Boolean(previewReport),
@@ -529,10 +536,10 @@ export function ReportsPage() {
       </div>
 
       {previewReport && (
-        <div className="surface-card overflow-hidden">
+        <div ref={previewRef} className="surface-card overflow-hidden">
           <div className="px-3.5 py-2 bg-[#F8FAFC] border-b border-[#CBD5E1] flex items-center justify-between gap-2">
             <h2 className="font-bold text-[13.5px] text-slate-900">
-              {accLoading ? "Hisobot yuklanmoqda..." : accData?.title}
+              {accLoading ? "Hisobot yuklanmoqda..." : accData?.title ?? "Hisobot ko'rish"}
             </h2>
             <button
               type="button"
@@ -542,13 +549,21 @@ export function ReportsPage() {
               Yopish
             </button>
           </div>
-          {!accLoading && accData && (
+          {accError && (
+            <div role="alert" className="m-3 rounded-[5px] border border-red-300 bg-red-50 text-red-800 px-3 py-2 text-[12.5px] flex items-center justify-between gap-2">
+              <span>Hisobotni yuklashda xatolik yuz berdi.</span>
+              <button type="button" onClick={() => refetchAcc()} className="excel-btn-secondary text-[11.5px]">
+                Qayta yuklash
+              </button>
+            </div>
+          )}
+          {!accLoading && !accError && accData && (
             <div className="overflow-x-auto">
               <table className="excel-table">
                 <thead>
                   <tr>
-                    {accData.headers.map((h) => (
-                      <th key={h}>{h}</th>
+                    {accData.headers.map((h, i) => (
+                      <th key={`${h}-${i}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Download, FileText, Plus, Search, Wallet } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { CancelModal } from "../components/CancelModal";
@@ -67,6 +67,7 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
     endpoint: string;
     label: string;
   } | null>(null);
+  const [cancelErr, setCancelErr] = useState("");
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
   useInsertHotkey(
@@ -74,7 +75,7 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
     canWrite
   );
 
-  const { data: housesData, isLoading: loadingHouses } = useQuery<HousePurchaseResponse>({
+  const { data: housesData, isLoading: loadingHouses, isError: housesError, refetch: refetchHouses } = useQuery<HousePurchaseResponse>({
     queryKey: ["house-purchases", selectedProjectId, period.dateFrom, period.dateTo, showCancelled, onlyDebt, search, housesOrder, housesPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: housesPage };
@@ -87,9 +88,10 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
       if (housesOrder) params.ordering = housesOrder;
       return (await apiClient.get("/finance/house-purchases/", { params })).data;
     },
+    enabled: tab === "purchases",
   });
 
-  const { data: paymentsData } = useQuery<Paginated<HousePurchasePayment>>({
+  const { data: paymentsData, isLoading: loadingPayments, isError: paymentsError, refetch: refetchPayments } = useQuery<Paginated<HousePurchasePayment>>({
     queryKey: ["house-purchase-payments", selectedProjectId, period.dateFrom, period.dateTo, showCancelled, search, paymentsOrder, paymentsPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: paymentsPage };
@@ -104,7 +106,7 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
     enabled: tab === "purchases",
   });
 
-  const { data: allowancesData, isLoading: loadingAllowances } = useQuery<ApartmentAllowanceResponse>({
+  const { data: allowancesData, isLoading: loadingAllowances, isError: allowancesError, refetch: refetchAllowances } = useQuery<ApartmentAllowanceResponse>({
     queryKey: ["apartment-allowances", selectedProjectId, periodMonth, period.dateFrom, period.dateTo, showCancelled, search, allowancesOrder, allowancesPage],
     queryFn: async () => {
       const params: Record<string, string | number | boolean> = { page: allowancesPage };
@@ -117,6 +119,7 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
       if (allowancesOrder) params.ordering = allowancesOrder;
       return (await apiClient.get("/finance/apartment-allowances/", { params })).data;
     },
+    enabled: tab === "allowance",
   });
 
   const housingExportParams = {
@@ -174,10 +177,10 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
       }
     : pageAllowanceTotals;
 
-  const handleCancel = async (reason: string) => {
-    if (!cancelTarget) return;
-    try {
-      await apiClient.post(cancelTarget.endpoint, { cancel_reason: reason });
+  const cancelMut = useMutation({
+    mutationFn: async ({ endpoint, reason }: { endpoint: string; reason: string }) =>
+      apiClient.post(endpoint, { cancel_reason: reason }),
+    onSuccess: () => {
       addToast("warning", "Yozuv bekor qilindi va kassa balansi yangilandi.");
       queryClient.invalidateQueries({ queryKey: ["house-purchases"] });
       queryClient.invalidateQueries({ queryKey: ["house-purchase-payments"] });
@@ -186,10 +189,10 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
       queryClient.invalidateQueries({ queryKey: ["daily-expenses"] });
       queryClient.invalidateQueries({ queryKey: ["monthly-charts"] });
       setCancelTarget(null);
-    } catch (err) {
-      addToast("error", extractErrorMessage(err));
-    }
-  };
+      setCancelErr("");
+    },
+    onError: (err) => setCancelErr(extractErrorMessage(err)),
+  });
 
   return (
     <div className="space-y-4">
@@ -443,6 +446,25 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
       </div>
 
       {/* Main Content Tables */}
+      {((tab === "purchases" && (housesError || paymentsError)) || (tab === "allowance" && allowancesError)) && (
+        <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
+          <span>Ma&apos;lumotlarni yuklashda xatolik yuz berdi.</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (tab === "purchases") {
+                refetchHouses();
+                refetchPayments();
+              } else {
+                refetchAllowances();
+              }
+            }}
+            className="excel-btn-secondary text-[12px]"
+          >
+            Qayta yuklash
+          </button>
+        </div>
+      )}
       {tab === "purchases" ? (
         <div className="space-y-4">
           <section className="surface-card overflow-x-auto">
@@ -481,10 +503,11 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
                     return (
                       <tr
                         key={h.id}
-                        onDoubleClick={() =>
-                          navigate(`/operator-desk?tab=houses&sub=house_purchase&${h.doc_group ? `doc_group=${h.doc_group}` : `doc=${h.id}`}`)
-                        }
-                        className={`cursor-pointer ${h.is_cancelled ? "row-cancelled" : ""}`}
+                        onDoubleClick={() => {
+                          if (!canWrite) return;
+                          navigate(`/operator-desk?tab=houses&sub=house_purchase&${h.doc_group ? `doc_group=${h.doc_group}` : `doc=${h.id}`}`);
+                        }}
+                        className={`${canWrite ? "cursor-pointer " : ""}${h.is_cancelled ? "row-cancelled" : ""}`}
                       >
                         <td className="whitespace-nowrap">
                           <div className="font-medium text-slate-900">{h.date}</div>
@@ -544,12 +567,13 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={() => {
+                                    setCancelErr("");
                                     setCancelTarget({
                                       endpoint: `/finance/house-purchases/${h.id}/cancel/`,
                                       label: `Sotib olingan uy #${h.id} — ${h.owner_name} (${h.house_address})`,
-                                    })
-                                  }
+                                    });
+                                  }}
                                   className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11.5px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
                                 >
                                   <Ban className="w-3 h-3" aria-hidden="true" />
@@ -603,7 +627,13 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
                 </tr>
               </thead>
               <tbody>
-                {payments.length === 0 ? (
+                {loadingPayments ? (
+                  <tr>
+                    <td colSpan={canWrite ? 7 : 6} className="text-center py-5 text-slate-500">
+                      Yuklanmoqda...
+                    </td>
+                  </tr>
+                ) : payments.length === 0 ? (
                   <tr>
                     <td colSpan={canWrite ? 7 : 6} className="text-center py-5 text-slate-500">
                       Hozircha to&apos;lovlar mavjud emas.
@@ -613,10 +643,11 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
                   payments.map((p) => (
                     <tr
                       key={p.id}
-                      onDoubleClick={() =>
-                        navigate(`/operator-desk?tab=houses&sub=house_payment&${p.doc_group ? `doc_group=${p.doc_group}` : `doc=${p.id}`}`)
-                      }
-                      className={`cursor-pointer ${p.is_cancelled ? "row-cancelled" : ""}`}
+                      onDoubleClick={() => {
+                        if (!canWrite) return;
+                        navigate(`/operator-desk?tab=houses&sub=house_payment&${p.doc_group ? `doc_group=${p.doc_group}` : `doc=${p.id}`}`);
+                      }}
+                      className={`${canWrite ? "cursor-pointer " : ""}${p.is_cancelled ? "row-cancelled" : ""}`}
                     >
                       <td className="whitespace-nowrap">
                         {p.date}
@@ -649,12 +680,13 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
                           {!p.is_cancelled ? (
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                setCancelErr("");
                                 setCancelTarget({
                                   endpoint: `/finance/house-purchase-payments/${p.id}/cancel/`,
                                   label: `Uy to'lovi #${p.id} — ${p.owner_name} (${formatMoney(p.amount_uzs)} UZS)`,
-                                })
-                              }
+                                });
+                              }}
                               className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11.5px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
                             >
                               <Ban className="w-3 h-3" aria-hidden="true" />
@@ -712,10 +744,11 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
                 filteredAllowances.map((a) => (
                   <tr
                     key={a.id}
-                    onDoubleClick={() =>
-                      navigate(`/operator-desk?tab=rent&${a.doc_group ? `doc_group=${a.doc_group}` : `doc=${a.id}`}`)
-                    }
-                    className={`cursor-pointer ${a.is_cancelled ? "row-cancelled" : ""}`}
+                    onDoubleClick={() => {
+                      if (!canWrite) return;
+                      navigate(`/operator-desk?tab=rent&${a.doc_group ? `doc_group=${a.doc_group}` : `doc=${a.id}`}`);
+                    }}
+                    className={`${canWrite ? "cursor-pointer " : ""}${a.is_cancelled ? "row-cancelled" : ""}`}
                   >
                     <td className="whitespace-nowrap">
                       {a.date}
@@ -759,12 +792,13 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
                         {!a.is_cancelled ? (
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              setCancelErr("");
                               setCancelTarget({
                                 endpoint: `/finance/apartment-allowances/${a.id}/cancel/`,
                                 label: `Kvartira puli #${a.id} — ${a.recipient_name} (${formatMoney(a.amount_uzs)} UZS)`,
-                              })
-                            }
+                              });
+                            }}
                             className="inline-flex items-center gap-1 min-h-[28px] px-2 py-1 text-[11.5px] font-medium text-[#B91C1C] hover:bg-red-50 rounded"
                           >
                             <Ban className="w-3 h-3" aria-hidden="true" />
@@ -800,8 +834,15 @@ export function HousingPage({ mode }: { mode?: HousingTab } = {}) {
       <CancelModal
         open={Boolean(cancelTarget)}
         title={cancelTarget?.label ?? ""}
-        onConfirm={handleCancel}
-        onClose={() => setCancelTarget(null)}
+        loading={cancelMut.isPending}
+        error={cancelErr}
+        onConfirm={(reason) => {
+          if (cancelTarget) cancelMut.mutate({ endpoint: cancelTarget.endpoint, reason });
+        }}
+        onClose={() => {
+          setCancelTarget(null);
+          setCancelErr("");
+        }}
       />
     </div>
   );

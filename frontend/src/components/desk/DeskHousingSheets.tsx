@@ -16,6 +16,7 @@ interface DeskHousingSheetsProps {
   mode: "houses" | "rent";
   housingSub: "house_purchase" | "house_payment";
   setHousingSub: (sub: "house_purchase" | "house_payment") => void;
+  onCreateHouse?: () => void;
   saving: boolean;
   error: string;
   projectOptions: SelectOption[];
@@ -38,6 +39,7 @@ export function DeskHousingSheets({
   mode,
   housingSub,
   setHousingSub,
+  onCreateHouse,
   saving,
   error,
   projectOptions,
@@ -104,6 +106,7 @@ export function DeskHousingSheets({
                 if (!r.owner_name.trim()) return `${i + 1}-qator: Uy egasini kiriting.`;
                 if (!r.house_address.trim()) return `${i + 1}-qator: Uy manzilini kiriting.`;
                 if (!(Number(r.agreed_price) > 0)) return `${i + 1}-qator: Kelishilgan narxni kiriting.`;
+                if (r.currency === "USD" && !(Number(r.exchange_rate) > 0)) return `${i + 1}-qator: USD kursini kiriting.`;
               }
               return null;
             },
@@ -350,6 +353,7 @@ export function DeskHousingSheets({
                 const r = activeRows[i];
                 if (!r.house_purchase) return `${i + 1}-qator: Uyni tanlang.`;
                 if (!(Number(r.amount) > 0)) return `${i + 1}-qator: To'lov summasini kiriting.`;
+                if (r.currency === "USD" && !(Number(r.exchange_rate) > 0)) return `${i + 1}-qator: USD kursini kiriting.`;
               }
               return null;
             },
@@ -536,6 +540,7 @@ export function DeskHousingSheets({
               if (!r.project) return `${i + 1}-qator: Loyihani tanlang.`;
               if (!r.recipient_name.trim() && !r.house_purchase) return `${i + 1}-qator: Oluvchini kiriting.`;
               if (!(Number(r.amount) > 0)) return `${i + 1}-qator: Summani kiriting.`;
+              if (r.currency === "USD" && !(Number(r.exchange_rate) > 0)) return `${i + 1}-qator: USD kursini kiriting.`;
             }
             return null;
           },
@@ -607,7 +612,7 @@ export function DeskHousingSheets({
                   value={row.house_purchase}
                   emptyLabel="Alohida kishi"
                   options={projHouseOpts}
-                  onCreateNew={() => setHousingSub("house_purchase")}
+                  onCreateNew={() => (onCreateHouse ? onCreateHouse() : setHousingSub("house_purchase"))}
                   createNewLabel="Yangi uy rasmiylashtirish"
                   onChange={(val) => {
                     const found = houseList.find((h) => String(h.id) === val);

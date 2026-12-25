@@ -19,7 +19,7 @@
 
 @layer components {
   .surface-card {
-    @apply bg-white border border-[#CBD5E1] rounded-[3px] overflow-hidden;
+    @apply bg-white border border-[#CBD5E1] rounded-[3px];
   }
   .excel-table {
     @apply w-full border-collapse text-[13px] bg-white;
@@ -91,12 +91,16 @@
     @apply bg-[#F3F4F6] border-[#CBD5E1] text-[#0B5C2F] font-semibold;
   }
   .compact-mode .excel-table {
-    @apply text-[12px];
+    @apply text-[11.5px];
   }
   .compact-mode .excel-table th,
   .compact-mode .excel-table td,
   .compact-mode .excel-table tfoot td {
-    @apply px-2 py-1;
+    @apply px-1.5 py-0.5 text-[11.5px];
+  }
+  .compact-mode .excel-entry-table th,
+  .compact-mode .excel-cell-input {
+    @apply text-[12px] min-h-[24px] py-0;
   }
 }
 
@@ -118,7 +122,7 @@
 }
 
 @media print {
-  body * {
+  body:has(#print-area) * {
     visibility: hidden;
   }
   #print-area,
@@ -126,17 +130,17 @@
     visibility: visible;
   }
   #print-area {
-    position: fixed;
-    left: 0;
-    top: 0;
+    position: static;
     width: 100%;
-    padding: 10mm;
-    overflow: visible;
+    padding: 8mm;
+    overflow: visible !important;
   }
   .no-print {
     display: none !important;
   }
   .no-print-overlay {
+    position: static !important;
     background: transparent !important;
+    padding: 0 !important;
   }
 }

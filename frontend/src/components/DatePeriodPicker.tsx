@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, FileText } from "lucide-react";
+import { focusFirstFormField, trapFocusOnTab } from "./ListShell";
 import { todayISO } from "../utils/format";
 import {
   buildPeriod,
@@ -52,7 +53,7 @@ export function DatePeriodPicker({
     const rect = el.getBoundingClientRect();
     const width = Math.min(325, Math.max(260, window.innerWidth - 16));
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const estHeight = 270;
+    const estHeight = dialogRef.current?.offsetHeight || 295;
     const spaceBelow = window.innerHeight - rect.bottom;
     const top =
       spaceBelow >= estHeight || spaceBelow >= rect.top
@@ -64,17 +65,20 @@ export function DatePeriodPicker({
   useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
+    const raf = requestAnimationFrame(updatePosition);
     const onScrollOrResize = () => updatePosition();
     window.addEventListener("scroll", onScrollOrResize, true);
     window.addEventListener("resize", onScrollOrResize);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener("scroll", onScrollOrResize, true);
       window.removeEventListener("resize", onScrollOrResize);
     };
-  }, [open]);
+  }, [open, value.mode]);
 
   useEffect(() => {
     if (!open) return;
+    const timer = window.setTimeout(() => focusFirstFormField(dialogRef.current), 0);
     const onOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (!rootRef.current?.contains(target) && !dialogRef.current?.contains(target)) {
@@ -82,11 +86,19 @@ export function DatePeriodPicker({
       }
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      trapFocusOnTab(dialogRef.current, e);
     };
     document.addEventListener("mousedown", onOutside);
     window.addEventListener("keydown", onEsc);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener("mousedown", onOutside);
       window.removeEventListener("keydown", onEsc);
     };
@@ -169,7 +181,7 @@ export function DatePeriodPicker({
                       : anchor;
                   onChange(buildPeriod(m.mode, nextAnchor));
                 }}
-                className={`py-1 px-1 text-[11px] font-semibold rounded-[3px] transition-none ${
+                className={`py-1 px-1 min-h-[36px] md:min-h-0 text-[11px] font-semibold rounded-[3px] transition-none ${
                   value.mode === m.mode
                     ? "bg-[#107C41] text-white"
                     : "text-slate-700 hover:bg-white"
@@ -288,11 +300,18 @@ export function DatePeriodPicker({
                   onChange={(e) => onChange(buildPeriod("year", `${e.target.value}-01-01`))}
                   className="excel-input w-full mt-1 bg-white"
                 >
-                  {Array.from({ length: 12 }, (_, idx) => new Date().getFullYear() - 5 + idx).map((yr) => (
-                    <option key={yr} value={yr}>
-                      {yr}-yil
-                    </option>
-                  ))}
+                  {Array.from(
+                    new Set([
+                      ...Array.from({ length: 12 }, (_, idx) => new Date().getFullYear() - 5 + idx),
+                      currentYear,
+                    ])
+                  )
+                    .sort((a, b) => a - b)
+                    .map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}-yil
+                      </option>
+                    ))}
                 </select>
               </label>
               <div className="flex gap-1">

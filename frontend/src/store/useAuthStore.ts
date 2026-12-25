@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { User } from "../types";
+import { useUIStore } from "./useUIStore";
 
 interface AuthState {
   accessToken: string | null;
@@ -12,7 +13,7 @@ interface AuthState {
   logout: () => void;
 }
 
-const SESSION_HINT_KEY = "qurilish_has_session";
+export const SESSION_HINT_KEY = "qurilish_has_session";
 
 export function hasSessionHint(): boolean {
   try {
@@ -44,6 +45,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch {
       // ignore storage errors
     }
+    useUIStore.getState().resetSessionUI();
     set({ accessToken: null, user: null, authChecked: true });
   },
 }));

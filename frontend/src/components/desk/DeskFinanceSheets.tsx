@@ -124,6 +124,9 @@ export function DeskFinanceSheets({
             validate: (activeRows) => {
               if (!paymentDoc.project) return "Hujjat sarlavhasi: Loyihani tanlang.";
               if (!paymentDoc.date) return "Hujjat sarlavhasi: Sanani kiriting.";
+              if (paymentDoc.currency === "USD" && !(Number(paymentDoc.exchange_rate) > 0)) {
+                return "Hujjat sarlavhasi: USD kursini kiriting.";
+              }
               for (let i = 0; i < activeRows.length; i++) {
                 const r = activeRows[i];
                 if (!r.supplier) return `${i + 1}-qator: Yetkazib beruvchini tanlang.`;
@@ -467,6 +470,9 @@ export function DeskFinanceSheets({
             validate: (activeRows) => {
               if (!extraDoc.project) return "Hujjat sarlavhasi: Loyihani tanlang.";
               if (!extraDoc.date) return "Hujjat sarlavhasi: Sanani kiriting.";
+              if (extraDoc.currency === "USD" && !(Number(extraDoc.exchange_rate) > 0)) {
+                return "Hujjat sarlavhasi: USD kursini kiriting.";
+              }
               for (let i = 0; i < activeRows.length; i++) {
                 const r = activeRows[i];
                 if (!r.title.trim()) return `${i + 1}-qator: Xarajat nomini kiriting.`;
@@ -609,6 +615,9 @@ export function DeskFinanceSheets({
           validate: (activeRows) => {
             if (!revenueDoc.project) return "Hujjat sarlavhasi: Loyihani tanlang.";
             if (!revenueDoc.date) return "Hujjat sarlavhasi: Sanani kiriting.";
+            if (revenueDoc.currency === "USD" && !(Number(revenueDoc.exchange_rate) > 0)) {
+              return "Hujjat sarlavhasi: USD kursini kiriting.";
+            }
             for (let i = 0; i < activeRows.length; i++) {
               const r = activeRows[i];
               if (!r.payer_name.trim()) return `${i + 1}-qator: To'lovchi nomini kiriting.`;

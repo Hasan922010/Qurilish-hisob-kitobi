@@ -32,7 +32,9 @@ export function useInsertHotkey(onInsert?: () => void, enabled = true) {
   useEffect(() => {
     if (!onInsert || !enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Insert" || document.querySelector('[role="dialog"]')) return;
+      if (e.key !== "Insert" || e.repeat || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('[role="dialog"]')) {
+        return;
+      }
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) {
         return;
@@ -135,7 +137,7 @@ export function ListShell({
                       key={lbl}
                       type="button"
                       onClick={() => onDateRangeChange(f, t)}
-                      className={`px-2 py-1 rounded-[4px] border text-[11.5px] font-medium ${
+                      className={`px-2 py-1 min-h-[36px] md:min-h-0 rounded-[4px] border text-[11.5px] font-medium ${
                         active
                           ? "bg-[#ECFDF5] border-[#107C41] text-[#0B5C2F]"
                           : "bg-white border-[#CBD5E1] text-slate-700 hover:bg-slate-50"
@@ -223,6 +225,24 @@ export function focusFirstFormField(container: HTMLElement | null) {
   el?.focus();
 }
 
+/** Keep Tab navigation trapped inside an open dialog container. */
+export function trapFocusOnTab(container: HTMLElement | null, e: KeyboardEvent) {
+  if (e.key !== "Tab" || !container) return;
+  const focusables = container.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  );
+  if (focusables.length === 0) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 /** Uniform 1C-style modal dialog for "Forma Elementa / Forma Dokumenta". */
 export function FormaModal({
   open,
@@ -239,23 +259,29 @@ export function FormaModal({
   maxWidthClass?: string;
   children: React.ReactNode;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
     const timer = window.setTimeout(() => focusFirstFormField(bodyRef.current), 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented) {
         e.preventDefault();
         onCloseRef.current();
+        return;
       }
+      trapFocusOnTab(dialogRef.current, e);
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey);
+      if (prevFocusRef.current?.isConnected) prevFocusRef.current.focus();
     };
   }, [open]);
 
@@ -267,11 +293,13 @@ export function FormaModal({
       aria-modal="true"
       aria-label={title}
       className="fixed inset-0 z-50 bg-black/45 flex items-start justify-center pt-[6vh] p-4 overflow-y-auto"
-      onClick={onClose}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCloseRef.current();
+      }}
     >
       <div
+        ref={dialogRef}
         className={`w-full ${maxWidthClass} rounded-[6px] border border-[#CBD5E1] bg-white shadow-xl overflow-hidden my-auto`}
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 py-2.5 bg-[#ECFDF5] border-b border-[#CBD5E1] flex items-center justify-between gap-2">
           <div className="min-w-0">

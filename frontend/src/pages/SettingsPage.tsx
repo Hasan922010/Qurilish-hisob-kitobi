@@ -77,7 +77,7 @@ export function SettingsPage() {
   const [pwdErr, setPwdErr] = useState("");
 
   // System settings state (Superadmin editable)
-  const { data: sysSettings } = useQuery<SystemSettings>({
+  const { data: sysSettings, isLoading: loadingSys, isError: sysError } = useQuery<SystemSettings>({
     queryKey: ["system-settings"],
     queryFn: async () => (await apiClient.get("/auth/settings/")).data,
   });
@@ -179,6 +179,7 @@ export function SettingsPage() {
     try {
       const res = await apiClient.patch<SystemSettings>("/auth/settings/", {
         ...companyForm,
+        period_lock_date: companyForm.period_lock_date || null,
         default_usd_rate: companyForm.default_usd_rate || "12850",
       });
       queryClient.setQueryData(["system-settings"], res.data);
@@ -672,6 +673,15 @@ export function SettingsPage() {
 
       {/* Tab 4: Security & System (Superadmin only) */}
       {tab === "system" && isSuperAdmin && (
+        loadingSys ? (
+          <div role="status" className="surface-card p-6 text-center text-[13px] text-slate-600">
+            Tizim sozlamalari yuklanmoqda...
+          </div>
+        ) : sysError || !sysSettings ? (
+          <div role="alert" className="surface-card border-red-300 bg-red-50 px-4 py-3 text-[13px] text-red-800">
+            Tizim sozlamalarini yuklab bo&apos;lmadi. Sahifani yangilab qayta urinib ko&apos;ring.
+          </div>
+        ) : (
         <div className="space-y-4">
           {/* Test Mode & Reset to Real Production Card */}
           <div className="surface-card p-4 space-y-3">
@@ -716,6 +726,12 @@ export function SettingsPage() {
                 </button>
               </div>
             </div>
+
+            {resetErr && (
+              <div role="alert" className="rounded-[5px] border border-[#B91C1C] bg-red-50 text-[#B91C1C] px-3 py-2 text-[12px]">
+                {resetErr}
+              </div>
+            )}
 
             {companyForm.is_test_mode ? (
               <div className="space-y-3">
@@ -873,6 +889,12 @@ export function SettingsPage() {
             <div className="pb-2 border-b border-[#E2E8F0]">
               <h2 className="font-bold text-[14px] text-slate-900">Nazorat va xavfsizlik qoidalari</h2>
             </div>
+
+            {companyErr && (
+              <div role="alert" className="rounded-[5px] border border-red-300 bg-red-50 text-red-800 px-3 py-2 text-[12px]">
+                {companyErr}
+              </div>
+            )}
 
             <div className="divide-y divide-[#E2E8F0]">
               <label className="py-2.5 flex items-center justify-between gap-4 cursor-pointer">
@@ -1036,6 +1058,7 @@ export function SettingsPage() {
             </div>
           </div>
         </div>
+        )
       )}
     </div>
   );

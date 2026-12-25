@@ -70,10 +70,10 @@ export function SearchableSelect({
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const minW = Math.max(rect.width, 240);
-    const left = Math.min(rect.left, Math.max(8, window.innerWidth - minW - 8));
+    const minW = Math.min(Math.max(rect.width, 240), Math.max(200, window.innerWidth - 16));
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - minW - 8));
     const spaceBelow = window.innerHeight - rect.bottom;
-    const estHeight = 250;
+    const estHeight = menuRef.current?.offsetHeight || 284;
     const top =
       spaceBelow >= estHeight || spaceBelow >= rect.top
         ? rect.bottom + 2
@@ -84,14 +84,16 @@ export function SearchableSelect({
   useLayoutEffect(() => {
     if (!open) return;
     updatePosition();
+    const raf = requestAnimationFrame(updatePosition);
     const onScrollOrResize = () => updatePosition();
     window.addEventListener("scroll", onScrollOrResize, true);
     window.addEventListener("resize", onScrollOrResize);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener("scroll", onScrollOrResize, true);
       window.removeEventListener("resize", onScrollOrResize);
     };
-  }, [open]);
+  }, [open, renderedItems.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,11 +141,10 @@ export function SearchableSelect({
         id={id}
         type="button"
         disabled={disabled}
-        role="combobox"
+        role={!open ? "combobox" : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
-        aria-activedescendant={open && renderedItems[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined}
         aria-label={ariaLabel}
         onClick={() => !disabled && setOpen((o) => !o)}
         onKeyDown={(e) => {
@@ -153,7 +154,7 @@ export function SearchableSelect({
             setOpen(true);
           }
         }}
-        className={`${triggerClass} ${value && emptyLabel !== undefined ? "pr-6" : ""}`}
+        className={`${triggerClass} ${value && emptyLabel !== undefined ? "pr-8" : ""}`}
       >
         <span className={`truncate ${selectedOption ? "text-slate-900" : "text-slate-500"}`}>
           {selectedOption ? selectedOption.label : emptyLabel ?? placeholder}
@@ -165,8 +166,11 @@ export function SearchableSelect({
         <button
           type="button"
           aria-label={`${ariaLabel ?? "Tanlov"} ni tozalash`}
-          onClick={() => onChange("")}
-          className="absolute right-6 p-0.5 rounded hover:bg-slate-200 text-slate-500"
+          onClick={() => {
+            onChange("");
+            triggerRef.current?.focus();
+          }}
+          className="absolute right-6 min-w-[24px] min-h-[24px] flex items-center justify-center rounded hover:bg-slate-200 text-slate-500"
         >
           <X className="w-3 h-3" aria-hidden="true" />
         </button>
@@ -183,6 +187,14 @@ export function SearchableSelect({
               width: coords.width,
               zIndex: 9999,
             }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setOpen(false);
+                triggerRef.current?.focus();
+              }
+            }}
             className="bg-white border border-[#94A3B8] rounded-[3px] shadow-lg overflow-hidden"
           >
             <div className="p-1.5 border-b border-[#E2E8F0] bg-[#F8FAFC] flex items-center gap-1.5">
@@ -192,6 +204,10 @@ export function SearchableSelect({
                 id={`${listboxId}-search`}
                 name="select_search"
                 type="text"
+                role="combobox"
+                aria-expanded={open}
+                aria-controls={listboxId}
+                aria-activedescendant={renderedItems[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -209,6 +225,7 @@ export function SearchableSelect({
                     if (renderedItems[activeIdx]) commit(renderedItems[activeIdx].value);
                   } else if (e.key === "Escape") {
                     e.preventDefault();
+                    e.stopPropagation();
                     setOpen(false);
                     triggerRef.current?.focus();
                   } else if (e.key === "F4" && onCreateNew) {
@@ -218,10 +235,10 @@ export function SearchableSelect({
                     onCreateNew(q);
                   } else if (e.key === "Tab") {
                     setOpen(false);
+                    triggerRef.current?.focus();
                   }
                 }}
                 aria-label={`${ariaLabel ?? "Ro'yxat"} ichidan qidirish`}
-                aria-activedescendant={renderedItems[activeIdx] ? `${listboxId}-opt-${activeIdx}` : undefined}
                 placeholder={searchPlaceholder}
                 className="w-full text-[12px] bg-white border border-[#CBD5E1] rounded px-2 py-1 focus:outline-none focus:border-[#107C41]"
               />
@@ -249,7 +266,7 @@ export function SearchableSelect({
                       aria-selected={isSelected}
                       onMouseEnter={() => setActiveIdx(idx)}
                       onClick={() => commit(opt.value)}
-                      className={`w-full text-left px-2.5 py-1 flex items-center justify-between gap-2 transition-none ${
+                      className={`w-full text-left px-2.5 py-2 md:py-1 flex items-center justify-between gap-2 transition-none ${
                         isActive
                           ? "bg-amber-50 text-slate-900 font-medium"
                           : isSelected

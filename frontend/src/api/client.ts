@@ -37,6 +37,7 @@ apiClient.interceptors.response.use(
     const isAuthPath = original?.url?.includes("/auth/login/") || original?.url?.includes("/auth/refresh/");
     if (error.response?.status === 401 && original && !original._retry && !isAuthPath) {
       if (isRefreshing) {
+        original._retry = true;
         return new Promise((resolve, reject) => {
           pendingQueue.push((newToken) => {
             if (!newToken) return reject(error);
@@ -54,7 +55,10 @@ apiClient.interceptors.response.use(
           {},
           { timeout: 10_000, withCredentials: true }
         );
-        const newAccess: string = res.data.access;
+        const newAccess = res.data?.access;
+        if (typeof newAccess !== "string" || !newAccess) {
+          throw new Error("Refresh response missing access token");
+        }
         if (res.data.user) {
           useAuthStore.getState().setAuth(newAccess, res.data.user);
         } else {
@@ -92,7 +96,10 @@ export async function downloadReport(
       responseType: "blob",
       timeout: 60_000,
     });
-    const url = window.URL.createObjectURL(new Blob([res.data]));
+    const contentType = typeof res.headers?.["content-type"] === "string" ? res.headers["content-type"] : undefined;
+    const url = window.URL.createObjectURL(
+      contentType ? new Blob([res.data], { type: contentType }) : new Blob([res.data])
+    );
     const a = document.createElement("a");
     a.href = url;
     a.download = fallbackName;

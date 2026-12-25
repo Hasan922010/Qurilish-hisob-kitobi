@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Calculator, Pencil, Plus, Trash2 } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
 import { useAuthStore } from "../store/useAuthStore";
@@ -36,6 +37,20 @@ export function AdminPanelPage() {
   const [section, setSection] = useState<"projects" | "users" | "suppliers" | "materials" | "expense-types" | "brigades">("projects");
   const [modalMode, setModalMode] = useState<null | "project" | "user" | "category" | "material" | "supplier" | "expense-type" | "brigade">(null);
   const [err, setErr] = useState("");
+  const [confirmTarget, setConfirmTarget] = useState<{
+    title: string;
+    message: string;
+    danger?: boolean;
+    confirmLabel?: string;
+    run: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const modalAlert = err ? (
+    <div role="alert" className="md:col-span-2 rounded-[5px] border border-[#B91C1C] bg-red-50 text-[#B91C1C] px-3 py-2 text-[12px]">
+      {err}
+    </div>
+  ) : null;
 
   const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
     queryKey: ["projects"],
@@ -193,18 +208,20 @@ export function AdminPanelPage() {
     }
   };
 
-  const deleteProject = async (p: ConstructionProject) => {
-    if (!window.confirm(`"${p.name}" loyihasini o'chirasizmi?`)) return;
-    setErr("");
-    try {
-      await apiClient.delete(`/projects/${p.id}/`);
-      addToast("warning", "Loyiha o'chirildi!");
-      if (editingProjId === p.id) resetProjForm();
-      queryClient.invalidateQueries({ queryKey: ["projects"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-    } catch (error) {
-      setErr(extractErrorMessage(error));
-    }
+  const deleteProject = (p: ConstructionProject) => {
+    setConfirmTarget({
+      title: "Loyihani o'chirish",
+      message: `"${p.name}" loyihasini o'chirishni tasdiqlaysizmi?`,
+      confirmLabel: "Ha, o'chirish",
+      danger: true,
+      run: async () => {
+        await apiClient.delete(`/projects/${p.id}/`);
+        addToast("warning", "Loyiha o'chirildi!");
+        if (editingProjId === p.id) resetProjForm();
+        queryClient.invalidateQueries({ queryKey: ["projects"] });
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      },
+    });
   };
 
   const resetUserForm = () => {
@@ -250,17 +267,19 @@ export function AdminPanelPage() {
     }
   };
 
-  const toggleUserActive = async (u: User) => {
+  const toggleUserActive = (u: User) => {
     const actionLabel = u.is_active ? "faolsizlantirish" : "faollashtirish";
-    if (!window.confirm(`"${u.full_name || u.username}" hisobini ${actionLabel}ni tasdiqlaysizmi?`)) return;
-    setErr("");
-    try {
-      await apiClient.patch(`/auth/users/${u.id}/`, { is_active: !u.is_active });
-      addToast("success", u.is_active ? "Foydalanuvchi faolsizlantirildi!" : "Foydalanuvchi faollashtirildi!");
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-    } catch (error) {
-      setErr(extractErrorMessage(error));
-    }
+    setConfirmTarget({
+      title: u.is_active ? "Hisobni faolsizlantirish" : "Hisobni faollashtirish",
+      message: `"${u.full_name || u.username}" hisobini ${actionLabel}ni tasdiqlaysizmi?`,
+      confirmLabel: u.is_active ? "Faolsizlantirish" : "Faollashtirish",
+      danger: u.is_active,
+      run: async () => {
+        await apiClient.patch(`/auth/users/${u.id}/`, { is_active: !u.is_active });
+        addToast("success", u.is_active ? "Foydalanuvchi faolsizlantirildi!" : "Foydalanuvchi faollashtirildi!");
+        queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      },
+    });
   };
 
   const resetCatForm = () => {
@@ -297,18 +316,22 @@ export function AdminPanelPage() {
     }
   };
 
-  const deleteCategory = async (c: MaterialCategory) => {
-    if (!window.confirm(`"${c.name}" kategoriyasini o'chirasizmi?`)) return;
-    setErr("");
-    try {
-      await apiClient.delete(`/warehouse/categories/${c.id}/`);
-      addToast("warning", "Kategoriya o'chirildi!");
-      if (editingCatId === c.id) resetCatForm();
-      queryClient.invalidateQueries({ queryKey: ["categories"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-    } catch (error) {
-      setErr(extractErrorMessage(error));
-    }
+  const deleteCategory = (c: MaterialCategory) => {
+    setConfirmTarget({
+      title: "Kategoriyani o'chirish",
+      message: `"${c.name}" kategoriyasini o'chirishni tasdiqlaysizmi?`,
+      confirmLabel: "Ha, o'chirish",
+      danger: true,
+      run: async () => {
+        await apiClient.delete(`/warehouse/categories/${c.id}/`);
+        addToast("warning", "Kategoriya o'chirildi!");
+        if (editingCatId === c.id) resetCatForm();
+        queryClient.invalidateQueries({ queryKey: ["categories"] });
+        queryClient.invalidateQueries({ queryKey: ["materials"] });
+        queryClient.invalidateQueries({ queryKey: ["category-summary"] });
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      },
+    });
   };
 
   const resetMatForm = () => {
@@ -406,17 +429,19 @@ export function AdminPanelPage() {
     }
   };
 
-  const deleteMaterial = async (m: Material) => {
-    if (!window.confirm(`"${m.name}" mahsulotini o'chirasizmi?`)) return;
-    setErr("");
-    try {
-      await apiClient.delete(`/warehouse/materials/${m.id}/`);
-      addToast("warning", "Mahsulot o'chirildi!");
-      if (editingMatId === m.id) resetMatForm();
-      queryClient.invalidateQueries({ queryKey: ["materials"] });
-    } catch (error) {
-      setErr(extractErrorMessage(error));
-    }
+  const deleteMaterial = (m: Material) => {
+    setConfirmTarget({
+      title: "Mahsulotni o'chirish",
+      message: `"${m.name}" mahsulotini o'chirishni tasdiqlaysizmi?`,
+      confirmLabel: "Ha, o'chirish",
+      danger: true,
+      run: async () => {
+        await apiClient.delete(`/warehouse/materials/${m.id}/`);
+        addToast("warning", "Mahsulot o'chirildi!");
+        if (editingMatId === m.id) resetMatForm();
+        queryClient.invalidateQueries({ queryKey: ["materials"] });
+      },
+    });
   };
 
   const resetSupForm = () => {
@@ -443,17 +468,19 @@ export function AdminPanelPage() {
     }
   };
 
-  const deleteSupplier = async (s: Supplier) => {
-    if (!window.confirm(`"${s.name}" yetkazib beruvchisini o'chirasizmi?`)) return;
-    setErr("");
-    try {
-      await apiClient.delete(`/warehouse/suppliers/${s.id}/`);
-      addToast("warning", "Yetkazib beruvchi o'chirildi!");
-      if (editingSupId === s.id) resetSupForm();
-      queryClient.invalidateQueries({ queryKey: ["suppliers"] });
-    } catch (error) {
-      setErr(extractErrorMessage(error));
-    }
+  const deleteSupplier = (s: Supplier) => {
+    setConfirmTarget({
+      title: "Yetkazib beruvchini o'chirish",
+      message: `"${s.name}" yetkazib beruvchisini o'chirishni tasdiqlaysizmi?`,
+      confirmLabel: "Ha, o'chirish",
+      danger: true,
+      run: async () => {
+        await apiClient.delete(`/warehouse/suppliers/${s.id}/`);
+        addToast("warning", "Yetkazib beruvchi o'chirildi!");
+        if (editingSupId === s.id) resetSupForm();
+        queryClient.invalidateQueries({ queryKey: ["suppliers"] });
+      },
+    });
   };
 
   const resetExpTypeForm = () => {
@@ -490,17 +517,19 @@ export function AdminPanelPage() {
     }
   };
 
-  const deleteExpenseType = async (et: ExpenseType) => {
-    if (!window.confirm(`"${et.name}" xarajat turini o'chirasizmi?`)) return;
-    setErr("");
-    try {
-      await apiClient.delete(`/finance/expense-types/${et.id}/`);
-      addToast("warning", "Xarajat turi o'chirildi!");
-      if (editingExpTypeId === et.id) resetExpTypeForm();
-      queryClient.invalidateQueries({ queryKey: ["expense-types"] });
-    } catch (error) {
-      setErr(extractErrorMessage(error));
-    }
+  const deleteExpenseType = (et: ExpenseType) => {
+    setConfirmTarget({
+      title: "Xarajat turini o'chirish",
+      message: `"${et.name}" xarajat turini o'chirishni tasdiqlaysizmi?`,
+      confirmLabel: "Ha, o'chirish",
+      danger: true,
+      run: async () => {
+        await apiClient.delete(`/finance/expense-types/${et.id}/`);
+        addToast("warning", "Xarajat turi o'chirildi!");
+        if (editingExpTypeId === et.id) resetExpTypeForm();
+        queryClient.invalidateQueries({ queryKey: ["expense-types"] });
+      },
+    });
   };
 
   const projects = projectsData?.results ?? [];
@@ -548,17 +577,19 @@ export function AdminPanelPage() {
     }
   };
 
-  const deleteBrigade = async (b: Brigade) => {
-    if (!window.confirm(`"${b.name}" brigadasini o'chirasizmi?`)) return;
-    setErr("");
-    try {
-      await apiClient.delete(`/finance/brigades/${b.id}/`);
-      addToast("warning", "Brigada o'chirildi!");
-      if (editingBrigadeId === b.id) resetBrigadeForm();
-      queryClient.invalidateQueries();
-    } catch (error) {
-      setErr(extractErrorMessage(error));
-    }
+  const deleteBrigade = (b: Brigade) => {
+    setConfirmTarget({
+      title: "Brigadani o'chirish",
+      message: `"${b.name}" brigadasini o'chirishni tasdiqlaysizmi?`,
+      confirmLabel: "Ha, o'chirish",
+      danger: true,
+      run: async () => {
+        await apiClient.delete(`/finance/brigades/${b.id}/`);
+        addToast("warning", "Brigada o'chirildi!");
+        if (editingBrigadeId === b.id) resetBrigadeForm();
+        queryClient.invalidateQueries();
+      },
+    });
   };
 
   const openNewForSection = () => {
@@ -593,65 +624,35 @@ export function AdminPanelPage() {
           Superadmin Boshqaruvi — Loyihalar va Foydalanuvchilar
         </h1>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Boshqaruv bo'limlari">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === "projects"}
-            onClick={() => setSection("projects")}
-            className={section === "projects" ? "excel-btn-primary" : "excel-btn-secondary"}
-          >
-            Loyihalar ({projects.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === "users"}
-            onClick={() => setSection("users")}
-            className={section === "users" ? "excel-btn-primary" : "excel-btn-secondary"}
-          >
-            Foydalanuvchilar ({users.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === "suppliers"}
-            onClick={() => setSection("suppliers")}
-            className={section === "suppliers" ? "excel-btn-primary" : "excel-btn-secondary"}
-          >
-            Yetkazib beruvchilar ({suppliers.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === "materials"}
-            onClick={() => setSection("materials")}
-            className={section === "materials" ? "excel-btn-primary" : "excel-btn-secondary"}
-          >
-            Materiallar ({matList.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === "expense-types"}
-            onClick={() => setSection("expense-types")}
-            className={section === "expense-types" ? "excel-btn-primary" : "excel-btn-secondary"}
-          >
-            Xarajat turlari ({expTypeList.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === "brigades"}
-            onClick={() => setSection("brigades")}
-            className={section === "brigades" ? "excel-btn-primary" : "excel-btn-secondary"}
-          >
-            Brigadalar ({brigadeList.length})
-          </button>
+          {(
+            [
+              ["projects", `Loyihalar (${projects.length})`],
+              ["users", `Foydalanuvchilar (${users.length})`],
+              ["suppliers", `Yetkazib beruvchilar (${suppliers.length})`],
+              ["materials", `Materiallar (${matList.length})`],
+              ["expense-types", `Xarajat turlari (${expTypeList.length})`],
+              ["brigades", `Brigadalar (${brigadeList.length})`],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={section === key}
+              onClick={() => {
+                setErr("");
+                setSection(key);
+              }}
+              className={section === key ? "excel-btn-primary" : "excel-btn-secondary"}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {err && (
-        <div className="border border-[#B91C1C] bg-red-50 text-[#B91C1C] px-3 py-2 text-[12px]">
+      {err && modalMode === null && (
+        <div role="alert" className="border border-[#B91C1C] bg-red-50 text-[#B91C1C] px-3 py-2 text-[12px]">
           {err}
         </div>
       )}
@@ -660,13 +661,14 @@ export function AdminPanelPage() {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[12px] text-slate-600">Tahrirlash uchun qatorni ikki marta bosing · Yangi: Insert</span>
-            <button type="button" onClick={() => { resetProjForm(); setModalMode("project"); }} className="excel-btn-primary">
+            <button type="button" onClick={() => { setErr(""); resetProjForm(); setModalMode("project"); }} className="excel-btn-primary">
               <Plus className="w-4 h-4" />
               <span>Yangi loyiha</span>
             </button>
           </div>
-          <FormaModal open={modalMode === "project"} title={editingProjId ? "Loyihani tahrirlash" : "Yangi qurilish loyihasi"} onClose={resetProjForm}>
+          <FormaModal open={modalMode === "project"} title={editingProjId ? "Loyihani tahrirlash" : "Yangi qurilish loyihasi"} onClose={() => { setErr(""); resetProjForm(); }}>
           <form onSubmit={createProject} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {modalAlert}
             <input
               id="admin-proj-name"
               name="proj_name"
@@ -754,7 +756,7 @@ export function AdminPanelPage() {
                 <option value="COMPLETED">Tugallangan</option>
               </select>
             )}
-            <div className={`flex items-center gap-1.5 ${editingProjId ? "md:col-span-4" : ""}`}>
+            <div className={`flex items-center gap-1.5 ${editingProjId ? "md:col-span-2" : ""}`}>
               <button type="submit" className="excel-btn-primary justify-center flex-1">
                 <Plus className="w-4 h-4" />
                 <span>{editingProjId ? "Saqlash" : "Loyiha qo'shish"}</span>
@@ -852,13 +854,14 @@ export function AdminPanelPage() {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[12px] text-slate-600">Tahrirlash uchun qatorni ikki marta bosing · Yangi: Insert</span>
-            <button type="button" onClick={() => { resetUserForm(); setModalMode("user"); }} className="excel-btn-primary">
+            <button type="button" onClick={() => { setErr(""); resetUserForm(); setModalMode("user"); }} className="excel-btn-primary">
               <Plus className="w-4 h-4" />
               <span>Yangi foydalanuvchi</span>
             </button>
           </div>
-          <FormaModal open={modalMode === "user"} title={editingUserId ? "Foydalanuvchini tahrirlash" : "Yangi foydalanuvchi"} onClose={resetUserForm}>
+          <FormaModal open={modalMode === "user"} title={editingUserId ? "Foydalanuvchini tahrirlash" : "Yangi foydalanuvchi"} onClose={() => { setErr(""); resetUserForm(); }}>
           <form onSubmit={createUser} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {modalAlert}
             <input
               id="admin-user-username"
               name="username"
@@ -930,7 +933,7 @@ export function AdminPanelPage() {
               )}
             </div>
             {userForm.role === "PROJECT_MANAGER" && (
-              <div className="md:col-span-3 flex flex-wrap gap-3 pt-1">
+              <div className="md:col-span-2 flex flex-wrap gap-3 pt-1">
                 <span className="text-[12px] font-semibold">Biriktirilgan loyihalar:</span>
                 {projects.map((p) => (
                   <label key={p.id} className="inline-flex items-center gap-1 text-[12px]">
@@ -1046,8 +1049,9 @@ export function AdminPanelPage() {
               </button>
             </div>
           </div>
-          <FormaModal open={modalMode === "category"} title={editingCatId ? "Kategoriyani tahrirlash" : "Yangi material kategoriyasi"} onClose={resetCatForm}>
+          <FormaModal open={modalMode === "category"} title={editingCatId ? "Kategoriyani tahrirlash" : "Yangi material kategoriyasi"} onClose={() => { setErr(""); resetCatForm(); }}>
           <form onSubmit={createCategory} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {modalAlert}
             <input
               id="admin-cat-code"
               name="cat_code"
@@ -1168,8 +1172,9 @@ export function AdminPanelPage() {
             </table>
           </div>
 
-          <FormaModal open={modalMode === "material"} title={editingMatId ? "Mahsulotni tahrirlash" : "Yangi mahsulot qo'shish"} onClose={resetMatForm}>
+          <FormaModal open={modalMode === "material"} title={editingMatId ? "Mahsulotni tahrirlash" : "Yangi mahsulot qo'shish"} onClose={() => { setErr(""); resetMatForm(); }}>
           <form onSubmit={createMaterial} className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-end">
+            {modalAlert}
             <div>
               <label htmlFor="admin-mat-category" className="block text-[11px] font-semibold text-slate-700 mb-1">
                 Kategoriya *
@@ -1349,7 +1354,7 @@ export function AdminPanelPage() {
             </div>
 
             {/* Aqlli kub/tonna hisoblagich */}
-            <div className="md:col-span-4 mt-1 rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="md:col-span-2 mt-1 rounded-[5px] border border-[#CBD5E1] bg-[#F8FAFC] p-2.5 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[#107C41]">
                   <Calculator className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1579,13 +1584,14 @@ export function AdminPanelPage() {
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-[12px] text-slate-600">Tahrirlash uchun qatorni ikki marta bosing · Yangi: Insert</span>
-            <button type="button" onClick={() => { resetSupForm(); setModalMode("supplier"); }} className="excel-btn-primary">
+            <button type="button" onClick={() => { setErr(""); resetSupForm(); setModalMode("supplier"); }} className="excel-btn-primary">
               <Plus className="w-4 h-4" />
               <span>Yangi yetkazib beruvchi</span>
             </button>
           </div>
-          <FormaModal open={modalMode === "supplier"} title={editingSupId ? "Yetkazib beruvchini tahrirlash" : "Yangi yetkazib beruvchi"} onClose={resetSupForm}>
+          <FormaModal open={modalMode === "supplier"} title={editingSupId ? "Yetkazib beruvchini tahrirlash" : "Yangi yetkazib beruvchi"} onClose={() => { setErr(""); resetSupForm(); }}>
           <form onSubmit={createSupplier} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {modalAlert}
             <input
               id="admin-sup-name"
               name="sup_name"
@@ -1723,8 +1729,9 @@ export function AdminPanelPage() {
               <span>Yangi xarajat turi</span>
             </button>
           </div>
-          <FormaModal open={modalMode === "expense-type"} title={editingExpTypeId ? "Xarajat turini tahrirlash" : "Yangi xarajat turi"} onClose={resetExpTypeForm}>
+          <FormaModal open={modalMode === "expense-type"} title={editingExpTypeId ? "Xarajat turini tahrirlash" : "Yangi xarajat turi"} onClose={() => { setErr(""); resetExpTypeForm(); }}>
           <form onSubmit={saveExpenseType} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {modalAlert}
             <input
               id="admin-exptype-code"
               name="exptype_code"
@@ -1856,54 +1863,85 @@ export function AdminPanelPage() {
           <FormaModal
             open={modalMode === "brigade"}
             title={editingBrigadeId ? "Brigadani tahrirlash (Nomini o'zgartirish)" : "Yangi ustalar brigadasi"}
-            onClose={resetBrigadeForm}
+            onClose={() => { setErr(""); resetBrigadeForm(); }}
           >
             <form onSubmit={saveBrigade} className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              <select
-                aria-label="Brigada loyihasi"
-                value={brigadeForm.project}
-                onChange={(e) => setBrigadeForm({ ...brigadeForm, project: e.target.value })}
-                className="excel-input bg-white md:col-span-2"
-              >
-                <option value="">Barcha loyihalar (Umumiy)</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={String(p.id)}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                aria-label="Brigada nomi"
-                required
-                placeholder="Brigada nomi *"
-                value={brigadeForm.name}
-                onChange={(e) => setBrigadeForm({ ...brigadeForm, name: e.target.value })}
-                className="excel-input"
-              />
-              <input
-                aria-label="Yo'nalishi"
-                placeholder="Yo'nalishi (Suvoq, G'isht...)"
-                value={brigadeForm.specialty}
-                onChange={(e) => setBrigadeForm({ ...brigadeForm, specialty: e.target.value })}
-                className="excel-input"
-              />
-              <input
-                aria-label="Brigadir F.I.Sh"
-                placeholder="Brigadir F.I.Sh"
-                value={brigadeForm.leader_name}
-                onChange={(e) => setBrigadeForm({ ...brigadeForm, leader_name: e.target.value })}
-                className="excel-input"
-              />
-              <NumericInput
-                aria-label="Telefon"
-                mode="phone"
-                placeholder="+998 90 123 45 67"
-                value={brigadeForm.phone}
-                onValueChange={(v) => setBrigadeForm({ ...brigadeForm, phone: v })}
-                className="excel-input"
-              />
+              {modalAlert}
+              <div className="md:col-span-2">
+                <label htmlFor="admin-brigade-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Loyiha
+                </label>
+                <select
+                  id="admin-brigade-project"
+                  name="brigade_project"
+                  value={brigadeForm.project}
+                  onChange={(e) => setBrigadeForm({ ...brigadeForm, project: e.target.value })}
+                  className="excel-input bg-white w-full"
+                >
+                  <option value="">Barcha loyihalar (Umumiy)</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="admin-brigade-name" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Brigada nomi *
+                </label>
+                <input
+                  id="admin-brigade-name"
+                  name="brigade_name"
+                  required
+                  placeholder="Brigada nomi *"
+                  value={brigadeForm.name}
+                  onChange={(e) => setBrigadeForm({ ...brigadeForm, name: e.target.value })}
+                  className="excel-input w-full"
+                />
+              </div>
+              <div>
+                <label htmlFor="admin-brigade-spec" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Yo&apos;nalishi
+                </label>
+                <input
+                  id="admin-brigade-spec"
+                  name="brigade_specialty"
+                  placeholder="Yo'nalishi (Suvoq, G'isht...)"
+                  value={brigadeForm.specialty}
+                  onChange={(e) => setBrigadeForm({ ...brigadeForm, specialty: e.target.value })}
+                  className="excel-input w-full"
+                />
+              </div>
+              <div>
+                <label htmlFor="admin-brigade-leader" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Brigadir F.I.Sh
+                </label>
+                <input
+                  id="admin-brigade-leader"
+                  name="brigade_leader"
+                  placeholder="Brigadir F.I.Sh"
+                  value={brigadeForm.leader_name}
+                  onChange={(e) => setBrigadeForm({ ...brigadeForm, leader_name: e.target.value })}
+                  className="excel-input w-full"
+                />
+              </div>
+              <div>
+                <label htmlFor="admin-brigade-phone" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Telefon
+                </label>
+                <NumericInput
+                  id="admin-brigade-phone"
+                  name="brigade_phone"
+                  mode="phone"
+                  placeholder="+998 90 123 45 67"
+                  value={brigadeForm.phone}
+                  onValueChange={(v) => setBrigadeForm({ ...brigadeForm, phone: v })}
+                  className="excel-input w-full"
+                />
+              </div>
               <div className="md:col-span-2 flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
-                <button type="button" onClick={resetBrigadeForm} className="excel-btn-secondary">
+                <button type="button" onClick={() => { setErr(""); resetBrigadeForm(); }} className="excel-btn-secondary">
                   Bekor
                 </button>
                 <button type="submit" className="excel-btn-primary">
@@ -1984,6 +2022,32 @@ export function AdminPanelPage() {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmTarget)}
+        title={confirmTarget?.title ?? ""}
+        message={confirmTarget?.message ?? ""}
+        confirmLabel={confirmTarget?.confirmLabel ?? "Tasdiqlash"}
+        danger={confirmTarget?.danger ?? true}
+        loading={confirmBusy}
+        onClose={() => {
+          if (!confirmBusy) setConfirmTarget(null);
+        }}
+        onConfirm={async () => {
+          if (!confirmTarget || confirmBusy) return;
+          setConfirmBusy(true);
+          setErr("");
+          try {
+            await confirmTarget.run();
+            setConfirmTarget(null);
+          } catch (error) {
+            setErr(extractErrorMessage(error));
+            setConfirmTarget(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -3,19 +3,20 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Banknote, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, Trash2, Users } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
+import { BrigadeEditModal, type BrigadeEditValue } from "../components/BrigadeEditModal";
 import { BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect, QuickCatalogModal } from "../components/CatalogSelect";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
-import { FormaModal, useInsertHotkey } from "../components/ListShell";
+import { useInsertHotkey } from "../components/ListShell";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
-import { NumericInput } from "../components/NumericInput";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { buildPeriod, periodFileSuffix, type PeriodValue } from "../utils/dateRange";
 import { formatMoney, paymentMethodLabel } from "../utils/format";
-import type { Brigade, ConstructionProject, Paginated, WorkerPayrollResponse } from "../types";
+import type { Brigade, WorkerPayrollResponse } from "../types";
 
 export function PayrollPage() {
   const navigate = useNavigate();
@@ -32,19 +33,21 @@ export function PayrollPage() {
   const [showCancelled, setShowCancelled] = useState(false);
   const [search, setSearch] = useState(() => searchParams.get("search") || "");
   const [ordering, setOrdering] = useState("");
-  const [page, setPage] = useState(1);
+  const [pageState, setPageState] = useState({ project: selectedProjectId, page: 1 });
+  const page = pageState.project === selectedProjectId ? pageState.page : 1;
+  const setPage = (next: number) => setPageState({ project: selectedProjectId, page: next });
   const [cancelTarget, setCancelTarget] = useState<{ id: number; name: string } | null>(null);
   const [cancelError, setCancelError] = useState("");
   const [createBrigadeOpen, setCreateBrigadeOpen] = useState(false);
-  const [editingBrigade, setEditingBrigade] = useState<Brigade | null>(null);
-  const [brigadeEditErr, setBrigadeEditErr] = useState("");
+  const [editingBrigade, setEditingBrigade] = useState<BrigadeEditValue | null>(null);
+  const [deleteBrigadeTarget, setDeleteBrigadeTarget] = useState<{ id: number; name: string } | null>(null);
   const [payTarget, setPayTarget] = useState<BrigadePayTarget | null>(null);
 
   useEffect(() => {
     const qBr = searchParams.get("brigade") || "";
     const qSearch = searchParams.get("search") || "";
-    if (qBr) setBrigadeId(qBr);
-    if (qSearch) setSearch(qSearch);
+    setBrigadeId(qBr);
+    setSearch(qSearch);
   }, [searchParams]);
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
@@ -59,6 +62,7 @@ export function PayrollPage() {
   const selectBrigade = (nextId: string) => {
     setPage(1);
     setBrigadeId(nextId);
+    setSearch("");
     const next = new URLSearchParams(searchParams);
     if (nextId) next.set("brigade", nextId);
     else next.delete("brigade");
@@ -94,14 +98,8 @@ export function PayrollPage() {
     queryFn: async () =>
       (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
   });
-  const { data: projectsData } = useQuery<Paginated<ConstructionProject>>({
-    queryKey: ["projects"],
-    queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
-    enabled: Boolean(editingBrigade),
-  });
-  const projects = projectsData?.results ?? [];
 
-  const { data, isLoading } = useQuery<WorkerPayrollResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<WorkerPayrollResponse>({
     queryKey: [
       "worker-payroll",
       selectedProjectId,
@@ -132,28 +130,11 @@ export function PayrollPage() {
       ).data,
   });
 
-  const updateBrigadeMut = useMutation({
-    mutationFn: async (b: Brigade) =>
-      apiClient.patch(`/finance/brigades/${b.id}/`, {
-        project: b.project ?? null,
-        name: b.name.trim(),
-        specialty: b.specialty.trim(),
-        leader_name: b.leader_name.trim(),
-        phone: b.phone.trim(),
-      }),
-    onSuccess: () => {
-      setBrigadeEditErr("");
-      setEditingBrigade(null);
-      queryClient.invalidateQueries();
-      addToast("success", "Brigada ma'lumotlari yangilandi!");
-    },
-    onError: (err) => setBrigadeEditErr(extractErrorMessage(err)),
-  });
-
   const deleteBrigadeMut = useMutation({
     mutationFn: async (id: number) => apiClient.delete(`/finance/brigades/${id}/`),
     onSuccess: () => {
       if (brigadeId) selectBrigade("");
+      setDeleteBrigadeTarget(null);
       queryClient.invalidateQueries();
       addToast("warning", "Brigada ro'yxatdan o'chirildi.");
     },
@@ -429,10 +410,16 @@ export function PayrollPage() {
                         <button
                           type="button"
                           aria-label={`${b.name} ni tahrirlash`}
-                          onClick={() => {
-                            setBrigadeEditErr("");
-                            setEditingBrigade(brigadeObj);
-                          }}
+                          onClick={() =>
+                            setEditingBrigade({
+                              id: brigadeObj.id,
+                              project: brigadeObj.project ? String(brigadeObj.project) : "",
+                              name: brigadeObj.name,
+                              leader_name: brigadeObj.leader_name || "",
+                              phone: brigadeObj.phone || "",
+                              specialty: brigadeObj.specialty || "",
+                            })
+                          }
                           className="p-1 rounded border border-[#CBD5E1] bg-white text-slate-600 hover:bg-slate-100"
                           title="Nomini o'zgartirish"
                         >
@@ -442,11 +429,7 @@ export function PayrollPage() {
                           <button
                             type="button"
                             aria-label={`${b.name} ni o'chirish`}
-                            onClick={() => {
-                              if (window.confirm(`"${b.name}" brigadasini o'chirasizmi?`)) {
-                                deleteBrigadeMut.mutate(brigadeObj.id);
-                              }
-                            }}
+                            onClick={() => setDeleteBrigadeTarget({ id: brigadeObj.id, name: b.name })}
                             className="p-1 rounded border border-red-200 bg-white text-[#B91C1C] hover:bg-red-50"
                           >
                             <Trash2 className="w-3 h-3" aria-hidden="true" />
@@ -517,6 +500,16 @@ export function PayrollPage() {
             </tr>
           </thead>
           <tbody>
+            {isError && (
+              <tr>
+                <td colSpan={canWrite ? 11 : 10} className="text-center py-6 text-red-700 bg-red-50">
+                  Ma&apos;lumotlarni yuklashda xatolik yuz berdi.{" "}
+                  <button type="button" onClick={() => refetch()} className="underline font-semibold ml-1">
+                    Qayta yuklash
+                  </button>
+                </td>
+              </tr>
+            )}
             {isLoading && (
               <tr>
                 <td colSpan={canWrite ? 11 : 10} className="text-center py-6 text-gray-500">
@@ -524,7 +517,7 @@ export function PayrollPage() {
                 </td>
               </tr>
             )}
-            {!isLoading && rows.length === 0 && (
+            {!isLoading && !isError && rows.length === 0 && (
               <tr>
                 <td colSpan={canWrite ? 11 : 10} className="text-center py-6 text-gray-500">
                   Ma&apos;lumot topilmadi
@@ -534,10 +527,11 @@ export function PayrollPage() {
             {rows.map((r, idx) => (
               <tr
                 key={r.id}
-                onDoubleClick={() =>
-                  navigate(`/operator-desk?tab=payroll&${r.doc_group ? `doc_group=${r.doc_group}` : `doc=${r.id}`}`)
-                }
-                className={`cursor-pointer ${r.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
+                onDoubleClick={() => {
+                  if (!canWrite) return;
+                  navigate(`/operator-desk?tab=payroll&${r.doc_group ? `doc_group=${r.doc_group}` : `doc=${r.id}`}`);
+                }}
+                className={`${canWrite ? "cursor-pointer " : ""}${r.is_cancelled ? "opacity-55 line-through bg-red-50/40" : ""}`}
               >
                 <td className="excel-row-num">{(page - 1) * 50 + idx + 1}</td>
                 <td className="tabular-nums">
@@ -627,96 +621,24 @@ export function PayrollPage() {
         />
       )}
 
-      <FormaModal
-        open={Boolean(editingBrigade)}
-        title="Brigadani tahrirlash"
+      <BrigadeEditModal
+        value={editingBrigade}
+        idPrefix="eb"
+        onChange={setEditingBrigade}
         onClose={() => setEditingBrigade(null)}
-        maxWidthClass="max-w-md"
-      >
-        {editingBrigade && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setBrigadeEditErr("");
-              updateBrigadeMut.mutate(editingBrigade);
-            }}
-            className="space-y-3"
-          >
-            {brigadeEditErr && (
-              <div role="alert" className="px-3 py-2 rounded bg-red-50 border border-red-200 text-red-700 text-[12px]">
-                {brigadeEditErr}
-              </div>
-            )}
-            <div>
-              <label htmlFor="eb-project" className="block text-[12px] font-semibold text-slate-700 mb-1">Loyiha</label>
-              <select
-                id="eb-project"
-                value={editingBrigade.project ? String(editingBrigade.project) : ""}
-                onChange={(e) =>
-                  setEditingBrigade({
-                    ...editingBrigade,
-                    project: e.target.value ? Number(e.target.value) : null,
-                  })
-                }
-                className="excel-input w-full bg-white"
-              >
-                <option value="">Barcha loyihalar (Umumiy)</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={String(p.id)}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="eb-name" className="block text-[12px] font-semibold text-slate-700 mb-1">Brigada nomi *</label>
-              <input
-                id="eb-name"
-                required
-                value={editingBrigade.name}
-                onChange={(e) => setEditingBrigade({ ...editingBrigade, name: e.target.value })}
-                className="excel-input w-full"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <div>
-                <label htmlFor="eb-spec" className="block text-[12px] font-semibold text-slate-700 mb-1">Yo&apos;nalishi</label>
-                <input
-                  id="eb-spec"
-                  value={editingBrigade.specialty}
-                  onChange={(e) => setEditingBrigade({ ...editingBrigade, specialty: e.target.value })}
-                  className="excel-input w-full"
-                />
-              </div>
-              <div>
-                <label htmlFor="eb-phone" className="block text-[12px] font-semibold text-slate-700 mb-1">Telefon</label>
-                <NumericInput
-                  id="eb-phone"
-                  mode="phone"
-                  value={editingBrigade.phone}
-                  onValueChange={(v) => setEditingBrigade({ ...editingBrigade, phone: v })}
-                  className="excel-input w-full"
-                />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="eb-leader" className="block text-[12px] font-semibold text-slate-700 mb-1">Brigadir F.I.Sh</label>
-              <input
-                id="eb-leader"
-                value={editingBrigade.leader_name}
-                onChange={(e) => setEditingBrigade({ ...editingBrigade, leader_name: e.target.value })}
-                className="excel-input w-full"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
-              <button type="button" onClick={() => setEditingBrigade(null)} className="excel-btn-secondary">Bekor qilish</button>
-              <button type="submit" disabled={updateBrigadeMut.isPending} className="excel-btn-primary">
-                {updateBrigadeMut.isPending ? "Saqlanmoqda..." : "Saqlash"}
-              </button>
-            </div>
-          </form>
-        )}
-      </FormaModal>
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteBrigadeTarget)}
+        title="Brigadani o'chirish"
+        message={deleteBrigadeTarget ? `"${deleteBrigadeTarget.name}" brigadasini o'chirishni tasdiqlaysizmi?` : ""}
+        confirmLabel="Ha, o'chirish"
+        loading={deleteBrigadeMut.isPending}
+        onClose={() => setDeleteBrigadeTarget(null)}
+        onConfirm={() => {
+          if (deleteBrigadeTarget) deleteBrigadeMut.mutate(deleteBrigadeTarget.id);
+        }}
+      />
     </div>
   );
 }

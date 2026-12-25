@@ -122,6 +122,7 @@ export const NumericInput: React.FC<NumericInputProps> = ({
     if (e.key === "Escape" && focusSnapshotRef.current !== null && focusSnapshotRef.current !== canonicalValue) {
       e.preventDefault();
       e.stopPropagation();
+      e.nativeEvent.stopImmediatePropagation?.();
       onValueChange(focusSnapshotRef.current);
       requestAnimationFrame(() => inputRef.current?.select());
       return;

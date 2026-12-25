@@ -34,8 +34,6 @@ type SubTab = "incomes" | "expenses" | "transfers" | "payments" | "returns" | "a
 
 export function MaterialCategoryPage() {
   const { code = "BETON" } = useParams();
-  const isFood = false;
-  const lockedCode = undefined;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
@@ -49,7 +47,6 @@ export function MaterialCategoryPage() {
   const matExportParams = { report: "material", category: code, project: selectedProjectId, date_from: dateFrom, date_to: dateTo };
   const matSuffix = periodFileSuffix(period);
   const [supplierId, setSupplierId] = useState("");
-  const [selectedMaterialId, setSelectedMaterialId] = useState<string>("");
   const [createMatOpen, setCreateMatOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
@@ -136,7 +133,6 @@ export function MaterialCategoryPage() {
   const baseParams = {
     page,
     category_code: code,
-    material: selectedMaterialId || undefined,
     project: selectedProjectId || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
@@ -146,7 +142,7 @@ export function MaterialCategoryPage() {
   };
 
   const { data: incomesData, isLoading: loadingIncomes } = useQuery<Paginated<MaterialIncome>>({
-    queryKey: ["material-incomes", code, selectedMaterialId, selectedProjectId, dateFrom, dateTo, supplierId, search, ordering, showCancelled, page],
+    queryKey: ["material-incomes", code, selectedProjectId, dateFrom, dateTo, supplierId, search, ordering, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/warehouse/incomes/", {
@@ -157,20 +153,19 @@ export function MaterialCategoryPage() {
   });
 
   const { data: expensesData } = useQuery<Paginated<MaterialExpense>>({
-    queryKey: ["material-expenses", code, selectedMaterialId, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
+    queryKey: ["material-expenses", code, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
     queryFn: async () => (await apiClient.get("/warehouse/expenses/", { params: baseParams })).data,
     enabled: tab === "expenses",
   });
 
   const { data: transfersData } = useQuery<Paginated<MaterialTransfer>>({
-    queryKey: ["material-transfers", code, selectedMaterialId, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
+    queryKey: ["material-transfers", code, selectedProjectId, dateFrom, dateTo, search, ordering, showCancelled, page],
     queryFn: async () =>
       (
         await apiClient.get("/warehouse/transfers/", {
           params: {
             page,
             category_code: code,
-            material: selectedMaterialId || undefined,
             project: selectedProjectId || undefined,
             date_from: dateFrom || undefined,
             date_to: dateTo || undefined,
@@ -201,6 +196,7 @@ export function MaterialCategoryPage() {
         await apiClient.get("/warehouse/returns/", {
           params: {
             page,
+            category_code: code,
             project: selectedProjectId || undefined,
             date_from: dateFrom || undefined,
             date_to: dateTo || undefined,
@@ -219,6 +215,7 @@ export function MaterialCategoryPage() {
         await apiClient.get("/warehouse/audits/", {
           params: {
             page,
+            category_code: code,
             project: selectedProjectId || undefined,
             date_from: dateFrom || undefined,
             date_to: dateTo || undefined,
@@ -298,21 +295,17 @@ export function MaterialCategoryPage() {
       <div className="surface-card p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2.5">
-            {!lockedCode && (
-              <button
-                type="button"
-                onClick={() => navigate("/materials")}
-                className="excel-btn-secondary"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Qurilish mahsulotlari</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => navigate("/materials")}
+              className="excel-btn-secondary"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Qurilish mahsulotlari</span>
+            </button>
             <div>
               <h1 className="text-[16px] font-bold text-gray-900">
-                {isFood
-                  ? "Oziq-ovqat — Kirim, Chiqim va Mahsulotlar Hisob-Kitobi"
-                  : `${summary?.category.name ?? code} — Ombor va Hisob-Kitob Jadvali`}
+                {`${summary?.category.name ?? code} — Ombor va Hisob-Kitob Jadvali`}
               </h1>
               <p className="text-[11px] text-gray-600">
                 O&apos;lchov birligi: <strong>{summary?.category.unit_label || "-"}</strong>
@@ -321,27 +314,22 @@ export function MaterialCategoryPage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            {!lockedCode && (
-              <select
-                id="mat-category-switcher"
-                name="category_switcher"
-                aria-label="Boshqa material kategoriyasiga o'tish"
-                value={code}
-                onChange={(e) => {
-                  setSelectedMaterialId("");
-                  navigate(`/materials/${e.target.value}`);
-                }}
-                className="excel-input text-[12px]"
-              >
-                {(categories ?? [])
-                  .filter((c) => c.code !== "FOOD")
-                  .map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
-            )}
+            <select
+              id="mat-category-switcher"
+              name="category_switcher"
+              aria-label="Boshqa material kategoriyasiga o'tish"
+              value={code}
+              onChange={(e) => navigate(`/materials/${e.target.value}`)}
+              className="excel-input text-[12px]"
+            >
+              {(categories ?? [])
+                .filter((c) => c.code !== "FOOD")
+                .map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
             {canWrite && (
               <>
                 <button
@@ -350,7 +338,7 @@ export function MaterialCategoryPage() {
                   className="excel-btn-secondary"
                 >
                   <Plus className="w-3.5 h-3.5 text-[#107C41]" aria-hidden="true" />
-                  <span>{isFood ? "Yangi mahsulot" : "Yangi tur"}</span>
+                  <span>Yangi tur</span>
                 </button>
                 <button
                   type="button"
@@ -372,11 +360,16 @@ export function MaterialCategoryPage() {
                   type="button"
                   onClick={() => {
                     setModalErr("");
-                    setRetForm((f) => ({
-                      ...f,
+                    setRetForm({
                       project: selectedProjectId ? String(selectedProjectId) : projectList[0] ? String(projectList[0].id) : "",
                       material: categoryMaterials[0] ? String(categoryMaterials[0].id) : "",
-                    }));
+                      supplier: "",
+                      quantity: "",
+                      unit_price_uzs: "",
+                      refund_method: "DEBT_REDUCTION",
+                      date: todayISO(),
+                      notes: "",
+                    });
                     setReturnOpen(true);
                   }}
                   className="excel-btn-secondary"
@@ -388,11 +381,13 @@ export function MaterialCategoryPage() {
                   type="button"
                   onClick={() => {
                     setModalErr("");
-                    setAuditForm((f) => ({
-                      ...f,
+                    setAuditForm({
                       project: selectedProjectId ? String(selectedProjectId) : projectList[0] ? String(projectList[0].id) : "",
                       material: categoryMaterials[0] ? String(categoryMaterials[0].id) : "",
-                    }));
+                      actual_quantity: "",
+                      date: todayISO(),
+                      notes: "",
+                    });
                     setAuditOpen(true);
                   }}
                   className="excel-btn-secondary"
@@ -1179,6 +1174,7 @@ export function MaterialCategoryPage() {
               <label className="block text-[11.5px] font-semibold mb-1">Qaytariladigan miqdor *</label>
               <NumericInput
                 mode="quantity"
+                min={0.01}
                 required
                 value={retForm.quantity}
                 onValueChange={(v) => setRetForm({ ...retForm, quantity: v })}
@@ -1225,7 +1221,7 @@ export function MaterialCategoryPage() {
               />
             </div>
           </div>
-          {modalErr && <div className="text-[12px] text-[#B91C1C]">{modalErr}</div>}
+          {modalErr && <div role="alert" className="text-[12px] text-[#B91C1C] bg-red-50 border border-red-200 rounded px-2.5 py-1.5">{modalErr}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setReturnOpen(false)} className="excel-btn-secondary">
               Bekor
@@ -1298,9 +1294,12 @@ export function MaterialCategoryPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold mb-1">Haqiqiy sanoq qoldig&apos;i *</label>
+              <label htmlFor="audit-actual-qty" className="block text-[11.5px] font-semibold mb-1">Haqiqiy sanoq qoldig&apos;i *</label>
               <NumericInput
+                id="audit-actual-qty"
+                name="actual_quantity"
                 mode="quantity"
+                min={0}
                 required
                 value={auditForm.actual_quantity}
                 onValueChange={(v) => setAuditForm({ ...auditForm, actual_quantity: v })}
@@ -1319,7 +1318,7 @@ export function MaterialCategoryPage() {
               />
             </div>
           </div>
-          {modalErr && <div className="text-[12px] text-[#B91C1C]">{modalErr}</div>}
+          {modalErr && <div role="alert" className="text-[12px] text-[#B91C1C] bg-red-50 border border-red-200 rounded px-2.5 py-1.5">{modalErr}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setAuditOpen(false)} className="excel-btn-secondary">
               Bekor

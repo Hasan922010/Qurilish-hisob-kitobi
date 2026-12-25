@@ -6,7 +6,7 @@ import { apiClient, extractErrorMessage } from "../api/client";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { todayISO } from "../utils/format";
-import { focusFirstFormField } from "./ListShell";
+import { focusFirstFormField, trapFocusOnTab } from "./ListShell";
 import { NumericInput } from "./NumericInput";
 import { SearchableSelect, type SelectOption } from "./SearchableSelect";
 import type { Brigade, ConstructionProject, ExpenseType, Material, MaterialCategory, Paginated, Supplier } from "../types";
@@ -164,7 +164,7 @@ export function QuickCatalogModal({
       secondary_per_unit: "",
       standard_length_m: "",
     });
-  }, [open, kind, initialName, defaultCategoryCode, categories, selectedProjectId]);
+  }, [open, kind, initialName, defaultCategoryCode, selectedProjectId]);
 
   useEffect(() => {
     if (!open || kind !== "material" || categories.length === 0) return;
@@ -184,8 +184,10 @@ export function QuickCatalogModal({
     });
   }, [open, kind, categories, defaultCategoryCode]);
 
+  const prevFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!open) return;
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
     const timer = window.setTimeout(() => {
       const formEl = modalRef.current?.querySelector<HTMLElement>("form") ?? null;
       focusFirstFormField(formEl);
@@ -195,12 +197,15 @@ export function QuickCatalogModal({
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current();
+        return;
       }
+      trapFocusOnTab(modalRef.current, e);
     };
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey, true);
+      if (prevFocusRef.current?.isConnected) prevFocusRef.current.focus();
     };
   }, [open]);
 
@@ -471,7 +476,9 @@ export function QuickCatalogModal({
                 </label>
                 <input
                   id={`${uid}-name`}
+                  name="name"
                   type="text"
+                  data-autofocus="true"
                   autoFocus
                   placeholder="Masalan: Ohangaron Sement Zavodi"
                   value={form.name}
@@ -665,7 +672,9 @@ export function QuickCatalogModal({
                 </label>
                 <input
                   id={`${uid}-name`}
+                  name="name"
                   type="text"
+                  data-autofocus="true"
                   autoFocus
                   placeholder="Masalan: Usta Baxtiyor brigadasi"
                   value={form.name}
@@ -725,7 +734,9 @@ export function QuickCatalogModal({
                 </label>
                 <input
                   id={`${uid}-name`}
+                  name="name"
                   type="text"
+                  data-autofocus="true"
                   autoFocus
                   placeholder="Masalan: Yoqilg'i / Benzin"
                   value={form.name}
@@ -805,7 +816,10 @@ export function CatalogSelect({
     if (options.some((o) => o.value === pendingSelect)) {
       onChange(pendingSelect);
       setPendingSelect(null);
+      return;
     }
+    const timer = window.setTimeout(() => setPendingSelect(null), 2000);
+    return () => window.clearTimeout(timer);
   }, [pendingSelect, options, onChange]);
 
   return (

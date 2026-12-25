@@ -33,6 +33,8 @@ describe("numericInput utilities", () => {
     assert.equal(normalizeNumericInput("500 000 so'm", "currency"), "500000");
     assert.equal(normalizeNumericInput("1,000", "currency"), "1000");
     assert.equal(normalizeNumericInput("25,500", "quantity"), "25500");
+    assert.equal(normalizeNumericInput("0,001", "quantity"), "0.001");
+    assert.equal(normalizeNumericInput("1,650", "factor"), "1.650");
     assert.equal(normalizeNumericInput("12 850,25 UZS", "rate"), "12850.25");
   });
 

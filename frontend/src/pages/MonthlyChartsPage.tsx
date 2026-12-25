@@ -1,26 +1,29 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Download, FileText } from "lucide-react";
 import { apiClient, downloadReport } from "../api/client";
 import { useUIStore } from "../store/useUIStore";
 import { formatMoney } from "../utils/format";
 import type { MonthlyChartsResponse } from "../types";
 
+function formatAxisMoney(v: number): string {
+  const abs = Math.abs(v);
+  if (abs >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}Mlrd`;
+  if (abs >= 1_000_000) return `${(v / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (abs >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
+  return String(v);
+}
+
 export function MonthlyChartsPage() {
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
-  const [year, setYear] = useState(new Date().getFullYear());
+  const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState(currentYear);
+  const yearOptions = Array.from(
+    new Set([year, ...Array.from({ length: 7 }, (_, i) => currentYear - 4 + i)])
+  ).sort((a, b) => a - b);
 
-  const { data, isLoading } = useQuery<MonthlyChartsResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<MonthlyChartsResponse>({
     queryKey: ["monthly-charts", year, selectedProjectId],
     queryFn: async () =>
       (
@@ -39,7 +42,7 @@ export function MonthlyChartsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="border border-[#D1D5DB] bg-[#F9FAFB] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="surface-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-[16px] font-bold text-gray-900">
           Oylik grafik — Kirim (Tushum) va Xarajatlar (Naqd / Shot)
         </h1>
@@ -52,7 +55,7 @@ export function MonthlyChartsPage() {
             aria-label="Yil tanlash"
             className="excel-input text-[12px]"
           >
-            {[year - 1, year, year + 1].map((y) => (
+            {yearOptions.map((y) => (
               <option key={y} value={y}>
                 {y}-yil
               </option>
@@ -65,7 +68,7 @@ export function MonthlyChartsPage() {
             }
             className="excel-btn-primary"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Excel</span>
           </button>
           <button
@@ -75,28 +78,38 @@ export function MonthlyChartsPage() {
             }
             className="excel-btn-secondary"
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
             <span>PDF</span>
           </button>
         </div>
       </div>
 
+      {isError && (
+        <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
+          <span>Oylik grafik ma&apos;lumotlarini yuklashda xatolik yuz berdi.</span>
+          <button type="button" onClick={() => refetch()} className="excel-btn-secondary text-[12px]">
+            Qayta yuklash
+          </button>
+        </div>
+      )}
+
       {/* Chart */}
-      <div className="border border-[#D1D5DB] bg-white p-3">
+      <div className="surface-card p-3">
         <div className="text-[13px] font-semibold text-gray-800 mb-2">
           {year}-yil oylar kesimidagi Tushum vs Xarajat (so&apos;m)
         </div>
         {isLoading ? (
-          <div className="h-72 flex items-center justify-center text-gray-500">Yuklanmoqda...</div>
+          <div role="status" className="h-72 flex items-center justify-center text-gray-500">Yuklanmoqda...</div>
         ) : (
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 10, right: 16, left: 16, bottom: 5 }}>
+              <BarChart data={chartData} margin={{ top: 10, right: 16, left: 4, bottom: 5 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                <XAxis dataKey="oy" tick={{ fontSize: 12 }} />
+                <XAxis dataKey="oy" tick={{ fontSize: 11 }} interval={0} />
                 <YAxis
+                  width={68}
                   tick={{ fontSize: 11 }}
-                  tickFormatter={(v: number) => `${(v / 1_000_000).toFixed(0)}M`}
+                  tickFormatter={formatAxisMoney}
                 />
                 <Tooltip formatter={(val: number) => `${formatMoney(val)} so'm`} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -110,7 +123,7 @@ export function MonthlyChartsPage() {
       </div>
 
       {/* Excel Monthly Summary Table */}
-      <div className="border border-[#D1D5DB] overflow-x-auto">
+      <div className="surface-card overflow-x-auto">
         <table className="excel-table">
           <thead>
             <tr>
@@ -153,7 +166,13 @@ export function MonthlyChartsPage() {
                 <td className="num-cell">{formatMoney(data.totals.cash_revenue_uzs)}</td>
                 <td className="num-cell">{formatMoney(data.totals.bank_revenue_uzs)}</td>
                 <td className="num-cell text-[#15803D]">{formatMoney(data.totals.total_revenue_uzs)}</td>
-                <td className="num-cell">{formatMoney(data.totals.net_uzs)}</td>
+                <td
+                  className={`num-cell font-bold ${
+                    Number(data.totals.net_uzs) >= 0 ? "text-[#15803D]" : "text-[#B91C1C]"
+                  }`}
+                >
+                  {formatMoney(data.totals.net_uzs)}
+                </td>
               </tr>
             </tfoot>
           )}

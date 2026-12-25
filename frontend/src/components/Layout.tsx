@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
   BookOpenCheck,
@@ -28,6 +28,7 @@ import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { useRealtimeDashboard } from "../hooks/useRealtimeDashboard";
 import { roleLabel } from "../utils/format";
+import { trapFocusOnTab } from "./ListShell";
 import { CatalogSelect } from "./CatalogSelect";
 import { CommandPalette, type QuickJumpItem } from "./CommandPalette";
 import { ToastStack } from "./ToastStack";
@@ -108,6 +109,7 @@ const ROUTE_TITLES: Record<string, string> = {
 
 export function Layout() {
   useRealtimeDashboard();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -147,7 +149,9 @@ export function Layout() {
       if (e.key === "Escape") {
         setMobileOpen(false);
         menuBtnRef.current?.focus();
+        return;
       }
+      trapFocusOnTab(drawerRef.current, e);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -248,6 +252,7 @@ export function Layout() {
       // Clear local session even if network fails
     }
     logout();
+    queryClient.clear();
     navigate("/login");
   };
 
@@ -269,7 +274,7 @@ export function Layout() {
             aria-hidden="true"
             width={26}
             height={26}
-            className="w-6.5 h-6.5 rounded-[5px] shrink-0 ring-1 ring-white/25"
+            className="w-7 h-7 rounded-[5px] shrink-0 ring-1 ring-white/25"
           />
           <div className="leading-tight min-w-0">
             <div className="font-bold text-[13.5px] tracking-tight truncate">{companyName}</div>
@@ -366,7 +371,13 @@ export function Layout() {
           aria-label="Asosiy menyu"
           className="fixed inset-0 z-40 lg:hidden flex"
         >
-          <div className="fixed inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
+          <div
+            className="fixed inset-0 bg-black/40"
+            onClick={() => {
+              setMobileOpen(false);
+              menuBtnRef.current?.focus();
+            }}
+          />
           <div className="relative z-50 h-full">{sidebarContent}</div>
         </div>
       )}
@@ -407,6 +418,15 @@ export function Layout() {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
+              aria-label="Tezkor o'tish va qidiruv"
+              className="md:hidden min-w-[38px] min-h-[38px] shrink-0 rounded-[4px] flex items-center justify-center border border-[#CBD5E1] bg-[#F8FAFC] text-slate-700"
+            >
+              <Search className="w-4 h-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
               className="hidden md:inline-flex items-center gap-2 px-2.5 py-1 rounded-[4px] border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-slate-100 text-[12px] text-slate-600"
               title="Tezkor o'tish (Ctrl+K)"
             >
@@ -424,10 +444,12 @@ export function Layout() {
                 type="button"
                 onClick={() => navigate(isSuperAdmin ? "/settings?tab=system" : "/settings")}
                 title="Sinov (Test) rejimi faol — tayyor bo'lgach Sozlanmalardan Real rejimga o'tkazing"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors"
+                aria-label="Sinov (Test) rejimi faol"
+                className="inline-flex items-center gap-1.5 px-2 md:px-2.5 py-1 rounded-[4px] text-[11px] font-semibold border border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100 transition-colors"
               >
                 <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
-                <span>Sinov rejimi</span>
+                <span className="hidden md:inline">Sinov rejimi</span>
+                <span className="md:hidden">Test</span>
               </button>
             )}
             {canWrite && (
@@ -456,9 +478,8 @@ export function Layout() {
 
         {/* 1C Open Windows Tab Strip */}
         {openTabs.length > 1 && (
-          <div
+          <nav
             className="hidden sm:flex items-end gap-1 px-3 lg:px-5 pt-1 bg-white border-b border-[#CBD5E1] overflow-x-auto"
-            role="navigation"
             aria-label="Ochiq oynalar"
           >
             {openTabs.map((t) => {
@@ -467,8 +488,9 @@ export function Layout() {
                 <div key={t.path} className={`window-tab ${active ? "window-tab-active" : ""}`}>
                   <button
                     type="button"
+                    aria-current={active ? "page" : undefined}
                     onClick={() => navigate(t.path)}
-                    className="focus:outline-none truncate max-w-[160px]"
+                    className="focus:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41] rounded truncate max-w-[160px]"
                   >
                     {t.label}
                   </button>
@@ -481,7 +503,7 @@ export function Layout() {
                         if (active) navigate(fallback);
                       }}
                       aria-label={`${t.label} oynasini yopish`}
-                      className="rounded p-0.5 hover:bg-slate-200 text-slate-500 hover:text-slate-800"
+                      className="rounded p-0.5 hover:bg-slate-200 text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107C41]"
                     >
                       <X className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -489,7 +511,7 @@ export function Layout() {
                 </div>
               );
             })}
-          </div>
+          </nav>
         )}
 
         <main id="main-content" tabIndex={-1} className="flex-1 p-3 lg:p-4 max-w-[1440px] w-full mx-auto focus:outline-none">
@@ -501,7 +523,7 @@ export function Layout() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         items={quickJumpItems}
-        onNavigate={(route) => navigate(route)}
+        onNavigate={navigate}
       />
       <ToastStack />
     </div>

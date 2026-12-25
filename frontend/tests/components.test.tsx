@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CancelModal } from "../src/components/CancelModal";
+import { BrigadeEditModal } from "../src/components/BrigadeEditModal";
 import { CommandPalette } from "../src/components/CommandPalette";
+import { ConfirmModal } from "../src/components/ConfirmModal";
 import { DatePeriodPicker } from "../src/components/DatePeriodPicker";
 import { DocPrintModal } from "../src/components/desk/DocPrintModal";
 import { ExcelSheetFrame } from "../src/components/desk/ExcelSheetFrame";
@@ -311,4 +313,81 @@ test("focusFirstFormField prioritizes data-autofocus and form inputs over header
   focusFirstFormField(withoutAutofocus);
   assert.equal(nameInput.focused, true);
   assert.equal(closeBtn.focused, false);
+});
+
+test("ConfirmModal and BrigadeEditModal render dialog semantics and accessible labels", () => {
+  assert.equal(
+    renderToStaticMarkup(
+      <ConfirmModal open={false} title="O'chirish" message="Ishonchingiz komilmi?" onClose={() => {}} onConfirm={() => {}} />
+    ),
+    ""
+  );
+  const confirmHtml = renderToStaticMarkup(
+    <ConfirmModal
+      open={true}
+      title="Brigadani o'chirish"
+      message="Ustalar 1 ni o'chirasizmi?"
+      confirmLabel="Ha, o'chirish"
+      onClose={() => {}}
+      onConfirm={() => {}}
+    />
+  );
+  assert.match(confirmHtml, /role="dialog"/);
+  assert.match(confirmHtml, /Brigadani o&#x27;chirish/);
+  assert.match(confirmHtml, /Ha, o&#x27;chirish/);
+
+  const qc = new QueryClient();
+  const editHtml = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <BrigadeEditModal
+        value={{
+          id: 9,
+          project: "",
+          name: "Suvoqchilar",
+          leader_name: "Ali",
+          phone: "998901112233",
+          specialty: "Suvoq",
+        }}
+        onChange={() => {}}
+        onClose={() => {}}
+      />
+    </QueryClientProvider>
+  );
+  assert.match(editHtml, /Brigadani tahrirlash/);
+  assert.match(editHtml, /value="Suvoqchilar"/);
+  assert.match(editHtml, /inputMode="tel"/i);
+});
+
+test("MaterialCardsGrid renders semantic link and remaining_secondary rather than total secondary_quantity", () => {
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <MaterialCardsGrid
+        items={[
+          {
+            kind: "material",
+            code: "ARMATURA",
+            title: "Armatura",
+            unit_label: "dona",
+            secondary_unit_label: "tonna",
+            total_quantity: "100.00",
+            total_meters: "0.00",
+            used_quantity: "60.00",
+            used_meters: "0.00",
+            remaining_quantity: "40.00",
+            remaining_meters: "0.00",
+            secondary_quantity: "10.00",
+            remaining_secondary: "4.00",
+            total_cost_uzs: "1000000.00",
+            paid_uzs: "1000000.00",
+            debt_uzs: "0.00",
+            size_specs: [],
+            route: "/materials/ARMATURA",
+          },
+        ]}
+      />
+    </MemoryRouter>
+  );
+  assert.match(html, /href="\/materials\/ARMATURA"/);
+  assert.match(html, /40 dona \(4 tonna\)/);
+  assert.doesNotMatch(html, /10 tonna/);
 });

@@ -24,7 +24,9 @@ function loadPrefs(): UIPreferences {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return DEFAULT_PREFS;
-    return { ...DEFAULT_PREFS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return DEFAULT_PREFS;
+    return { ...DEFAULT_PREFS, ...parsed };
   } catch {
     return DEFAULT_PREFS;
   }
@@ -56,9 +58,11 @@ interface UIState {
   removeToast: (id: string) => void;
   pushOpenTab: (path: string, label: string) => void;
   closeOpenTab: (path: string) => void;
+  resetSessionUI: () => void;
 }
 
 const initialPrefs = loadPrefs();
+const toastTimers = new Map<string, number>();
 
 export const useUIStore = create<UIState>((set) => ({
   selectedProjectId: null,
@@ -77,11 +81,20 @@ export const useUIStore = create<UIState>((set) => ({
   addToast: (type, text) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     set((s) => ({ toasts: [...s.toasts.slice(-4), { id, type, text }] }));
-    setTimeout(() => {
+    const tid = window.setTimeout(() => {
+      toastTimers.delete(id);
       set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
     }, 5000);
+    toastTimers.set(id, tid);
   },
-  removeToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+  removeToast: (id) => {
+    const tid = toastTimers.get(id);
+    if (tid !== undefined) {
+      window.clearTimeout(tid);
+      toastTimers.delete(id);
+    }
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+  },
   pushOpenTab: (path, label) =>
     set((s) => {
       const existing = s.openTabs.find((t) => t.path === path);
@@ -99,4 +112,14 @@ export const useUIStore = create<UIState>((set) => ({
     set((s) => ({
       openTabs: path === "/" ? s.openTabs : s.openTabs.filter((t) => t.path !== path),
     })),
+  resetSessionUI: () => {
+    toastTimers.forEach((tid) => window.clearTimeout(tid));
+    toastTimers.clear();
+    set({
+      selectedProjectId: null,
+      wsConnected: false,
+      toasts: [],
+      openTabs: [{ path: "/", label: "Asosiy panel" }],
+    });
+  },
 }));

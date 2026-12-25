@@ -20,8 +20,8 @@ export function MaterialsHubPage() {
 
   const canWrite = user?.role === "SUPERADMIN" || user?.role === "OPERATOR";
 
-  const { data, isLoading } = useQuery<DashboardResponse>({
-    queryKey: ["dashboard", selectedProjectId],
+  const { data, isLoading, isError, refetch } = useQuery<DashboardResponse>({
+    queryKey: ["dashboard", selectedProjectId, "", ""],
     queryFn: async () => {
       const params = selectedProjectId ? { project: selectedProjectId } : {};
       return (await apiClient.get("/finance/dashboard/", { params })).data;
@@ -133,6 +133,14 @@ export function MaterialsHubPage() {
       </div>
 
       {/* 4 Compact Totals Cells */}
+      {isError && (
+        <div role="alert" className="surface-card border-red-300 bg-red-50 text-red-800 px-3.5 py-2.5 text-[13px] flex items-center justify-between gap-2">
+          <span>Kategoriyalar ro&apos;yxatini yuklashda xatolik yuz berdi.</span>
+          <button type="button" onClick={() => refetch()} className="excel-btn-secondary text-[12px]">
+            Qayta yuklash
+          </button>
+        </div>
+      )}
       <div className="surface-card grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E2E8F0]">
         <div className="p-2.5">
           <div className="text-[11px] text-gray-600 uppercase">Kategoriyalar</div>

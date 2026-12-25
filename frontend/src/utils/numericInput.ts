@@ -25,7 +25,7 @@ export const NUMERIC_MODE_SPECS: Record<NumericInputMode, ModeSpec> = {
   },
   quantity: {
     allowDecimal: true,
-    maxDecimals: 2,
+    maxDecimals: 3,
     maxIntDigits: 16,
     groupThousands: true,
     inputMode: "decimal",
@@ -136,8 +136,8 @@ export function normalizeNumericInput(raw: string, mode: NumericInputMode): stri
     cleaned = cleaned.replace(/,/g, "");
   } else if (commaCount === 1) {
     const [before, after] = cleaned.split(",");
-    // A single comma followed by exactly 3 digits (e.g. pasted "1,000" or "25,500") is a thousands separator
-    if (before.length >= 1 && before.length <= 3 && after.length === 3) {
+    // A single comma followed by 3 digits is treated as a thousands separator except for conversion factors or 0,xxx decimals
+    if (mode !== "factor" && before !== "0" && before.length >= 1 && before.length <= 3 && after.length === 3) {
       cleaned = before + after;
     } else {
       cleaned = `${before}.${after}`;

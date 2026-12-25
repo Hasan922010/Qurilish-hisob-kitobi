@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calculator, Database, Pencil, Plus, Scale, Search, Trash2, X } from "lucide-react";
+import { Calculator, Database, Pencil, Plus, Scale, Search, Trash2 } from "lucide-react";
 import { apiClient, extractErrorMessage } from "../api/client";
 import { CatalogSelect, QuickCatalogModal } from "../components/CatalogSelect";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { FormaModal } from "../components/ListShell";
 import { NumericInput } from "../components/NumericInput";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
@@ -48,6 +50,7 @@ export function MaterialCalculatorPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editingMat, setEditingMat] = useState<Material | null>(null);
   const [editErr, setEditErr] = useState("");
+  const [confirmDeleteMat, setConfirmDeleteMat] = useState<Material | null>(null);
   const [editForm, setEditForm] = useState({
     category: "",
     name: "",
@@ -182,6 +185,8 @@ export function MaterialCalculatorPage() {
       setEditErr("");
       setEditingMat(null);
       queryClient.invalidateQueries({ queryKey: ["materials"] });
+      queryClient.invalidateQueries({ queryKey: ["category-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["desk-recent"] });
       addToast("success", "Material xususiyatlari yangilandi!");
     },
     onError: (err) => setEditErr(extractErrorMessage(err)),
@@ -189,8 +194,12 @@ export function MaterialCalculatorPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (mat: Material) => apiClient.delete(`/warehouse/materials/${mat.id}/`),
-    onSuccess: () => {
+    onSuccess: (_, mat) => {
+      if (selectedMatId === String(mat.id)) setSelectedMatId("");
+      setConfirmDeleteMat(null);
       queryClient.invalidateQueries({ queryKey: ["materials"] });
+      queryClient.invalidateQueries({ queryKey: ["category-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["desk-recent"] });
       addToast("warning", "Material o'chirildi!");
     },
     onError: (err) => addToast("error", extractErrorMessage(err)),
@@ -493,6 +502,17 @@ export function MaterialCalculatorPage() {
               </div>
             </div>
 
+            {!customResult &&
+              shape === "tube" &&
+              Number(lenMm) > 0 &&
+              Number(widMm) > 0 &&
+              Number(thkMm) > 0 &&
+              Number(wallMm) * 2 >= Math.min(Number(widMm), Number(thkMm)) && (
+                <div role="alert" className="rounded-[5px] border border-red-300 bg-red-50 px-3 py-2 text-[12px] text-red-800">
+                  Devor qalinligi ({wallMm} mm) profildagi eng kichik tomon yarmidan ({Math.min(Number(widMm), Number(thkMm)) / 2} mm) kichik bo&apos;lishi shart.
+                </div>
+              )}
+
             {customResult && (
               <>
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -668,11 +688,7 @@ export function MaterialCalculatorPage() {
                           <button
                             type="button"
                             aria-label={`${m.name} ni o'chirish`}
-                            onClick={() => {
-                              if (window.confirm(`"${m.name}" materialini o'chirasizmi?`)) {
-                                deleteMutation.mutate(m);
-                              }
-                            }}
+                            onClick={() => setConfirmDeleteMat(m)}
                             className="p-1 rounded border border-red-200 bg-white text-[#B91C1C] hover:bg-red-50"
                           >
                             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -704,45 +720,25 @@ export function MaterialCalculatorPage() {
         />
       )}
 
-      {editingMat && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setEditingMat(null);
+      <FormaModal
+        open={Boolean(editingMat)}
+        title="Materialni tahrirlash"
+        onClose={() => setEditingMat(null)}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setEditErr("");
+            updateMutation.mutate();
           }}
+          className="space-y-3"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="edit-mat-title"
-            className="surface-card w-full max-w-md bg-white shadow-xl overflow-hidden"
-          >
-            <div className="px-4 py-2.5 bg-[#107C41] text-white flex items-center justify-between gap-2">
-              <h2 id="edit-mat-title" className="text-[14px] font-bold">
-                Materialni tahrirlash
-              </h2>
-              <button
-                type="button"
-                aria-label="Oynani yopish"
-                onClick={() => setEditingMat(null)}
-                className="p-1 rounded hover:bg-white/15"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
+          {editErr && (
+            <div role="alert" className="px-3 py-2 rounded bg-red-50 border border-red-200 text-red-700 text-[12px]">
+              {editErr}
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setEditErr("");
-                updateMutation.mutate();
-              }}
-              className="p-4 space-y-3"
-            >
-              {editErr && (
-                <div role="alert" className="px-3 py-2 rounded bg-red-50 border border-red-200 text-red-700 text-[12px]">
-                  {editErr}
-                </div>
-              )}
+          )}
               <div>
                 <label htmlFor="em-cat" className="block text-[12px] font-semibold text-slate-700 mb-1">
                   Kategoriya *
@@ -847,9 +843,19 @@ export function MaterialCalculatorPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </FormaModal>
+
+      <ConfirmModal
+        open={Boolean(confirmDeleteMat)}
+        title="Materialni o'chirish"
+        message={confirmDeleteMat ? `"${confirmDeleteMat.name}" materialini katalogdan o'chirasizmi?` : ""}
+        confirmLabel="Ha, o'chirish"
+        loading={deleteMutation.isPending}
+        onClose={() => setConfirmDeleteMat(null)}
+        onConfirm={() => {
+          if (confirmDeleteMat) deleteMutation.mutate(confirmDeleteMat);
+        }}
+      />
     </div>
   );
 }

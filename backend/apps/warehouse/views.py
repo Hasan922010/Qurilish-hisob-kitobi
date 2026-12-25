@@ -701,6 +701,7 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
 class MaterialReturnFilter(django_filters.FilterSet):
     date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
     date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+    category_code = django_filters.CharFilter(field_name="material__category__code", lookup_expr="iexact")
 
     class Meta:
         model = MaterialReturn
@@ -735,6 +736,7 @@ class MaterialReturnViewSet(viewsets.ModelViewSet):
 class InventoryAuditFilter(django_filters.FilterSet):
     date_from = django_filters.DateFilter(field_name="date", lookup_expr="gte")
     date_to = django_filters.DateFilter(field_name="date", lookup_expr="lte")
+    category_code = django_filters.CharFilter(field_name="material__category__code", lookup_expr="iexact")
 
     class Meta:
         model = InventoryAudit

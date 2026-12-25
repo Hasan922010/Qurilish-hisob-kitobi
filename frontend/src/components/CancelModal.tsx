@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { trapFocusOnTab } from "./ListShell";
 
 interface CancelModalProps {
   open: boolean;
@@ -22,48 +23,39 @@ export function CancelModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
 
   useEffect(() => {
     if (!open) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     setReason("");
-    requestAnimationFrame(() => textareaRef.current?.focus());
+    const raf = requestAnimationFrame(() => textareaRef.current?.focus());
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        if (!loadingRef.current) onCloseRef.current();
         return;
       }
-      if (e.key === "Tab" && dialogRef.current) {
-        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
+      trapFocusOnTab(dialogRef.current, e);
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => {
+      cancelAnimationFrame(raf);
       document.removeEventListener("keydown", handleKeyDown);
-      previousFocusRef.current?.focus();
+      if (previousFocusRef.current?.isConnected) previousFocusRef.current.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (reason.trim().length < 3) return;
+    if (loading || reason.trim().length < 3) return;
     onConfirm(reason.trim());
   };
 
@@ -73,6 +65,9 @@ export function CancelModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="cancel-modal-title"
+      onMouseDown={(e) => {
+        if (!loading && e.target === e.currentTarget) onClose();
+      }}
     >
       <div ref={dialogRef} className="bg-white border border-[#D1D5DB] w-full max-w-md">
         <div className="flex items-center justify-between px-4 py-2.5 bg-[#F3F4F6] border-b border-[#D1D5DB]">
@@ -81,9 +76,10 @@ export function CancelModal({
           </h2>
           <button
             type="button"
+            disabled={loading}
             onClick={onClose}
             aria-label="Yopish"
-            className="min-w-[28px] min-h-[28px] flex items-center justify-center text-gray-600 hover:text-gray-900"
+            className="min-w-[28px] min-h-[28px] flex items-center justify-center text-gray-600 hover:text-gray-900 disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -96,7 +92,7 @@ export function CancelModal({
           </p>
           <div>
             <label htmlFor="cancel-reason-input" className="block text-[12px] font-semibold mb-1">
-              Bekor qilish sababi (majburiy):
+              Bekor qilish sababi (majburiy, kamida 3 ta belgi):
             </label>
             <textarea
               ref={textareaRef}
@@ -112,12 +108,12 @@ export function CancelModal({
             />
           </div>
           {error && (
-            <div className="border border-[#B91C1C] bg-red-50 text-[#B91C1C] px-2.5 py-1.5 text-[12px]">
+            <div role="alert" className="border border-[#B91C1C] bg-red-50 text-[#B91C1C] px-2.5 py-1.5 text-[12px]">
               {error}
             </div>
           )}
           <div className="flex justify-end gap-2 pt-2 border-t border-[#D1D5DB]">
-            <button type="button" onClick={onClose} className="excel-btn-secondary">
+            <button type="button" disabled={loading} onClick={onClose} className="excel-btn-secondary">
               Yopish
             </button>
             <button

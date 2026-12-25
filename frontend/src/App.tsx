@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
+import React, { Component, lazy, Suspense, useEffect, useRef } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { apiClient } from "./api/client";
 import { Layout } from "./components/Layout";
-import { hasSessionHint, useAuthStore } from "./store/useAuthStore";
+import { hasSessionHint, SESSION_HINT_KEY, useAuthStore } from "./store/useAuthStore";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import type { UserRole } from "./types";
@@ -56,11 +56,45 @@ function HousingLegacyRedirect() {
   return <Navigate to={params.get("tab") === "allowance" ? "/rent" : "/houses"} replace />;
 }
 
+class AppErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "Kutilmagan xatolik yuz berdi." };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div role="alert" className="min-h-[260px] flex items-center justify-center p-6">
+          <div className="surface-card max-w-md w-full p-5 text-center space-y-3 border-red-300 bg-red-50/70">
+            <h2 className="text-[15px] font-bold text-slate-900">Sahifani yuklashda xatolik yuz berdi</h2>
+            <p className="text-[12.5px] text-slate-700">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="excel-btn-primary mx-auto"
+            >
+              Sahifani yangilash
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function LazyRoute({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={<div className="p-4 text-gray-500">Yuklanmoqda...</div>}>
-      {children}
-    </Suspense>
+    <AppErrorBoundary>
+      <Suspense fallback={<div role="status" className="p-4 text-gray-500">Yuklanmoqda...</div>}>
+        {children}
+      </Suspense>
+    </AppErrorBoundary>
   );
 }
 
@@ -81,15 +115,16 @@ function ProtectedRoute({
   children: React.ReactNode;
   roles?: UserRole[];
 }) {
+  const location = useLocation();
   const token = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
   const authChecked = useAuthStore((s) => s.authChecked);
 
   if (!authChecked) {
-    return <div className="p-6 text-center text-gray-500">Yuklanmoqda...</div>;
+    return <div role="status" className="p-6 text-center text-gray-500">Yuklanmoqda...</div>;
   }
   if (!token || !user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: `${location.pathname}${location.search}` }} replace />;
   }
   if (roles && !roles.includes(user.role)) {
     return <Navigate to="/" replace />;
@@ -100,6 +135,27 @@ function ProtectedRoute({
 export function App() {
   const setAuth = useAuthStore((s) => s.setAuth);
   const setAuthChecked = useAuthStore((s) => s.setAuthChecked);
+  const logout = useAuthStore((s) => s.logout);
+  const accessToken = useAuthStore((s) => s.accessToken);
+  const hadTokenRef = useRef(false);
+
+  useEffect(() => {
+    if (hadTokenRef.current && !accessToken) {
+      queryClient.clear();
+    }
+    hadTokenRef.current = Boolean(accessToken);
+  }, [accessToken]);
+
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SESSION_HINT_KEY && e.newValue === null) {
+        logout();
+        queryClient.clear();
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [logout]);
 
   useEffect(() => {
     if (!hasSessionHint()) {
@@ -113,17 +169,18 @@ export function App() {
         if (active && res.data?.access && res.data?.user) {
           setAuth(res.data.access, res.data.user);
         } else if (active) {
-          setAuthChecked(true);
+          logout();
         }
       })
       .catch(() => {
-        if (active) setAuthChecked(true);
+        if (active) logout();
       });
     return () => {
       active = false;
     };
-  }, [setAuth, setAuthChecked]);
+  }, [setAuth, setAuthChecked, logout]);
   return (
+    <AppErrorBoundary>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
@@ -174,6 +231,7 @@ export function App() {
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>
+    </AppErrorBoundary>
   );
 }
 

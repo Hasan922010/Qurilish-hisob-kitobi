@@ -1,4 +1,4 @@
-const CACHE_NAME = "binohisob-v2";
+const CACHE_NAME = "binohisob-v3";
 const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/favicon.svg", "/logo.svg", "/icon-192.png", "/icon-512.png"];
 const MAX_ASSET_ENTRIES = 60;
 

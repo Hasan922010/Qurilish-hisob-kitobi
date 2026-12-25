@@ -3851,6 +3851,16 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
             s3 = get_dashboard_summary(self.superadmin, project_id=self.proj_a.id)
             self.assertEqual(Decimal(s3["summary_totals"]["extra_expense_uzs"]), prev_extra + Decimal("5000.00"))
 
+        # 10. ?project=all behaves identically to omitted project filter on dashboard and brigades
+        dash_none = self.client.get("/api/finance/dashboard/")
+        dash_all = self.client.get("/api/finance/dashboard/?project=all")
+        self.assertEqual(dash_all.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash_all.data["summary_totals"], dash_none.data["summary_totals"])
+        br_none = self.client.get("/api/finance/brigades/")
+        br_all = self.client.get("/api/finance/brigades/?project=all")
+        self.assertEqual(br_all.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(br_all.data), len(br_none.data))
+
 
 
 

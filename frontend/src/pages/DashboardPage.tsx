@@ -64,7 +64,7 @@ export function DashboardPage() {
   const { data: brigades = [] } = useQuery<Brigade[]>({
     queryKey: ["brigades", selectedProjectId],
     queryFn: async () =>
-      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
+      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId ?? "all" } })).data,
     enabled: canWrite,
   });
 
@@ -88,8 +88,9 @@ export function DashboardPage() {
   const { data, isLoading, isError, error, refetch } = useQuery<DashboardResponse>({
     queryKey: ["dashboard", selectedProjectId, period.dateFrom, period.dateTo],
     queryFn: async () => {
-      const params: Record<string, string | number> = {};
-      if (selectedProjectId) params.project = selectedProjectId;
+      const params: Record<string, string | number> = {
+        project: selectedProjectId ?? "all",
+      };
       if (period.dateFrom) params.date_from = period.dateFrom;
       if (period.dateTo) params.date_to = period.dateTo;
       return (await apiClient.get("/finance/dashboard/", { params })).data;

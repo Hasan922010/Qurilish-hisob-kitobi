@@ -163,7 +163,7 @@ class BrigadeViewSet(viewsets.ModelViewSet):
             allowed_ids = list(user.assigned_projects.values_list("id", flat=True))
             qs = qs.filter(Q(project_id__in=allowed_ids) | Q(project__isnull=True))
         raw_project = self.request.query_params.get("project")
-        if raw_project:
+        if raw_project and raw_project != "all":
             try:
                 pid = int(raw_project)
             except (TypeError, ValueError):

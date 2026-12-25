@@ -170,7 +170,7 @@ def build_osv_report(project_ids, operator_user, date_from: date | None, date_to
     for idx, ((proj_name, mat_name, unit), s) in enumerate(sorted(buckets.items()), start=1):
         end_qty = s["open_qty"] + s["in_qty"] - s["out_qty"]
         end_val = quantize_money(s["open_val"] + s["in_val"] - s["out_val"])
-        if s["open_qty"] == 0 and s["in_qty"] == 0 and s["out_qty"] == 0 and end_qty == 0:
+        if s["open_qty"] == 0 and s["open_val"] == 0 and s["in_qty"] == 0 and s["out_qty"] == 0 and end_qty == 0:
             continue
         t_open_v += quantize_money(s["open_val"])
         t_in_v += quantize_money(s["in_val"])
@@ -296,6 +296,7 @@ def build_akt_sverki_report(
     t_credit = ZERO
     t_debit = ZERO
     running = ZERO
+    tx_idx = 0
 
     for d, _id, proj_name, desc, credit, debit in entries:
         if date_to and d > date_to:
@@ -309,7 +310,8 @@ def build_akt_sverki_report(
         running += credit - debit
         t_credit += credit
         t_debit += debit
-        rows.append([len(rows) + 1, d.isoformat(), proj_name, desc, credit, debit, quantize_money(running)])
+        tx_idx += 1
+        rows.append([tx_idx, d.isoformat(), proj_name, desc, credit, debit, quantize_money(running)])
 
     if not rows and opening_bal != ZERO:
         running = opening_bal
@@ -317,7 +319,7 @@ def build_akt_sverki_report(
 
     title = f"Solishtirma dalolatnoma (Akt sverki) — {entity_label}"
     headers = ["#", "Sana", "Loyiha", "Hujjat / Operatsiya", "Hisoblandi / Qarz (+)", "To'landi / Qaytarildi (-)", "Qoldiq qarz (UZS)"]
-    total_row = ["JAMI", "", "", f"{entity_label} ({len(rows)} qator)", t_credit, t_debit, quantize_money(opening_bal + t_credit - t_debit)]
+    total_row = ["JAMI", "", "", f"{entity_label} ({tx_idx} qator)", t_credit, t_debit, quantize_money(opening_bal + t_credit - t_debit)]
     return title, f"akt_sverki_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [4, 5, 6]
 
 
@@ -426,6 +428,8 @@ def build_kassa_kitobi_report(project_ids, operator_user, date_from: date | None
     rows = []
     t_in = ZERO
     t_out = ZERO
+    tx_idx = 0
+    open_pm_lbl = _pm_lbl(payment_method) if payment_method else "Barchasi"
 
     for d, _id, proj_name, pm_lbl, desc, pko, rko in entries:
         if date_to and d > date_to:
@@ -435,16 +439,17 @@ def build_kassa_kitobi_report(project_ids, operator_user, date_from: date | None
             continue
         if running == ZERO and not rows and opening_bal != ZERO:
             running = opening_bal
-            rows.append(["-", date_from.isoformat() if date_from else "-", "-", pm_lbl or "Barchasi", "Davr boshi kassa qoldig'i", ZERO, ZERO, running])
+            rows.append(["-", date_from.isoformat() if date_from else "-", "-", open_pm_lbl, "Davr boshi kassa qoldig'i", ZERO, ZERO, running])
         running += pko - rko
         t_in += pko
         t_out += rko
-        rows.append([len(rows) + 1, d.isoformat(), proj_name, pm_lbl, desc, pko, rko, quantize_money(running)])
+        tx_idx += 1
+        rows.append([tx_idx, d.isoformat(), proj_name, pm_lbl, desc, pko, rko, quantize_money(running)])
 
     if not rows and opening_bal != ZERO:
-        rows.append(["-", date_from.isoformat() if date_from else "-", "-", "Barchasi", "Davr boshi kassa qoldig'i", ZERO, ZERO, opening_bal])
+        rows.append(["-", date_from.isoformat() if date_from else "-", "-", open_pm_lbl, "Davr boshi kassa qoldig'i", ZERO, ZERO, opening_bal])
 
     title = "Kassa kitobi (PKO / RKO registri)"
     headers = ["#", "Sana", "Loyiha", "Usul", "Order / Izoh", "Kirim — PKO (UZS)", "Chiqim — RKO (UZS)", "Qoldiq (UZS)"]
-    total_row = ["JAMI", "", "", f"{len(rows)} ta order", "", t_in, t_out, quantize_money(opening_bal + t_in - t_out)]
+    total_row = ["JAMI", "", "", f"{tx_idx} ta order", "", t_in, t_out, quantize_money(opening_bal + t_in - t_out)]
     return title, f"kassa_kitobi_{timezone.localdate().isoformat()}.xlsx", headers, rows, total_row, [5, 6, 7]

@@ -20,6 +20,7 @@ from apps.finance.models import (
     Debtor,
     DebtorPayment,
     DirectorCashFlow,
+    ExpenseType,
     HousePurchase,
     HousePurchasePayment,
     OpeningSupplierDebt,
@@ -39,6 +40,7 @@ from apps.users.serializers import (
     ResetTestDataSerializer,
     SystemSettingsSerializer,
     UserSerializer,
+    revoke_user_refresh_tokens,
 )
 from apps.warehouse.models import (
     DocumentGroup,
@@ -87,9 +89,16 @@ class RefreshView(TokenRefreshView):
     throttle_scope = "login"
 
     def post(self, request, *args, **kwargs):
-        raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME) or request.data.get("refresh")
+        body_refresh = request.data.get("refresh") if isinstance(request.data, dict) else None
+        raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME) or body_refresh
         if not raw_refresh:
             return Response({"detail": "Refresh token topilmadi."}, status=status.HTTP_401_UNAUTHORIZED)
+        try:
+            pre_token = RefreshToken(raw_refresh)
+            user = User.objects.prefetch_related("assigned_projects").get(pk=pre_token["user_id"], is_active=True)
+        except (TokenError, User.DoesNotExist, KeyError, TypeError):
+            return Response({"detail": "Foydalanuvchi topilmadi yoki token yaroqsiz."}, status=status.HTTP_401_UNAUTHORIZED)
+
         serializer = self.get_serializer(data={"refresh": raw_refresh})
         try:
             serializer.is_valid(raise_exception=True)
@@ -98,13 +107,7 @@ class RefreshView(TokenRefreshView):
 
         data = dict(serializer.validated_data)
         new_refresh = data.pop("refresh", None)
-        # Include current user profile so frontend can bootstrap session cleanly on page reload
-        try:
-            token_obj = RefreshToken(new_refresh or raw_refresh)
-            user = User.objects.prefetch_related("assigned_projects").get(pk=token_obj["user_id"], is_active=True)
-            data["user"] = UserSerializer(user).data
-        except Exception:
-            return Response({"detail": "Foydalanuvchi topilmadi."}, status=status.HTTP_401_UNAUTHORIZED)
+        data["user"] = UserSerializer(user).data
 
         response = Response(data, status=status.HTTP_200_OK)
         if new_refresh:
@@ -116,7 +119,8 @@ class LogoutView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME) or request.data.get("refresh")
+        body_refresh = request.data.get("refresh") if isinstance(request.data, dict) else None
+        raw_refresh = request.COOKIES.get(REFRESH_COOKIE_NAME) or body_refresh
         if raw_refresh:
             try:
                 RefreshToken(raw_refresh).blacklist()
@@ -157,8 +161,7 @@ class ChangePasswordView(APIView):
         user.save(update_fields=["password"])
 
         # Revoke all previous refresh sessions across devices, then mint a fresh cookie for this session
-        for token in OutstandingToken.objects.filter(user=user):
-            BlacklistedToken.objects.get_or_create(token=token)
+        revoke_user_refresh_tokens(user)
         new_refresh = RefreshToken.for_user(user)
         response = Response(
             {"detail": "Parol muvaffaqiyatli o'zgartirildi. Boshqa qurilmalardagi sessiyalar yopildi."},
@@ -283,6 +286,8 @@ class ResetTestDataView(APIView):
             ]:
                 count, _ = model.objects.all().delete()
                 deleted[key] = count
+            deleted["custom_expense_types"], _ = ExpenseType.objects.filter(is_system=False).delete()
+            ExpenseType.objects.filter(is_system=True).update(created_by=None, cancelled_by=None)
             deleted["custom_categories"], _ = MaterialCategory.objects.filter(is_system=False).delete()
             # Clear PROTECT user references on surviving system categories before deleting other users
             MaterialCategory.objects.filter(is_system=True).update(created_by=None, cancelled_by=None)
@@ -361,4 +366,5 @@ class UserViewSet(viewsets.ModelViewSet):
             )
         user.is_active = False
         user.save(update_fields=["is_active"])
+        revoke_user_refresh_tokens(user)
         return Response({"detail": "Foydalanuvchi faolsizlantirildi."})

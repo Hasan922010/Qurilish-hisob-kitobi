@@ -22,7 +22,6 @@ from apps.finance.models import (
     OpeningSupplierDebt,
     ProjectExpense,
     ProjectRevenue,
-    RevenueSourceType,
     SupplierPayment,
     WorkerPayroll,
 )
@@ -92,6 +91,8 @@ def create_supplier_payment(validated_data: dict, user) -> SupplierPayment:
         )
         if income.is_cancelled:
             raise ValidationError({"material_income": "Bekor qilingan kirimga to'lov bog'lab bo'lmaydi."})
+        if user.role == UserRole.OPERATOR and income.created_by_id != user.id:
+            raise PermissionDenied("Operator faqat o'zi kiritgan kirimga to'lov kirita oladi.")
         if income.project_id != validated_data["project"].id:
             raise ValidationError({"project": "To'lov loyihasi kirim loyihasi bilan mos emas."})
         if income.supplier_id != validated_data["supplier"].id:
@@ -211,6 +212,10 @@ def create_house_purchase(validated_data: dict, user) -> HousePurchase:
         raise ValidationError({"paid_amount_uzs": "To'langan summa 0 dan kichik bo'lmasligi kerak."})
 
     house = HousePurchase.objects.create(**validated_data, created_by=user)
+    if paid_amount > house.agreed_price_uzs:
+        raise ValidationError(
+            {"paid_amount_uzs": f"Boshlang'ich to'lov kelishilgan narxdan ({house.agreed_price_uzs:,.2f} so'm) oshmasligi kerak."}
+        )
 
     if paid_amount > ZERO:
         HousePurchasePayment.objects.create(
@@ -318,6 +323,7 @@ def create_apartment_allowance(validated_data: dict, user) -> ApartmentAllowance
     validate_period_open(validated_data.get("date"))
     house = validated_data.get("house_purchase")
     if house is not None:
+        house = HousePurchase.objects.select_for_update().select_related("project").get(pk=house.pk)
         if house.is_cancelled:
             raise ValidationError({"house_purchase": "Bekor qilingan uy yozuvini bog'lab bo'lmaydi."})
         if user.role == UserRole.OPERATOR and house.created_by_id != user.id:
@@ -530,6 +536,8 @@ def update_finance_record(obj, validated_data: dict, user, label: str = ""):
             income = MaterialIncome.objects.select_for_update().select_related("material__category").get(pk=income.pk)
             if income.is_cancelled:
                 raise ValidationError({"material_income": "Bekor qilingan kirim hujjatiga to'lov bog'lab bo'lmaydi."})
+            if user.role == UserRole.OPERATOR and income.created_by_id != user.id:
+                raise PermissionDenied("Operator faqat o'zi kiritgan kirimga to'lov biriktira oladi.")
             already_paid = _sum(
                 income.payments.filter(is_cancelled=False).exclude(pk=locked.pk), "amount_uzs"
             )
@@ -540,7 +548,9 @@ def update_finance_record(obj, validated_data: dict, user, label: str = ""):
                     "exchange_rate": data.get("exchange_rate", locked.exchange_rate),
                 }
             )
-            if already_paid + new_uzs > income.total_price_uzs:
+            if (new_uzs > locked.amount_uzs or income.pk != locked.material_income_id) and (
+                already_paid + new_uzs > income.total_price_uzs
+            ):
                 rem = max(ZERO, income.total_price_uzs - already_paid)
                 raise ValidationError(
                     {"amount": f"To'lov kirim qarzidan oshib ketdi. Qolgan qarz: {rem:,.2f} so'm."}
@@ -571,6 +581,8 @@ def update_finance_record(obj, validated_data: dict, user, label: str = ""):
         hp = HousePurchase.objects.select_for_update().select_related("project").get(pk=hp.pk)
         if hp.is_cancelled:
             raise ValidationError({"house_purchase": "Bekor qilingan uy shartnomasiga to'lov biriktirib bo'lmaydi."})
+        if user.role == UserRole.OPERATOR and hp.created_by_id != user.id:
+            raise PermissionDenied("Operator faqat o'zi kiritgan uy kelishuviga to'lov biriktira oladi.")
         other_paid = _sum(hp.payments.filter(is_cancelled=False).exclude(pk=locked.pk), "amount_uzs")
         new_uzs = _calc_uzs_amount(
             {
@@ -590,8 +602,11 @@ def update_finance_record(obj, validated_data: dict, user, label: str = ""):
     elif isinstance(locked, ApartmentAllowance):
         hp = data.get("house_purchase", locked.house_purchase)
         if hp is not None:
+            hp = HousePurchase.objects.select_for_update().select_related("project").get(pk=hp.pk)
             if hp.is_cancelled:
                 raise ValidationError({"house_purchase": "Bekor qilingan uy shartnomasiga bog'lab bo'lmaydi."})
+            if user.role == UserRole.OPERATOR and hp.created_by_id != user.id:
+                raise PermissionDenied("Operator faqat o'zi kiritgan uy kelishuviga kvartira puli bog'lay oladi.")
             data["project"] = hp.project
             if not (data.get("recipient_name", locked.recipient_name) or "").strip():
                 data["recipient_name"] = hp.owner_name
@@ -617,6 +632,8 @@ def update_finance_record(obj, validated_data: dict, user, label: str = ""):
         debtor = Debtor.objects.select_for_update().select_related("project").get(pk=debtor.pk)
         if debtor.is_cancelled:
             raise ValidationError({"debtor": "Bekor qilingan qarzdor yozuviga to'lov kiritib bo'lmaydi."})
+        if user.role == UserRole.OPERATOR and debtor.created_by_id != user.id:
+            raise PermissionDenied("Operator faqat o'zi kiritgan qarzdorga to'lov kirita oladi.")
         other_paid = _sum(debtor.payments.filter(is_cancelled=False).exclude(pk=locked.pk), "amount_uzs")
         new_uzs = _calc_uzs_amount(
             {
@@ -644,6 +661,17 @@ def update_finance_record(obj, validated_data: dict, user, label: str = ""):
         brigade = data.get("brigade", locked.brigade)
         if brigade is not None and "brigade" in data and not data.get("worker_or_brigade_name"):
             data["worker_or_brigade_name"] = brigade.name
+        currency = data.get("currency", locked.currency)
+        rate = Decimal("1.00") if currency == Currency.UZS else Decimal(data.get("exchange_rate", locked.exchange_rate))
+        data["exchange_rate"] = quantize_money(rate)
+        if "accrued_amount_uzs" in data:
+            data["accrued_amount_uzs"] = quantize_money(Decimal(data["accrued_amount_uzs"]) * rate)
+        if "paid_amount_uzs" in data:
+            data["paid_amount_uzs"] = quantize_money(Decimal(data["paid_amount_uzs"]) * rate)
+        final_accrued = data.get("accrued_amount_uzs", locked.accrued_amount_uzs)
+        final_paid = data.get("paid_amount_uzs", locked.paid_amount_uzs)
+        if final_accrued == ZERO and final_paid == ZERO:
+            raise ValidationError({"detail": "Hisoblangan haq yoki berilgan pul 0 dan katta bo'lishi kerak."})
 
     for attr, val in data.items():
         setattr(locked, attr, val)
@@ -1264,7 +1292,7 @@ def get_dashboard_summary(
     }
 
     today = timezone.localdate()
-    daily = get_daily_expenses(user, today, project_id=project_id, date_from=date_from, date_to=date_to)
+    daily = get_daily_expenses(user, today, project_id=project_id)
 
     # Project comparison table (5 grouped queries instead of 7 per project)
     projects_qs = ConstructionProject.objects.filter(is_cancelled=False)
@@ -1898,6 +1926,22 @@ def get_monthly_summary(user, year: int, project_id: int | None = None) -> dict:
     hpp_cash, hpp_bank = _by_month_cash_bank(_base(HousePurchasePayment), "amount_uzs")
     aa_cash, aa_bank = _by_month_cash_bank(_base(ApartmentAllowance), "amount_uzs")
     rev_cash, rev_bank = _by_month_cash_bank(_base(ProjectRevenue), "amount_uzs")
+    deb_cash, deb_bank = _by_month_cash_bank(_base(DebtorPayment), "amount_uzs")
+    ret_qs = _base(MaterialReturn)
+    ret_cash = {
+        r["m"]: r["s"]
+        for r in ret_qs.filter(refund_method=ReturnRefundMethod.CASH_REFUND)
+        .annotate(m=ExtractMonth("date"))
+        .values("m")
+        .annotate(s=Coalesce(Sum("total_uzs"), ZERO))
+    }
+    ret_bank = {
+        r["m"]: r["s"]
+        for r in ret_qs.filter(refund_method=ReturnRefundMethod.BANK_REFUND)
+        .annotate(m=ExtractMonth("date"))
+        .values("m")
+        .annotate(s=Coalesce(Sum("total_uzs"), ZERO))
+    }
 
     months = []
     tot_cash_exp = tot_bank_exp = tot_rev_cash = tot_rev_bank = ZERO
@@ -1917,8 +1961,8 @@ def get_monthly_summary(user, year: int, project_id: int | None = None) -> dict:
             + aa_bank.get(m, ZERO)
         )
         t_exp = c_exp + b_exp
-        r_c = rev_cash.get(m, ZERO)
-        r_b = rev_bank.get(m, ZERO)
+        r_c = rev_cash.get(m, ZERO) + deb_cash.get(m, ZERO) + ret_cash.get(m, ZERO)
+        r_b = rev_bank.get(m, ZERO) + deb_bank.get(m, ZERO) + ret_bank.get(m, ZERO)
         t_rev = r_c + r_b
         tot_cash_exp += c_exp
         tot_bank_exp += b_exp

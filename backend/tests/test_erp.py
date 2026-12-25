@@ -56,6 +56,9 @@ class QurilishERPTests(TestCase):
     def _auth(self, user):
         self.client.force_authenticate(user=user)
 
+    def tearDown(self):
+        cache.clear()
+
     def test_income_creates_stock_and_linked_payment_and_reverts_safely(self):
         self._auth(self.operator)
         res = self.client.post(
@@ -2232,6 +2235,9 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
     def _auth(self, user):
         self.client.force_authenticate(user=user)
 
+    def tearDown(self):
+        cache.clear()
+
     def test_document_group_draft_post_unpost_and_auto_numbering(self):
         self._auth(self.operator)
         today_str = timezone.localdate().isoformat()
@@ -3334,6 +3340,260 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(card_after["accrued_uzs"], "5000000.00")
         self.assertEqual(card_after["paid_uzs"], "5000000.00")
         self.assertEqual(card_after["debt_uzs"], "0.00")
+
+    def test_audit_security_and_financial_edge_cases(self):
+        from apps.reports.accounting_reports import build_akt_sverki_report
+        from apps.reports.views import _safe_excel_val
+        from apps.warehouse.models import InventoryAudit, MaterialReturn, ProjectStock
+
+        op2 = User.objects.create_user("op2_1c", password="password123", role=UserRole.OPERATOR, full_name="Op2")
+        proj_b = ConstructionProject.objects.create(
+            name="Yunusobod 5", code="YN-5", start_date=date(2026, 1, 1), budget_limit=Decimal("500000000.00")
+        )
+        cat_sem = MaterialCategory.objects.create(
+            code="SEMENT", name="Sement", unit_label="qop", secondary_unit_label="tonna", display_order=3
+        )
+        mat_sem = Material.objects.create(
+            category=cat_sem,
+            name="Sement M400",
+            unit="qop",
+            secondary_unit="tonna",
+            secondary_per_unit=Decimal("0.050000"),
+        )
+
+        # 1. Operator A creates income, brigade, house; Operator B cannot hijack them via IDOR or writable doc_group
+        self._auth(self.operator)
+        inc_a = self.client.post(
+            "/api/warehouse/incomes/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "10.00",
+                "unit_price": "100000.00",
+                "paid_amount_uzs": "0.00",
+                "date": "2026-12-20",
+            },
+            format="json",
+        )
+        self.assertEqual(inc_a.status_code, status.HTTP_201_CREATED, inc_a.data)
+        br_a = self.client.post(
+            "/api/finance/brigades/",
+            {"project": self.proj_a.id, "name": "Brigada A"},
+            format="json",
+        )
+        self.assertEqual(br_a.status_code, status.HTTP_201_CREATED)
+
+        self._auth(op2)
+        idor_pay = self.client.post(
+            "/api/finance/supplier-payments/",
+            {
+                "project": self.proj_a.id,
+                "supplier": self.supplier.id,
+                "category": self.cat_beton.id,
+                "material_income": inc_a.data["id"],
+                "amount": "100000.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-20",
+            },
+            format="json",
+        )
+        self.assertEqual(idor_pay.status_code, status.HTTP_403_FORBIDDEN)
+
+        idor_br = self.client.patch(
+            f"/api/finance/brigades/{br_a.data['id']}/",
+            {"name": "Hijacked"},
+            format="json",
+        )
+        self.assertEqual(idor_br.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Writable doc_group attempt is ignored because doc_group is read_only
+        own_exp = self.client.post(
+            "/api/finance/expenses/",
+            {
+                "doc_group": inc_a.data["doc_group"],
+                "project": self.proj_a.id,
+                "title": "Kran",
+                "amount": "50000.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-20",
+            },
+            format="json",
+        )
+        self.assertEqual(own_exp.status_code, status.HTTP_201_CREATED)
+        self.assertNotEqual(own_exp.data["doc_group"], inc_a.data["doc_group"])
+
+        # 2. WorkerPayroll batch converts USD and keeps row-level notes; PATCH converts USD and enforces >0 guard
+        self._auth(self.superadmin)
+        pr_batch = self.client.post(
+            "/api/finance/payroll/batch/",
+            {
+                "project": self.proj_a.id,
+                "date": "2026-12-20",
+                "currency": Currency.USD,
+                "exchange_rate": "12500.00",
+                "payment_method": PaymentMethod.CASH,
+                "items": [
+                    {
+                        "worker_or_brigade_name": "Dollar Usta",
+                        "accrued_amount_uzs": "100.00",
+                        "paid_amount_uzs": "40.00",
+                        "notes": "Qator izohi",
+                    }
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(pr_batch.status_code, status.HTTP_201_CREATED, pr_batch.data)
+        self.assertEqual(pr_batch.data["results"][0]["accrued_amount_uzs"], "1250000.00")
+        self.assertEqual(pr_batch.data["results"][0]["paid_amount_uzs"], "500000.00")
+        self.assertEqual(pr_batch.data["results"][0]["notes"], "Qator izohi")
+
+        pr_id = pr_batch.data["results"][0]["id"]
+        pr_zero = self.client.patch(
+            f"/api/finance/payroll/{pr_id}/",
+            {"accrued_amount_uzs": "0.00", "paid_amount_uzs": "0.00", "currency": Currency.UZS},
+            format="json",
+        )
+        self.assertEqual(pr_zero.status_code, status.HTTP_400_BAD_REQUEST)
+        pr_patch = self.client.patch(
+            f"/api/finance/payroll/{pr_id}/",
+            {"currency": Currency.USD, "exchange_rate": "12500.00", "paid_amount_uzs": "100.00"},
+            format="json",
+        )
+        self.assertEqual(pr_patch.status_code, status.HTTP_200_OK)
+        self.assertEqual(pr_patch.data["paid_amount_uzs"], "1250000.00")
+
+        # 3. HousePurchase overpayment rejected on creation
+        bad_house = self.client.post(
+            "/api/finance/house-purchases/",
+            {
+                "project": self.proj_a.id,
+                "owner_name": "Vali",
+                "house_address": "1-uy",
+                "agreed_price": "1000000.00",
+                "paid_amount_uzs": "1500000.00",
+                "date": "2026-12-20",
+            },
+            format="json",
+        )
+        self.assertEqual(bad_house.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4. OpeningStock PATCH with input_unit keeps valuation intact (no double division)
+        os_res = self.client.post(
+            "/api/warehouse/opening-stocks/",
+            {
+                "project": self.proj_a.id,
+                "material": mat_sem.id,
+                "input_unit": "tonna",
+                "input_quantity": "2.00",
+                "unit_price_uzs": "800000.00",
+                "date": "2026-12-19",
+                "notes": "Eski qoldiq",
+            },
+            format="json",
+        )
+        self.assertEqual(os_res.status_code, status.HTTP_201_CREATED, os_res.data)
+        self.assertEqual(os_res.data["total_value_uzs"], "1600000.00")
+        os_patch = self.client.patch(
+            f"/api/warehouse/opening-stocks/{os_res.data['id']}/",
+            {"notes": "Yangilangan izoh"},
+            format="json",
+        )
+        self.assertEqual(os_patch.status_code, status.HTTP_200_OK, os_patch.data)
+        self.assertEqual(os_patch.data["total_value_uzs"], "1600000.00")
+
+        # 5. MaterialTransfer full depletion zeroes source valuation and transfers exact value; Return & Audit block PATCH/DELETE
+        tr_full = self.client.post(
+            "/api/warehouse/transfers/",
+            {
+                "from_project": self.proj_a.id,
+                "to_project": proj_b.id,
+                "material": mat_sem.id,
+                "quantity": "40.00",
+                "date": "2026-12-20",
+            },
+            format="json",
+        )
+        self.assertEqual(tr_full.status_code, status.HTTP_201_CREATED, tr_full.data)
+        st_a = ProjectStock.objects.get(project=self.proj_a, material=mat_sem)
+        st_b = ProjectStock.objects.get(project=proj_b, material=mat_sem)
+        self.assertEqual(st_a.total_value_uzs, Decimal("0.00"))
+        self.assertEqual(st_b.total_value_uzs, Decimal("1600000.00"))
+
+        ret_res = self.client.post(
+            "/api/warehouse/returns/",
+            {
+                "project": self.proj_a.id,
+                "material": self.mat_beton.id,
+                "supplier": self.supplier.id,
+                "quantity": "2.00",
+                "unit_price_uzs": "100000.00",
+                "date": "2026-12-20",
+            },
+            format="json",
+        )
+        self.assertEqual(ret_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            self.client.patch(f"/api/warehouse/returns/{ret_res.data['id']}/", {"notes": "x"}, format="json").status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/warehouse/returns/{ret_res.data['id']}/").status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
+        ret_cancel = self.client.post(
+            f"/api/warehouse/returns/{ret_res.data['id']}/cancel/",
+            {"cancel_reason": "Noto'g'ri vozvrat"},
+            format="json",
+        )
+        self.assertEqual(ret_cancel.status_code, status.HTTP_200_OK)
+
+        # 6. Cancelled DocumentGroup children yield 0.00 in list serializer
+        self.client.post(
+            f"/api/warehouse/incomes/{inc_a.data['id']}/cancel/",
+            {"cancel_reason": "Bekor tekshiruvi"},
+            format="json",
+        )
+        grp = self.client.get(f"/api/warehouse/documents/{inc_a.data['doc_group']}/")
+        self.assertEqual(grp.data["rows_count"], 0)
+        self.assertEqual(grp.data["total_sum_uzs"], "0.00")
+
+        # 7. Excel formula injection & Akt sverki Saldo numbering
+        self.assertEqual(_safe_excel_val("\n=CMD()"), "'\n=CMD()")
+        self.assertEqual(_safe_excel_val(" =1+1"), "' =1+1")
+        _, _, _, akt_rows, _, _ = build_akt_sverki_report(
+            [self.proj_a.id], None, date(2026, 12, 20), date(2026, 12, 20), supplier_id=self.supplier.id
+        )
+        if akt_rows and akt_rows[0][0] == "-":
+            self.assertEqual(akt_rows[1][0], 1)
+
+        # 8. full_clean reset succeeds with non-system ExpenseType created by another user
+        self._auth(self.operator)
+        self._auth(self.superadmin)
+        et_custom = self.client.post(
+            "/api/finance/expense-types/",
+            {"code": "TEMP_CUSTOM", "name": "Vaqtinchalik"},
+            format="json",
+        )
+        self.assertEqual(et_custom.status_code, status.HTTP_201_CREATED)
+        from apps.finance.models import ExpenseType
+
+        ExpenseType.objects.filter(pk=et_custom.data["id"]).update(created_by=op2)
+        from apps.users.models import SystemSettings
+
+        SystemSettings.objects.update_or_create(pk=1, defaults={"is_test_mode": True})
+        rst = self.client.post(
+            "/api/auth/settings/reset-data/",
+            {
+                "scope": "full_clean",
+                "current_password": "password123",
+                "confirm_text": "TOZALASH",
+                "switch_to_real_mode": True,
+            },
+            format="json",
+        )
+        self.assertEqual(rst.status_code, status.HTTP_200_OK, rst.data)
 
 
 

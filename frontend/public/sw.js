@@ -1,5 +1,14 @@
-const CACHE_NAME = "binohisob-v1";
+const CACHE_NAME = "binohisob-v2";
 const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/favicon.svg", "/logo.svg", "/icon-192.png", "/icon-512.png"];
+const MAX_ASSET_ENTRIES = 60;
+
+async function trimAssetCache(cache) {
+  const keys = await cache.keys();
+  const assetKeys = keys.filter((k) => new URL(k.url).pathname.startsWith("/assets/"));
+  if (assetKeys.length > MAX_ASSET_ENTRIES) {
+    await Promise.all(assetKeys.slice(0, assetKeys.length - MAX_ASSET_ENTRIES).map((k) => cache.delete(k)));
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -29,7 +38,10 @@ self.addEventListener("fetch", (event) => {
       .then((res) => {
         if (res.ok && (url.pathname.startsWith("/assets/") || SHELL_ASSETS.includes(url.pathname))) {
           const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(req, copy).then(() => trimAssetCache(cache)))
+            .catch(() => {});
         }
         return res;
       })

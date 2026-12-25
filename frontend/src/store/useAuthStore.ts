@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { User } from "../types";
+import { clearAllDrafts } from "../utils/drafts";
 import { useUIStore } from "./useUIStore";
 
 interface AuthState {
@@ -45,6 +46,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch {
       // ignore storage errors
     }
+    clearAllDrafts();
     useUIStore.getState().resetSessionUI();
     set({ accessToken: null, user: null, authChecked: true });
   },

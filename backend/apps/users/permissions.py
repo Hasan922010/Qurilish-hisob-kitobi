@@ -83,3 +83,8 @@ class MaterialPermission(CatalogPermission):
 class BrigadePermission(CatalogPermission):
     allow_operator_create = True
     allow_operator_update = True
+
+    def has_object_permission(self, request, view, obj):
+        if request.method in ("PUT", "PATCH") and request.user.role == UserRole.OPERATOR:
+            return getattr(obj, "created_by_id", None) in (None, request.user.id)
+        return True

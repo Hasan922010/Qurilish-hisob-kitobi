@@ -355,12 +355,13 @@ export function OpeningBalancesPage() {
   });
 
   const startEditStock = (s: OpeningStock) => {
+    setErr("");
     setEditingStockId(s.id);
     setStockForm({
       project: String(s.project),
       material: String(s.material),
-      input_unit: s.input_unit || s.material_unit,
-      quantity: s.input_quantity || s.quantity,
+      input_unit: s.material_unit,
+      quantity: s.quantity,
       unit_price_uzs: s.unit_price_uzs || "0",
       date: s.date,
       notes: s.notes || "",
@@ -1951,6 +1952,19 @@ export function OpeningBalancesPage() {
                   <option value="UZS">UZS</option>
                   <option value="USD">USD</option>
                 </select>
+                {debtPayForm.currency === "USD" && (
+                  <NumericInput
+                    id="dp-rate"
+                    name="pay_exchange_rate"
+                    aria-label="USD Kursi"
+                    mode="rate"
+                    min={1}
+                    placeholder="USD kursi"
+                    value={debtPayForm.exchange_rate}
+                    onValueChange={(v) => setDebtPayForm({ ...debtPayForm, exchange_rate: v })}
+                    className="excel-input text-right bg-white"
+                  />
+                )}
                 <select
                   id="dp-method"
                   name="pay_method"

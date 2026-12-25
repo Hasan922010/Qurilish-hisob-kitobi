@@ -437,8 +437,7 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
     def get_rows_count(self, obj):
         if obj.status != "DRAFT":
             children = self._active_children(obj)
-            if children:
-                return len(children)
+            return len(children) if obj.is_cancelled is False else len(obj.rows_payload or [])
         return len(obj.rows_payload or [])
 
     total_sum_uzs = serializers.SerializerMethodField()
@@ -462,16 +461,17 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
                 else:
                     total += c.amount_uzs
             return f"{total:.2f}"
+        if obj.status != "DRAFT" and not obj.is_cancelled:
+            return "0.00"
         rate = Decimal(str((obj.header_payload or {}).get("exchange_rate") or "1"))
         cur = (obj.header_payload or {}).get("currency") or "UZS"
-        mul = Decimal("1.00") if cur == "UZS" else rate
         for r in obj.rows_payload or []:
             row_cur = r.get("currency") or cur
             row_mul = Decimal("1.00") if row_cur == "UZS" else Decimal(str(r.get("exchange_rate") or rate or "1"))
             if obj.doc_type == "INCOME":
                 q = Decimal(str(r.get("input_quantity") or r.get("quantity") or 0))
                 p = Decimal(str(r.get("input_unit_price") or r.get("unit_price") or 0))
-                total += q * p * mul
+                total += q * p * row_mul
             elif obj.doc_type == "PAYROLL":
                 total += Decimal(str(r.get("paid_amount_uzs") or r.get("accrued_amount_uzs") or 0))
             elif obj.doc_type == "HOUSE_PURCHASE":
@@ -507,6 +507,8 @@ class DocumentGroupSerializer(serializers.ModelSerializer):
                     names.append(lbl)
             extra = len(children) - len(names)
             return ", ".join(names) + (f" (+{extra})" if extra > 0 else "")
+        if obj.status != "DRAFT" and not obj.is_cancelled:
+            return "Barcha qatorlar bekor qilingan"
         return obj.notes or f"{len(obj.rows_payload or [])} qator"
 
 

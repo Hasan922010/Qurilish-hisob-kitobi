@@ -5,7 +5,7 @@ import { NumericInput } from "../NumericInput";
 import { type SelectOption } from "../SearchableSelect";
 import { formatMoney, formatQty } from "../../utils/format";
 import { convertBetweenInputUnits } from "../../utils/materialCalc";
-import { calcUzs, ExcelSheetFrame, RowActionButtons } from "./ExcelSheetFrame";
+import { calcRowUzs, ExcelSheetFrame, RowActionButtons } from "./ExcelSheetFrame";
 import {
   calcPrimary,
   calcSecondary,
@@ -246,8 +246,7 @@ export function DeskWarehouseSheets({
         <tbody>
           {incomeRows.map((row, idx) => {
             const mat = matList.find((m) => String(m.id) === row.material);
-            const unitUzs = calcUzs(row.unit_price, incomeDoc.currency, incomeDoc.exchange_rate);
-            const totalUzs = Math.round(Number(row.quantity || 0) * unitUzs * 100) / 100;
+            const totalUzs = calcRowUzs(row.quantity, row.unit_price, incomeDoc.currency, incomeDoc.exchange_rate);
             return (
               <tr key={idx}>
                 <td className="excel-row-num">{idx + 1}</td>

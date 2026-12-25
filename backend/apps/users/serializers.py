@@ -1,8 +1,20 @@
 from django.contrib.auth.password_validation import validate_password
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from apps.projects.models import ConstructionProject
 from apps.users.models import SystemSettings, User
+
+
+def revoke_user_refresh_tokens(user: User) -> None:
+    """Blacklist all active (unexpired, non-blacklisted) refresh tokens for a user."""
+    tokens = OutstandingToken.objects.filter(
+        user=user, expires_at__gt=timezone.now(), blacklistedtoken__isnull=True
+    )
+    BlacklistedToken.objects.bulk_create(
+        [BlacklistedToken(token=t) for t in tokens], ignore_conflicts=True
+    )
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -32,6 +44,7 @@ class UserSerializer(serializers.ModelSerializer):
         if not password:
             raise serializers.ValidationError({"password": "Yangi foydalanuvchi uchun parol majburiy."})
         user = User(**validated_data)
+        validate_password(password, user=user)
         user.set_password(password)
         user.save()
         if assigned:
@@ -47,11 +60,15 @@ class UserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"role": "O'z rolingizni o'zgartira olmaysiz."})
         assigned = validated_data.pop("assigned_projects", None)
         password = validated_data.pop("password", None)
+        deactivated = validated_data.get("is_active") is False and instance.is_active
         for attr, val in validated_data.items():
             setattr(instance, attr, val)
         if password:
+            validate_password(password, user=instance)
             instance.set_password(password)
         instance.save()
+        if password or deactivated:
+            revoke_user_refresh_tokens(instance)
         if assigned is not None:
             instance.assigned_projects.set(assigned)
         return instance

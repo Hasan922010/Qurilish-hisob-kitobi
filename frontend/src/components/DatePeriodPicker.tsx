@@ -176,7 +176,7 @@ export function DatePeriodPicker({
                     !value.dateTo ||
                     (today >= value.dateFrom && today <= value.dateTo);
                   const nextAnchor =
-                    (m.mode === "day" || m.mode === "week") && todayInsideActive
+                    (m.mode === "day" || m.mode === "week" || m.mode === "month") && todayInsideActive
                       ? today
                       : anchor;
                   onChange(buildPeriod(m.mode, nextAnchor));

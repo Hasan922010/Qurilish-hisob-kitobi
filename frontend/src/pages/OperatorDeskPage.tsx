@@ -11,7 +11,7 @@ import { DeskHousingSheets } from "../components/desk/DeskHousingSheets";
 import { DeskRecentSheet, type DeskTabKey } from "../components/desk/DeskRecentSheet";
 import { DeskWarehouseSheets } from "../components/desk/DeskWarehouseSheets";
 import { useAuthStore } from "../store/useAuthStore";
-import { calcUzs } from "../components/desk/ExcelSheetFrame";
+import { calcRowUzs, calcUzs } from "../components/desk/ExcelSheetFrame";
 import {
   DEFAULT_RATE,
   DESK_ENDPOINT_MAP,
@@ -508,7 +508,7 @@ export function OperatorDeskPage() {
   }, [activeDraftKey]);
 
   useEffect(() => {
-    if (!sysSettings) return;
+    if (!sysSettings || isAnyOpened || skipDraftResetRef.current) return;
     if (!hasDraft("sheet_income")) setIncomeDoc((d) => ({ ...d, currency: effectiveCurrency, exchange_rate: effectiveRate }));
     if (!hasDraft("sheet_payment")) setPaymentDoc((d) => ({ ...d, currency: effectiveCurrency, exchange_rate: effectiveRate }));
     if (!hasDraft("sheet_extra")) setExtraDoc((d) => ({ ...d, currency: effectiveCurrency, exchange_rate: effectiveRate }));
@@ -516,11 +516,11 @@ export function OperatorDeskPage() {
     if (!hasDraft("sheet_house")) setHouseRows((rows) => rows.map((r) => ({ ...r, currency: effectiveCurrency, exchange_rate: effectiveRate })));
     if (!hasDraft("sheet_house_pay")) setHousePayRows((rows) => rows.map((r) => ({ ...r, currency: effectiveCurrency, exchange_rate: effectiveRate })));
     if (!hasDraft("sheet_allowance")) setAllowanceRows((rows) => rows.map((r) => ({ ...r, currency: effectiveCurrency, exchange_rate: effectiveRate })));
-  }, [sysSettings, effectiveCurrency, effectiveRate]);
+  }, [sysSettings, effectiveCurrency, effectiveRate, isAnyOpened]);
 
   const prevPreferredProjectRef = useRef(preferredProjectId);
   useEffect(() => {
-    if (!preferredProjectId) return;
+    if (!preferredProjectId || isAnyOpened || skipDraftResetRef.current) return;
     const prevProj = prevPreferredProjectRef.current;
     prevPreferredProjectRef.current = preferredProjectId;
     const fillHeader = <H extends { project: string }>(key: string, setter: React.Dispatch<React.SetStateAction<H>>) => {
@@ -580,7 +580,10 @@ export function OperatorDeskPage() {
       },
       duplicateRow: (idx) => {
         const cur = docMirrorRef.current[draftKey] as { header: H; rows: R[] };
-        const nextRows = [...cur.rows.slice(0, idx + 1), { ...cur.rows[idx] }, ...cur.rows.slice(idx + 1)];
+        const appendOnly = Boolean(openedGroup && openedGroup.status === "POSTED" && !canEditExisting);
+        const nextRows = appendOnly
+          ? [...cur.rows, { ...cur.rows[idx] }]
+          : [...cur.rows.slice(0, idx + 1), { ...cur.rows[idx] }, ...cur.rows.slice(idx + 1)];
         cur.rows = nextRows;
         setRows(nextRows);
         if (!isAnyOpened) saveDraft(draftKey, { header: cur.header, rows: nextRows });
@@ -776,8 +779,13 @@ export function OperatorDeskPage() {
         if (activeViewKey === "income") {
           const paidTotal = Number(incomeDoc.paid_amount_uzs || 0);
           const extraItems = items.slice(1);
-          const row1Uzs = Number(incomeRows[0]?.quantity || 0) * calcUzs(incomeRows[0]?.unit_price || "0", incomeDoc.currency, incomeDoc.exchange_rate);
-          const row1Paid = extraItems.length > 0 ? Math.min(paidTotal, Math.round(row1Uzs * 100) / 100) : paidTotal;
+          const row1Uzs = calcRowUzs(
+            incomeRows[0]?.quantity || "0",
+            incomeRows[0]?.unit_price || "0",
+            incomeDoc.currency,
+            incomeDoc.exchange_rate
+          );
+          const row1Paid = extraItems.length > 0 ? Math.min(paidTotal, row1Uzs) : paidTotal;
           restPaid = Math.max(0, Math.round((paidTotal - row1Paid) * 100) / 100);
           if (canEditExisting) {
             const item0 = { ...items[0] };
@@ -1115,7 +1123,10 @@ export function OperatorDeskPage() {
         projectName: projectNameById(expenseDoc.project),
         notes: expenseDoc.notes,
         headers: ["Material", "Miqdor", "Blok / Qavat"],
-        rows: expenseRows.filter((r) => r.material).map((r) => [matNameById(r.material), `${r.quantity} ${r.input_unit || ""}`.trim(), r.block_or_floor || "-"]),
+        rows: expenseRows.filter((r) => r.material).map((r) => {
+          const u = r.input_unit || matList.find((m) => String(m.id) === r.material)?.unit || "";
+          return [matNameById(r.material), `${r.quantity} ${u}`.trim(), r.block_or_floor || "-"];
+        }),
       });
     } else if (activeViewKey === "transfer") {
       setPrintPayload({
@@ -1125,7 +1136,10 @@ export function OperatorDeskPage() {
         projectName: `${projectNameById(transferDoc.from_project)} -> ${projectNameById(transferDoc.to_project)}`,
         notes: transferDoc.notes,
         headers: ["Material", "Miqdor"],
-        rows: transferRows.filter((r) => r.material).map((r) => [matNameById(r.material), `${r.quantity} ${r.input_unit || ""}`.trim()]),
+        rows: transferRows.filter((r) => r.material).map((r) => {
+          const u = r.input_unit || matList.find((m) => String(m.id) === r.material)?.unit || "";
+          return [matNameById(r.material), `${r.quantity} ${u}`.trim()];
+        }),
       });
     } else if (activeViewKey === "payment") {
       setPrintPayload({
@@ -1292,7 +1306,7 @@ export function OperatorDeskPage() {
   const incTotalSum = useMemo(
     () =>
       incomeRows.reduce(
-        (s, r) => s + Number(r.quantity || 0) * calcUzs(r.unit_price, incomeDoc.currency, incomeDoc.exchange_rate),
+        (s, r) => s + calcRowUzs(r.quantity, r.unit_price, incomeDoc.currency, incomeDoc.exchange_rate),
         0
       ),
     [incomeRows, incomeDoc.currency, incomeDoc.exchange_rate]

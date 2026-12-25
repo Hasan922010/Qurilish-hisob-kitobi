@@ -19,29 +19,10 @@ export function formatMoney(
 export function formatQty(value: string | number | null | undefined): string {
   const num = Number(value ?? 0);
   if (Number.isNaN(num)) return "0";
-  const fixed = Number.isInteger(num) ? num.toString() : num.toFixed(2).replace(/\.?0+$/, "");
+  const fixed = Number.isInteger(num) ? num.toString() : num.toFixed(3).replace(/\.?0+$/, "");
   const parts = fixed.split(".");
   parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
   return parts.length > 1 ? `${parts[0]}.${parts[1]}` : parts[0];
-}
-
-export function formatMovementQty(r: {
-  quantity: string | number;
-  material_unit: string;
-  secondary_quantity?: string | null;
-  material_secondary_unit?: string;
-  input_unit?: string;
-  input_quantity?: string | null;
-}): string {
-  const base = `${formatQty(r.quantity)} ${r.material_unit}`;
-  const sec =
-    r.secondary_quantity && Number(r.secondary_quantity) > 0 && r.material_secondary_unit
-      ? ` (${formatQty(r.secondary_quantity)} ${r.material_secondary_unit})`
-      : "";
-  if (r.input_unit && r.input_unit !== r.material_unit && r.input_quantity) {
-    return `${formatQty(r.input_quantity)} ${r.input_unit} → ${base}${sec}`;
-  }
-  return `${base}${sec}`;
 }
 
 export function roleLabel(role: UserRole): string {

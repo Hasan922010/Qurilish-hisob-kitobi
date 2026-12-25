@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import Q
 from rest_framework import viewsets
 from apps.base import soft_archive_catalog
@@ -15,7 +16,16 @@ from apps.finance.models import (
 from apps.projects.models import ConstructionProject
 from apps.projects.serializers import ConstructionProjectSerializer
 from apps.users.permissions import CatalogPermission, scope_queryset
-from apps.warehouse.models import MaterialExpense, MaterialIncome, MaterialTransfer, OpeningStock, ProjectStock
+from apps.warehouse.models import (
+    DocumentGroup,
+    InventoryAudit,
+    MaterialExpense,
+    MaterialIncome,
+    MaterialReturn,
+    MaterialTransfer,
+    OpeningStock,
+    ProjectStock,
+)
 
 
 class ConstructionProjectViewSet(viewsets.ModelViewSet):
@@ -31,12 +41,18 @@ class ConstructionProjectViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    @transaction.atomic
     def destroy(self, request, *args, **kwargs):
-        proj = self.get_object()
+        proj = ConstructionProject.objects.select_for_update().get(pk=self.get_object().pk)
         has_links = (
             ProjectStock.objects.filter(project=proj, quantity_remaining__gt=0).exists()
             or MaterialIncome.objects.filter(project=proj, is_cancelled=False).exists()
             or MaterialExpense.objects.filter(project=proj, is_cancelled=False).exists()
+            or MaterialReturn.objects.filter(project=proj, is_cancelled=False).exists()
+            or InventoryAudit.objects.filter(project=proj, is_cancelled=False).exists()
+            or DocumentGroup.objects.filter(
+                Q(project=proj) | Q(secondary_project=proj), is_cancelled=False
+            ).exists()
             or OpeningStock.objects.filter(project=proj, is_cancelled=False).exists()
             or MaterialTransfer.objects.filter(
                 Q(from_project=proj) | Q(to_project=proj), is_cancelled=False

@@ -7,6 +7,13 @@ export function calcUzs(amount: string, currency: "UZS" | "USD", rate: string): 
   return Math.round(a * r * 100) / 100;
 }
 
+export function calcRowUzs(qty: string, price: string, currency: "UZS" | "USD", rate: string): number {
+  const q = Number(qty || 0);
+  const p = Number(price || 0);
+  const r = currency === "USD" ? Number(rate || 1) : 1;
+  return Math.round(q * p * r * 100) / 100;
+}
+
 export function RowActionButtons({
   rowIndex,
   canDelete,

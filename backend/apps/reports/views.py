@@ -57,8 +57,10 @@ def _safe_excel_val(val):
     """Neutralize Excel formula injection on untrusted text strings (CWE-1236)."""
     if isinstance(val, Decimal):
         return float(val)
-    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
-        return f"'{val}"
+    if isinstance(val, str) and val:
+        stripped = val.lstrip()
+        if val[0] in ("=", "+", "-", "@", "\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@")):
+            return f"'{val}"
     return val
 
 
@@ -412,19 +414,23 @@ def _build_report_rows(request, *, for_pdf: bool = False):
         total_row = ["JAMI", "", "", f"{len(rows)} ta yozuv", "", "", t_acc, t_paid, t_acc - t_paid]
         return title, f"ishchilar_haqi_{_period_suffix(date_from, date_to)}.xlsx", headers, rows, total_row, [6, 7, 8]
 
-    if report_type == "osv":
-        return build_osv_report(project_ids, operator_user, date_from, date_to)
-
-    if report_type == "akt_sverki":
-        sup_raw = request.query_params.get("supplier", "")
-        brig_raw = request.query_params.get("brigade", "")
-        sup_id = int(sup_raw) if sup_raw.isdigit() else None
-        brig_id = int(brig_raw) if brig_raw.isdigit() else None
-        return build_akt_sverki_report(project_ids, operator_user, date_from, date_to, sup_id, brig_id)
-
-    if report_type == "kassa_kitobi":
-        pm_filter = request.query_params.get("payment_method", "").strip()
-        return build_kassa_kitobi_report(project_ids, operator_user, date_from, date_to, pm_filter)
+    if report_type in ("osv", "akt_sverki", "kassa_kitobi"):
+        if report_type == "osv":
+            res = build_osv_report(project_ids, operator_user, date_from, date_to)
+        elif report_type == "akt_sverki":
+            sup_raw = request.query_params.get("supplier", "")
+            brig_raw = request.query_params.get("brigade", "")
+            sup_id = int(sup_raw) if sup_raw.isdigit() else None
+            brig_id = int(brig_raw) if brig_raw.isdigit() else None
+            res = build_akt_sverki_report(project_ids, operator_user, date_from, date_to, sup_id, brig_id)
+        else:
+            pm_filter = request.query_params.get("payment_method", "").strip()
+            res = build_kassa_kitobi_report(project_ids, operator_user, date_from, date_to, pm_filter)
+        if for_pdf and len(res[3]) > 500:
+            raise ValidationError(
+                {"detail": "PDF hisobot uchun 500 dan ortiq qator mavjud. Sana oralig'ini tanlang yoki Excel yuklab oling."}
+            )
+        return res
 
     # Default: Dashboard summary (all cards)
     summary = get_dashboard_summary(request.user, project_id=pid, date_from=date_from, date_to=date_to)

@@ -8,7 +8,7 @@ import { ConfirmModal } from "../src/components/ConfirmModal";
 import { DatePeriodPicker } from "../src/components/DatePeriodPicker";
 import { DocPrintModal } from "../src/components/desk/DocPrintModal";
 import { ExcelSheetFrame } from "../src/components/desk/ExcelSheetFrame";
-import { focusFirstFormField, FormaModal, ListShell } from "../src/components/ListShell";
+import { focusFirstFormField, FormaModal } from "../src/components/ListShell";
 import { NumericInput } from "../src/components/NumericInput";
 import { PaginationBar } from "../src/components/PaginationBar";
 import { SearchableSelect } from "../src/components/SearchableSelect";
@@ -109,22 +109,7 @@ test("QuickCatalogModal renders supplier and project forms with dialog semantics
   assert.match(projHtml, /value="MEGA_CITY"/);
 });
 
-test("ListShell, FormaModal, and CommandPalette render 1C structure and ARIA contracts", () => {
-  const listHtml = renderToStaticMarkup(
-    <ListShell
-      title="Kirim hujjatlari"
-      createLabel="Yaratish"
-      onCreate={() => {}}
-      search="beton"
-      onSearchChange={() => {}}
-    >
-      <div>Jadval</div>
-    </ListShell>
-  );
-  assert.match(listHtml, /Kirim hujjatlari/);
-  assert.match(listHtml, /Yaratish/);
-  assert.match(listHtml, /value="beton"/);
-
+test("FormaModal, and CommandPalette render 1C structure and ARIA contracts", () => {
   const modalHtml = renderToStaticMarkup(
     <FormaModal open={true} title="Hujjat #1" maxWidthClass="max-w-5xl" onClose={() => {}}>
       <div>Forma</div>

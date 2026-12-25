@@ -1220,6 +1220,7 @@ export function AdminPanelPage() {
                 onChange={(e) => {
                   const nameVal = e.target.value;
                   setMatForm((prev) => ({ ...prev, name: nameVal }));
+                  if (editingMatId) return;
                   const catCode = catList.find((c) => String(c.id) === matForm.category)?.code ?? "";
                   const nextMode = inferSmartCalcMode(catCode, nameVal);
                   setCalcMode(nextMode);

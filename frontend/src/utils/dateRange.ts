@@ -92,7 +92,9 @@ export function shiftPeriod(val: PeriodValue, delta: number, fallback: string = 
     return { mode: "week", dateFrom, dateTo };
   }
   if (val.mode === "month") {
-    const [y, m] = anchor.split("-").map(Number);
+    const [rawY, rawM] = anchor.split("-").map(Number);
+    const y = Number.isFinite(rawY) && rawY > 0 ? rawY : new Date().getFullYear();
+    const m = Number.isFinite(rawM) && rawM >= 1 && rawM <= 12 ? rawM : new Date().getMonth() + 1;
     const target = new Date(Date.UTC(y, m - 1 + delta, 1));
     const [dateFrom, dateTo] = getMonthBounds(fmtUTC(target));
     return { mode: "month", dateFrom, dateTo };

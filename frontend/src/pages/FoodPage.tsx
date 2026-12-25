@@ -237,7 +237,8 @@ export function FoodPage() {
       setModalKind(null);
       refreshAll();
     },
-    onError: (e) => setModalErr(extractErrorMessage(e)),
+    onError: (e) =>
+      setModalErr(e instanceof Error && !("response" in e) ? e.message : extractErrorMessage(e)),
   });
 
   const saveExpenseMut = useMutation({
@@ -266,7 +267,8 @@ export function FoodPage() {
       setModalKind(null);
       refreshAll();
     },
-    onError: (e) => setModalErr(extractErrorMessage(e)),
+    onError: (e) =>
+      setModalErr(e instanceof Error && !("response" in e) ? e.message : extractErrorMessage(e)),
   });
 
   const savePayMut = useMutation({
@@ -294,7 +296,8 @@ export function FoodPage() {
       setModalKind(null);
       refreshAll();
     },
-    onError: (e) => setModalErr(extractErrorMessage(e)),
+    onError: (e) =>
+      setModalErr(e instanceof Error && !("response" in e) ? e.message : extractErrorMessage(e)),
   });
 
   const cancelMut = useMutation({
@@ -908,7 +911,7 @@ export function FoodPage() {
                 />
                 <button
                   type="button"
-                  onClick={() => setIncHeader((p) => ({ ...p, paid_amount_uzs: String(Math.round(incTotalSum)) }))}
+                  onClick={() => setIncHeader((p) => ({ ...p, paid_amount_uzs: String(Math.round(incTotalSum * 100) / 100) }))}
                   className="excel-btn-secondary px-2 text-[11px]"
                 >
                   To&apos;liq

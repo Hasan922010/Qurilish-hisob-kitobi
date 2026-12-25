@@ -4,7 +4,11 @@ export function loadDraft<T>(key: string, fallback: T): { value: T; restored: bo
   try {
     const raw = localStorage.getItem(DRAFT_PREFIX + key);
     if (!raw) return { value: fallback, restored: false };
-    return { value: { ...fallback, ...JSON.parse(raw) }, restored: true };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { value: fallback, restored: false };
+    }
+    return { value: { ...fallback, ...parsed }, restored: true };
   } catch {
     return { value: fallback, restored: false };
   }

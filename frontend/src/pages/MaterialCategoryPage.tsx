@@ -1100,6 +1100,15 @@ export function MaterialCategoryPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            setModalErr("");
+            if (!retForm.project || !retForm.material || !retForm.supplier) {
+              setModalErr("Loyiha, material va yetkazib beruvchini tanlang.");
+              return;
+            }
+            if (!(Number(retForm.quantity) > 0)) {
+              setModalErr("Qaytarish miqdori 0 dan katta bo'lishi kerak.");
+              return;
+            }
             createReturnMut.mutate();
           }}
           className="space-y-3"
@@ -1241,6 +1250,11 @@ export function MaterialCategoryPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            setModalErr("");
+            if (!auditForm.project || !auditForm.material || auditForm.actual_quantity === "") {
+              setModalErr("Loyiha, material va haqiqiy qoldiqni kiriting.");
+              return;
+            }
             createAuditMut.mutate();
           }}
           className="space-y-3"

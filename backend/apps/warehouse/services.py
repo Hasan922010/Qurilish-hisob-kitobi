@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.db.models.functions import Coalesce
@@ -78,9 +78,9 @@ def _resolve_movement_data(validated_data: dict, with_price: bool = False) -> di
     data = {**validated_data}
 
     if not input_unit or input_unit == mat.unit:
-        if data.get("quantity") is None and data.get("input_quantity") is not None:
+        if data.get("input_quantity") is not None and (data.get("quantity") is None or "input_quantity" in data):
             data["quantity"] = quantize_money(data["input_quantity"])
-        if with_price and data.get("unit_price") is None and data.get("input_unit_price") is not None:
+        if with_price and data.get("input_unit_price") is not None and (data.get("unit_price") is None or "input_unit_price" in data):
             data["unit_price"] = quantize_money(data["input_unit_price"])
         data["secondary_quantity"] = _resolve_secondary_qty(data)
         return data
@@ -125,8 +125,12 @@ def _resolve_movement_data(validated_data: dict, with_price: bool = False) -> di
     if base_qty < Decimal("0.01"):
         raise ValidationError({"input_quantity": f"Hisoblangan bazaviy miqdor ({base_qty} {mat.unit}) juda kichik."})
 
+    q_in = quantize_money(in_qty)
+    if q_in < Decimal("0.01"):
+        raise ValidationError({"input_quantity": f"Kiritilgan miqdor ({in_qty}) kamida 0.01 bo'lishi kerak."})
+
     data["input_unit"] = input_unit
-    data["input_quantity"] = quantize_money(in_qty)
+    data["input_quantity"] = q_in
     data["quantity"] = base_qty
     data["secondary_quantity"] = sec_qty
 
@@ -134,8 +138,14 @@ def _resolve_movement_data(validated_data: dict, with_price: bool = False) -> di
         in_price = data.get("input_unit_price") if data.get("input_unit_price") is not None else data.get("unit_price")
         if in_price is None or in_price < 0:
             raise ValidationError({"input_unit_price": "Birlik narxi manfiy bo'lishi mumkin emas."})
+        try:
+            calc_unit_price = quantize_money(in_price / ratio)
+        except InvalidOperation:
+            raise ValidationError({"input_unit_price": "Birlik narxi juda katta yoki noto'g'ri formatda."})
+        if calc_unit_price >= Decimal("1000000000000000"):
+            raise ValidationError({"input_unit_price": "Hisoblangan birlik narxi ruxsat etilgan chegaradan oshdi."})
         data["input_unit_price"] = quantize_money(in_price)
-        data["unit_price"] = quantize_money(in_price / ratio)
+        data["unit_price"] = calc_unit_price
 
     return data
 
@@ -474,7 +484,13 @@ def create_material_transfer(validated_data: dict, user) -> MaterialTransfer:
         )
 
     unit_cost = from_stock.average_unit_price_uzs
-    transfer_val = quantize_money(quantity * unit_cost)
+    if from_stock.quantity_remaining == quantity:
+        transfer_val = from_stock.total_value_uzs
+        if from_stock.secondary_remaining > 0 and secondary_qty is not None:
+            secondary_qty = from_stock.secondary_remaining
+            payload["secondary_quantity"] = secondary_qty
+    else:
+        transfer_val = min(from_stock.total_value_uzs, quantize_money(quantity * unit_cost))
 
     transfer = MaterialTransfer.objects.create(
         **payload,
@@ -482,26 +498,8 @@ def create_material_transfer(validated_data: dict, user) -> MaterialTransfer:
         created_by=user,
     )
 
-    from_stock.quantity_remaining = from_stock.quantity_remaining - quantity
-    if secondary_qty:
-        from_stock.secondary_remaining = max(Decimal("0.00"), from_stock.secondary_remaining - secondary_qty)
-    if from_stock.quantity_remaining == 0:
-        from_stock.secondary_remaining = Decimal("0.00")
-    from_stock.total_value_uzs = (
-        Decimal("0.00")
-        if from_stock.quantity_remaining == 0
-        else max(Decimal("0.00"), quantize_money(from_stock.total_value_uzs - transfer_val))
-    )
-    from_stock.save()
-
-    new_to_qty = to_stock.quantity_remaining + quantity
-    new_to_val = quantize_money(to_stock.total_value_uzs + transfer_val)
-    to_stock.quantity_remaining = new_to_qty
-    if secondary_qty:
-        to_stock.secondary_remaining = to_stock.secondary_remaining + secondary_qty
-    to_stock.total_value_uzs = new_to_val
-    to_stock.average_unit_price_uzs = quantize_money(new_to_val / new_to_qty) if new_to_qty > 0 else Decimal("0.00")
-    to_stock.save()
+    _apply_stock_out(from_stock, quantity, secondary_qty, transfer_val)
+    _apply_stock_in(to_stock, quantity, secondary_qty, transfer_val)
 
     low_alert = None
     if material.min_stock_alert > 0 and from_stock.quantity_remaining <= material.min_stock_alert:
@@ -614,6 +612,11 @@ def _merge_movement_fields(obj, validated_data: dict, defaults: dict) -> dict:
         merged["input_quantity"] = None
         if "input_unit_price" in merged:
             merged["input_unit_price"] = None
+    elif "input_unit" in validated_data and validated_data["input_unit"] == merged.get("material", getattr(obj, "material", None)).unit:
+        if "input_quantity" in validated_data and "quantity" not in validated_data:
+            merged["quantity"] = validated_data["input_quantity"]
+    if "unit_price" in validated_data and "input_unit_price" not in validated_data and "input_unit_price" in merged:
+        merged["input_unit_price"] = None
     return merged
 
 
@@ -646,7 +649,12 @@ def update_opening_stock(opening: OpeningStock, validated_data: dict, user) -> O
     )
     payload = _resolve_movement_data(merged, with_price=False)
     unit_price = quantize_money(payload.get("unit_price_uzs", Decimal("0.00")) or Decimal("0.00"))
-    if payload.get("input_unit") and payload.get("input_quantity") and payload["input_unit"] != payload["material"].unit:
+    if (
+        "unit_price_uzs" in validated_data
+        and payload.get("input_unit")
+        and payload.get("input_quantity")
+        and payload["input_unit"] != payload["material"].unit
+    ):
         if payload["quantity"] > 0 and unit_price > 0:
             total_val = quantize_money(payload["input_quantity"] * unit_price)
             unit_price = quantize_money(total_val / payload["quantity"])
@@ -716,10 +724,6 @@ def update_material_income(income: MaterialIncome, validated_data: dict, user) -
     auto_pay = SupplierPayment.objects.filter(
         material_income=income, is_cancelled=False, notes=auto_note
     ).first()
-    extra_qs = SupplierPayment.objects.filter(material_income=income, is_cancelled=False)
-    if auto_pay is not None:
-        extra_qs = extra_qs.exclude(pk=auto_pay.pk)
-    extra_paid = extra_qs.aggregate(s=Coalesce(Sum("amount_uzs"), Decimal("0.00")))["s"]
 
     if new_paid < 0:
         raise ValidationError({"paid_amount_uzs": "To'langan summa manfiy bo'lishi mumkin emas."})
@@ -817,7 +821,13 @@ def update_material_expense(expense: MaterialExpense, validated_data: dict, user
         )
 
     unit_cost = new_stock.average_unit_price_uzs
-    total_cost_uzs = quantize_money(new_qty * unit_cost)
+    if new_stock.quantity_remaining == new_qty:
+        total_cost_uzs = new_stock.total_value_uzs
+        if new_stock.secondary_remaining > 0 and new_sec is not None:
+            new_sec = new_stock.secondary_remaining
+            payload["secondary_quantity"] = new_sec
+    else:
+        total_cost_uzs = min(new_stock.total_value_uzs, quantize_money(new_qty * unit_cost))
     _apply_stock_out(new_stock, new_qty, new_sec, total_cost_uzs)
 
     for attr, val in payload.items():
@@ -947,7 +957,12 @@ def create_material_return(validated_data: dict, user) -> MaterialReturn:
     if unit_price is None or unit_price == Decimal("0.00"):
         unit_price = stock.average_unit_price_uzs
     unit_price = quantize_money(unit_price)
-    total_uzs = quantize_money(quantity * unit_price)
+    if stock.quantity_remaining == quantity and unit_price == stock.average_unit_price_uzs:
+        total_uzs = stock.total_value_uzs
+        if stock.secondary_remaining > 0 and sec_qty is not None:
+            sec_qty = stock.secondary_remaining
+    else:
+        total_uzs = min(stock.total_value_uzs, quantize_money(quantity * unit_price))
 
     _apply_stock_out(stock, quantity, sec_qty, total_uzs)
     ret = MaterialReturn.objects.create(
@@ -1016,12 +1031,21 @@ def create_inventory_audit(validated_data: dict, user) -> InventoryAudit:
     system_qty = stock.quantity_remaining
     diff_qty = quantize_money(actual_qty - system_qty)
     unit_cost = stock.average_unit_price_uzs
-    diff_val = quantize_money(diff_qty * unit_cost)
+    if actual_qty == 0 and diff_qty < 0:
+        diff_val = -stock.total_value_uzs
+    else:
+        diff_val = quantize_money(diff_qty * unit_cost)
+        if diff_qty < 0:
+            diff_val = -min(stock.total_value_uzs, abs(diff_val))
     sec_diff = (
         quantize_money(abs(diff_qty) * material.secondary_per_unit)
         if material.secondary_unit and material.secondary_per_unit > 0 and diff_qty != 0
         else None
     )
+    if diff_qty < 0 and actual_qty == 0 and stock.secondary_remaining > 0 and sec_diff is not None:
+        sec_diff = stock.secondary_remaining
+    elif diff_qty < 0 and sec_diff is not None:
+        sec_diff = min(stock.secondary_remaining, sec_diff)
 
     if diff_qty > 0:
         _apply_stock_in(stock, diff_qty, sec_diff, abs(diff_val))

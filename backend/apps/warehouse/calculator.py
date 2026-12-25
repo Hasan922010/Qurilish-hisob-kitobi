@@ -504,10 +504,16 @@ def calculate_standard_material(mat: Material, input_unit: str, qty: Decimal) ->
     in_low = in_raw.lower()
 
     # Step 1: Convert input_qty into base unit
+    def _norm(u: str) -> str:
+        return "kub" if u in ("m3", "m³") else u
+
+    n_in = _norm(in_low)
+    n_u = _norm(u_low)
+    n_s = _norm(s_low)
     is_piece_in = in_low == "dona" or in_low.startswith("dona (")
-    if in_low == u_low:
+    if n_in == n_u:
         base_qty = qty
-    elif sec_unit and sec_factor > 0 and in_low == s_low:
+    elif sec_unit and sec_factor > 0 and n_in == n_s:
         base_qty = qty / sec_factor
     elif in_low == "kg":
         if u_low == "tonna":
@@ -519,7 +525,9 @@ def calculate_standard_material(mat: Material, input_unit: str, qty: Decimal) ->
         else:
             raise ValidationError({"input_unit": f"'{mat.name}' uchun kg koeffitsiyenti belgilanmagan."})
     elif in_low == "tonna":
-        if s_low == "kg" and sec_factor > 0:
+        if u_low == "kg":
+            base_qty = qty * D_1000
+        elif s_low == "kg" and sec_factor > 0:
             base_qty = (qty * D_1000) / sec_factor
         else:
             raise ValidationError({"input_unit": f"'{mat.name}' uchun tonna koeffitsiyenti belgilanmagan."})

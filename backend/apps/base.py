@@ -23,13 +23,15 @@ def validate_period_open(doc_date) -> None:
     """Reject mutations dated on or before SystemSettings.period_lock_date."""
     if doc_date is None:
         return
-    if isinstance(doc_date, str):
-        from datetime import date as date_cls
+    from datetime import date as date_cls, datetime as dt_cls
 
+    if isinstance(doc_date, dt_cls):
+        doc_date = doc_date.date()
+    elif isinstance(doc_date, str):
         try:
             doc_date = date_cls.fromisoformat(doc_date)
         except ValueError:
-            return
+            raise ValidationError({"date": "Sana formati noto'g'ri (YYYY-MM-DD bo'lishi kerak)."})
     from apps.users.models import SystemSettings
 
     lock_date = SystemSettings.get_solo().period_lock_date
@@ -45,7 +47,7 @@ def validate_cancel(obj, user, reason: str) -> str:
         raise ValidationError({"cancel_reason": "Bekor qilish sababi majburiy."})
     if obj.is_cancelled:
         raise ValidationError({"detail": "Bu yozuv allaqachon bekor qilingan."})
-    validate_period_open(getattr(obj, "date", None) or getattr(obj, "payment_date", None))
+    validate_period_open(getattr(obj, "date", None))
     if user.role == "OPERATOR":
         from apps.users.models import SystemSettings
 
@@ -64,15 +66,23 @@ def execute_batch_create(
     doc_type: str | None = None,
 ) -> Response:
     """Validate and atomically create a 1C-style multi-row document via existing serializer & service."""
+    if not isinstance(request.data, dict):
+        raise ValidationError({"detail": "So'rov tanasi JSON obyekt bo'lishi kerak."})
     raw_items = request.data.get("items")
     if not isinstance(raw_items, list) or len(raw_items) == 0:
         raise ValidationError({"items": "Kamida bitta qator kiritilishi kerak."})
 
+    enforced_keys = {"project", "date", "from_project", "to_project"}
+    base_defaults = {k: v for k, v in header_defaults.items() if v is not None}
     validated_items: list[dict] = []
     for idx, row in enumerate(raw_items, start=1):
         if not isinstance(row, dict):
             raise ValidationError({"detail": f"{idx}-qator ma'lumoti noto'g'ri."})
-        serializer = viewset.get_serializer(data={**row, **header_defaults})
+        merged_row = {
+            **base_defaults,
+            **{k: v for k, v in row.items() if k not in enforced_keys or not base_defaults.get(k)},
+        }
+        serializer = viewset.get_serializer(data=merged_row)
         if not serializer.is_valid():
             first_err = next(iter(serializer.errors.values()))
             msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)
@@ -139,11 +149,10 @@ class AdminCrudTransactionMixin:
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         instance = self.get_object()
-        validate_period_open(getattr(instance, "date", None) or getattr(instance, "payment_date", None))
+        validate_period_open(getattr(instance, "date", None))
         serializer = self.get_serializer(instance, data=request.data, partial=partial)
         serializer.is_valid(raise_exception=True)
-        new_date = serializer.validated_data.get("date") or serializer.validated_data.get("payment_date")
-        validate_period_open(new_date)
+        validate_period_open(serializer.validated_data.get("date"))
         updated = self._update_fn(instance, serializer.validated_data, request.user)
         return Response(self.get_serializer(updated).data)
 

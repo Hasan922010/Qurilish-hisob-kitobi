@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 import django_filters
+from django.db import transaction
 from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -96,16 +97,17 @@ class SupplierPaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        payment = create_supplier_payment(serializer.validated_data, request.user)
-        from apps.warehouse.document_service import create_posted_group_for_records
+        with transaction.atomic():
+            payment = create_supplier_payment(serializer.validated_data, request.user)
+            from apps.warehouse.document_service import create_posted_group_for_records
 
-        create_posted_group_for_records(
-            doc_type="PAYMENT",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[payment],
-            user=request.user,
-        )
+            create_posted_group_for_records(
+                doc_type="PAYMENT",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[payment],
+                user=request.user,
+            )
         return Response(self.get_serializer(payment).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -174,6 +176,7 @@ class BrigadeViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    @transaction.atomic
     def perform_update(self, serializer):
         brigade = serializer.save()
         WorkerPayroll.objects.filter(brigade=brigade).update(worker_or_brigade_name=brigade.name)
@@ -254,27 +257,30 @@ class WorkerPayrollViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        obj = create_worker_payroll(serializer.validated_data, request.user)
-        from apps.warehouse.document_service import create_posted_group_for_records
+        with transaction.atomic():
+            obj = create_worker_payroll(serializer.validated_data, request.user)
+            from apps.warehouse.document_service import create_posted_group_for_records
 
-        create_posted_group_for_records(
-            doc_type="PAYROLL",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[obj],
-            user=request.user,
-        )
+            create_posted_group_for_records(
+                doc_type="PAYROLL",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[obj],
+                user=request.user,
+            )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
     def batch(self, request):
-        data = request.data
+        data = request.data if isinstance(request.data, dict) else {}
         return execute_batch_create(
             self,
             request,
             {
                 "project": data.get("project"),
                 "date": data.get("date"),
+                "currency": data.get("currency", Currency.UZS),
+                "exchange_rate": data.get("exchange_rate", "1.00"),
                 "payment_method": data.get("payment_method", "CASH"),
                 "notes": data.get("notes") or "",
             },
@@ -342,16 +348,17 @@ class ProjectExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        obj = create_project_expense(serializer.validated_data, request.user)
-        from apps.warehouse.document_service import create_posted_group_for_records
+        with transaction.atomic():
+            obj = create_project_expense(serializer.validated_data, request.user)
+            from apps.warehouse.document_service import create_posted_group_for_records
 
-        create_posted_group_for_records(
-            doc_type="EXTRA",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[obj],
-            user=request.user,
-        )
+            create_posted_group_for_records(
+                doc_type="EXTRA",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[obj],
+                user=request.user,
+            )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -407,16 +414,17 @@ class ProjectRevenueViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        obj = create_project_revenue(serializer.validated_data, request.user)
-        from apps.warehouse.document_service import create_posted_group_for_records
+        with transaction.atomic():
+            obj = create_project_revenue(serializer.validated_data, request.user)
+            from apps.warehouse.document_service import create_posted_group_for_records
 
-        create_posted_group_for_records(
-            doc_type="REVENUE",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[obj],
-            user=request.user,
-        )
+            create_posted_group_for_records(
+                doc_type="REVENUE",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[obj],
+                user=request.user,
+            )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -506,16 +514,17 @@ class HousePurchaseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        obj = create_house_purchase(serializer.validated_data, request.user)
-        from apps.warehouse.document_service import create_posted_group_for_records
+        with transaction.atomic():
+            obj = create_house_purchase(serializer.validated_data, request.user)
+            from apps.warehouse.document_service import create_posted_group_for_records
 
-        create_posted_group_for_records(
-            doc_type="HOUSE_PURCHASE",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[obj],
-            user=request.user,
-        )
+            create_posted_group_for_records(
+                doc_type="HOUSE_PURCHASE",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[obj],
+                user=request.user,
+            )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -557,16 +566,17 @@ class HousePurchasePaymentViewSet(AdminCrudTransactionMixin, viewsets.ModelViewS
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        obj = create_house_purchase_payment(serializer.validated_data, request.user)
-        from apps.warehouse.document_service import create_posted_group_for_records
+        with transaction.atomic():
+            obj = create_house_purchase_payment(serializer.validated_data, request.user)
+            from apps.warehouse.document_service import create_posted_group_for_records
 
-        create_posted_group_for_records(
-            doc_type="HOUSE_PAYMENT",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[obj],
-            user=request.user,
-        )
+            create_posted_group_for_records(
+                doc_type="HOUSE_PAYMENT",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[obj],
+                user=request.user,
+            )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -626,16 +636,17 @@ class ApartmentAllowanceViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        obj = create_apartment_allowance(serializer.validated_data, request.user)
-        from apps.warehouse.document_service import create_posted_group_for_records
+        with transaction.atomic():
+            obj = create_apartment_allowance(serializer.validated_data, request.user)
+            from apps.warehouse.document_service import create_posted_group_for_records
 
-        create_posted_group_for_records(
-            doc_type="ALLOWANCE",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[obj],
-            user=request.user,
-        )
+            create_posted_group_for_records(
+                doc_type="ALLOWANCE",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[obj],
+                user=request.user,
+            )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -989,12 +1000,15 @@ class GlobalSearchView(APIView):
         }
         items: list[dict] = []
 
-        docs_qs = scope_queryset(
-            DocumentGroup.objects.select_related("project").filter(is_cancelled=False),
-            request.user,
-            project_field="project",
-            operator_own_only=True,
-        ).filter(Q(doc_number__icontains=q) | Q(notes__icontains=q))[:5]
+        from apps.users.models import UserRole
+
+        base_docs = DocumentGroup.objects.select_related("project", "secondary_project").filter(is_cancelled=False)
+        if request.user.role == UserRole.PROJECT_MANAGER:
+            allowed_ids = list(request.user.assigned_projects.values_list("id", flat=True))
+            docs_qs = base_docs.filter(Q(project_id__in=allowed_ids) | Q(secondary_project_id__in=allowed_ids))
+        else:
+            docs_qs = scope_queryset(base_docs, request.user, project_field="project", operator_own_only=True)
+        docs_qs = docs_qs.filter(Q(doc_number__icontains=q) | Q(notes__icontains=q))[:5]
         for d in docs_qs:
             tab = DOC_TAB_MAP.get(d.doc_type, "income")
             items.append(

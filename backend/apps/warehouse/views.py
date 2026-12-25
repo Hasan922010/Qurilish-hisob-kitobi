@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 import django_filters
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.db.models.functions import Coalesce
 from rest_framework import status, viewsets
@@ -248,18 +249,21 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        income = create_material_income(serializer.validated_data, request.user)
-        create_posted_group_for_records(
-            doc_type="INCOME",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[income],
-            user=request.user,
-        )
+        with transaction.atomic():
+            income = create_material_income(serializer.validated_data, request.user)
+            create_posted_group_for_records(
+                doc_type="INCOME",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[income],
+                user=request.user,
+            )
         return Response(self.get_serializer(income).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
     def batch(self, request):
+        if not isinstance(request.data, dict):
+            raise ValidationError({"detail": "So'rov tanasi JSON obyekt bo'lishi kerak."})
         data = request.data
         raw_items = data.get("items")
         if not isinstance(raw_items, list) or len(raw_items) == 0:
@@ -284,7 +288,12 @@ class MaterialIncomeViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
         for idx, row in enumerate(raw_items, start=1):
             if not isinstance(row, dict):
                 raise ValidationError({"detail": f"{idx}-qator ma'lumoti noto'g'ri."})
-            serializer = self.get_serializer(data={**row, **header_defaults})
+            serializer = self.get_serializer(
+                data={
+                    **{k: v for k, v in header_defaults.items() if v is not None},
+                    **{k: v for k, v in row.items() if k not in ("project", "date") or not header_defaults.get(k)},
+                }
+            )
             if not serializer.is_valid():
                 first_err = next(iter(serializer.errors.values()))
                 msg = first_err[0] if isinstance(first_err, list) and first_err else str(first_err)
@@ -345,14 +354,15 @@ class MaterialExpenseViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        expense = create_material_expense(serializer.validated_data, request.user)
-        create_posted_group_for_records(
-            doc_type="EXPENSE",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[expense],
-            user=request.user,
-        )
+        with transaction.atomic():
+            expense = create_material_expense(serializer.validated_data, request.user)
+            create_posted_group_for_records(
+                doc_type="EXPENSE",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[expense],
+                user=request.user,
+            )
         return Response(self.get_serializer(expense).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -413,14 +423,15 @@ class MaterialTransferViewSet(AdminCrudTransactionMixin, viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        transfer = create_material_transfer(serializer.validated_data, request.user)
-        create_posted_group_for_records(
-            doc_type="TRANSFER",
-            header_data=dict(request.data) if isinstance(request.data, dict) else {},
-            raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
-            records=[transfer],
-            user=request.user,
-        )
+        with transaction.atomic():
+            transfer = create_material_transfer(serializer.validated_data, request.user)
+            create_posted_group_for_records(
+                doc_type="TRANSFER",
+                header_data=dict(request.data) if isinstance(request.data, dict) else {},
+                raw_rows=[dict(request.data) if isinstance(request.data, dict) else {}],
+                records=[transfer],
+                user=request.user,
+            )
         return Response(self.get_serializer(transfer).data, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"])
@@ -572,7 +583,7 @@ class DocumentGroupViewSet(viewsets.ModelViewSet):
         user = self.request.user
         from apps.users.models import UserRole
 
-        if user.is_authenticated and user.role == UserRole.PROJECT_MANAGER and doc_type == "TRANSFER":
+        if user.is_authenticated and user.role == UserRole.PROJECT_MANAGER:
             allowed_ids = list(user.assigned_projects.values_list("id", flat=True))
             return qs.filter(Q(project_id__in=allowed_ids) | Q(secondary_project_id__in=allowed_ids))
         return scope_queryset(qs, user, project_field="project", operator_own_only=True)
@@ -709,6 +720,7 @@ class MaterialReturnFilter(django_filters.FilterSet):
 
 
 class MaterialReturnViewSet(viewsets.ModelViewSet):
+    http_method_names = ["get", "post", "head", "options"]
     serializer_class = MaterialReturnSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = MaterialReturnFilter
@@ -744,6 +756,7 @@ class InventoryAuditFilter(django_filters.FilterSet):
 
 
 class InventoryAuditViewSet(viewsets.ModelViewSet):
+    http_method_names = ["get", "post", "head", "options"]
     serializer_class = InventoryAuditSerializer
     permission_classes = [TransactionalRecordPermission]
     filterset_class = InventoryAuditFilter

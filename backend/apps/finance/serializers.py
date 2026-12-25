@@ -59,7 +59,7 @@ class SupplierPaymentSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["doc_group", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
@@ -125,7 +125,7 @@ class WorkerPayrollSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["doc_group", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
         extra_kwargs = {
             "worker_or_brigade_name": {"required": False, "allow_blank": True},
         }
@@ -208,11 +208,11 @@ class ProjectExpenseSerializer(serializers.ModelSerializer):
 
     def get_category_display(self, obj) -> str:
         et_map = self.context.get("expense_type_map")
-        if et_map is not None and obj.category in et_map:
+        if et_map is None:
+            et_map = dict(ExpenseType.objects.values_list("code", "name"))
+            self.context["expense_type_map"] = et_map
+        if obj.category in et_map:
             return et_map[obj.category]
-        name = ExpenseType.objects.filter(code=obj.category).values_list("name", flat=True).first()
-        if name:
-            return name
         return dict(ExpenseCategory.choices).get(obj.category, obj.category)
 
     def validate_category(self, value: str) -> str:
@@ -307,7 +307,7 @@ class HousePurchaseSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["agreed_price_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["doc_group", "agreed_price_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
 
     def _get_paid(self, obj) -> Decimal:
         annotated = getattr(obj, "paid_uzs_agg", None)
@@ -367,7 +367,7 @@ class HousePurchasePaymentSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["project", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["doc_group", "project", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""
@@ -407,7 +407,7 @@ class ApartmentAllowanceSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["doc_group", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
         extra_kwargs = {
             "recipient_name": {"required": False, "allow_blank": True},
         }
@@ -540,7 +540,7 @@ class DebtorPaymentSerializer(serializers.ModelSerializer):
             "created_at",
             "created_by_name",
         ]
-        read_only_fields = ["project", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
+        read_only_fields = ["doc_group", "project", "amount_uzs", "is_cancelled", "cancel_reason", "cancelled_at", "created_at"]
 
     def get_created_by_name(self, obj):
         return (obj.created_by.full_name or obj.created_by.username) if obj.created_by else ""

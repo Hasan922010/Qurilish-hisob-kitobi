@@ -6,7 +6,7 @@ import { CommandPalette } from "../src/components/CommandPalette";
 import { DatePeriodPicker } from "../src/components/DatePeriodPicker";
 import { DocPrintModal } from "../src/components/desk/DocPrintModal";
 import { ExcelSheetFrame } from "../src/components/desk/ExcelSheetFrame";
-import { FormaModal, ListShell } from "../src/components/ListShell";
+import { focusFirstFormField, FormaModal, ListShell } from "../src/components/ListShell";
 import { NumericInput } from "../src/components/NumericInput";
 import { PaginationBar } from "../src/components/PaginationBar";
 import { SearchableSelect } from "../src/components/SearchableSelect";
@@ -280,4 +280,35 @@ test("BrigadePayDebtModal preselects clicked brigade and shows date, amount, and
   assert.match(html, /YURIS O&#x27;KTAM AKA/);
   assert.match(html, /To&#x27;lov sanasi/);
   assert.match(html, /To&#x27;lov summasi/);
+});
+
+test("focusFirstFormField prioritizes data-autofocus and form inputs over header close buttons", () => {
+  const mk = (id: string, sel = "") => ({ id, sel, focused: false, focus() { this.focused = true; } });
+  const closeBtn = mk("close-x");
+  const projSel = mk("proj-select");
+  const nameInput = mk("proj-name");
+  const amountInput = mk("bpd-amount");
+  const fakeModal = {
+    querySelector(q: string) {
+      if (q.includes("[data-autofocus]")) return amountInput;
+      if (q.includes("input:")) return nameInput;
+      if (q.includes("select")) return projSel;
+      return closeBtn;
+    },
+  } as unknown as HTMLElement;
+  focusFirstFormField(fakeModal);
+  assert.equal(amountInput.focused, true);
+  assert.equal(closeBtn.focused, false);
+
+  const withoutAutofocus = {
+    querySelector(q: string) {
+      if (q.includes("[data-autofocus]")) return null;
+      if (q.includes("input:")) return nameInput;
+      return closeBtn;
+    },
+  } as unknown as HTMLElement;
+  nameInput.focused = false;
+  focusFirstFormField(withoutAutofocus);
+  assert.equal(nameInput.focused, true);
+  assert.equal(closeBtn.focused, false);
 });

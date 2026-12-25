@@ -1,4 +1,4 @@
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { Download, FileText, Plus, RefreshCw, RotateCcw, Search, X } from "lucide-react";
 import { shiftDateISO, todayISO } from "../utils/format";
 
@@ -213,6 +213,16 @@ export function ListShell({
   );
 }
 
+/** Focus the primary form field inside a modal body without ever hitting the header close button. */
+export function focusFirstFormField(container: HTMLElement | null) {
+  if (!container) return;
+  const el =
+    container.querySelector<HTMLElement>("[data-autofocus]") ??
+    container.querySelector<HTMLElement>("input:not([type=hidden]):not([disabled])") ??
+    container.querySelector<HTMLElement>("textarea:not([disabled]), select:not([disabled])");
+  el?.focus();
+}
+
 /** Uniform 1C-style modal dialog for "Forma Elementa / Forma Dokumenta". */
 export function FormaModal({
   open,
@@ -229,17 +239,25 @@ export function FormaModal({
   maxWidthClass?: string;
   children: React.ReactNode;
 }) {
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
+    const timer = window.setTimeout(() => focusFirstFormField(bodyRef.current), 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -269,7 +287,7 @@ export function FormaModal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-4">{children}</div>
+        <div ref={bodyRef} className="p-4">{children}</div>
       </div>
     </div>
   );

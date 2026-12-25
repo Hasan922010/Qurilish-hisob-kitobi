@@ -222,6 +222,7 @@ export function BrigadePayDebtModal({ target, brigades, onClose }: BrigadePayDeb
             </div>
             <NumericInput
               id="bpd-amount"
+              data-autofocus="true"
               mode="currency"
               min={0.01}
               autoFocus

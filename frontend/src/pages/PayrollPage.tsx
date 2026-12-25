@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Banknote, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, Trash2, Users, X } from "lucide-react";
+import { Ban, Banknote, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, Trash2, Users } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect, QuickCatalogModal } from "../components/CatalogSelect";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
-import { useInsertHotkey } from "../components/ListShell";
+import { FormaModal, useInsertHotkey } from "../components/ListShell";
 import { PaginationBar } from "../components/PaginationBar";
 import { SortableTh } from "../components/SortableTh";
 import { NumericInput } from "../components/NumericInput";
@@ -627,104 +627,96 @@ export function PayrollPage() {
         />
       )}
 
-      {editingBrigade && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setEditingBrigade(null);
-          }}
-        >
-          <div role="dialog" aria-modal="true" aria-labelledby="edit-br-title" className="surface-card w-full max-w-md bg-white shadow-xl overflow-hidden">
-            <div className="px-4 py-2.5 bg-[#107C41] text-white flex items-center justify-between gap-2">
-              <h2 id="edit-br-title" className="text-[14px] font-bold">Brigadani tahrirlash</h2>
-              <button type="button" aria-label="Oynani yopish" onClick={() => setEditingBrigade(null)} className="p-1 rounded hover:bg-white/15">
-                <X className="w-4 h-4" aria-hidden="true" />
+      <FormaModal
+        open={Boolean(editingBrigade)}
+        title="Brigadani tahrirlash"
+        onClose={() => setEditingBrigade(null)}
+        maxWidthClass="max-w-md"
+      >
+        {editingBrigade && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setBrigadeEditErr("");
+              updateBrigadeMut.mutate(editingBrigade);
+            }}
+            className="space-y-3"
+          >
+            {brigadeEditErr && (
+              <div role="alert" className="px-3 py-2 rounded bg-red-50 border border-red-200 text-red-700 text-[12px]">
+                {brigadeEditErr}
+              </div>
+            )}
+            <div>
+              <label htmlFor="eb-project" className="block text-[12px] font-semibold text-slate-700 mb-1">Loyiha</label>
+              <select
+                id="eb-project"
+                value={editingBrigade.project ? String(editingBrigade.project) : ""}
+                onChange={(e) =>
+                  setEditingBrigade({
+                    ...editingBrigade,
+                    project: e.target.value ? Number(e.target.value) : null,
+                  })
+                }
+                className="excel-input w-full bg-white"
+              >
+                <option value="">Barcha loyihalar (Umumiy)</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={String(p.id)}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="eb-name" className="block text-[12px] font-semibold text-slate-700 mb-1">Brigada nomi *</label>
+              <input
+                id="eb-name"
+                required
+                value={editingBrigade.name}
+                onChange={(e) => setEditingBrigade({ ...editingBrigade, name: e.target.value })}
+                className="excel-input w-full"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="eb-spec" className="block text-[12px] font-semibold text-slate-700 mb-1">Yo&apos;nalishi</label>
+                <input
+                  id="eb-spec"
+                  value={editingBrigade.specialty}
+                  onChange={(e) => setEditingBrigade({ ...editingBrigade, specialty: e.target.value })}
+                  className="excel-input w-full"
+                />
+              </div>
+              <div>
+                <label htmlFor="eb-phone" className="block text-[12px] font-semibold text-slate-700 mb-1">Telefon</label>
+                <NumericInput
+                  id="eb-phone"
+                  mode="phone"
+                  value={editingBrigade.phone}
+                  onValueChange={(v) => setEditingBrigade({ ...editingBrigade, phone: v })}
+                  className="excel-input w-full"
+                />
+              </div>
+            </div>
+            <div>
+              <label htmlFor="eb-leader" className="block text-[12px] font-semibold text-slate-700 mb-1">Brigadir F.I.Sh</label>
+              <input
+                id="eb-leader"
+                value={editingBrigade.leader_name}
+                onChange={(e) => setEditingBrigade({ ...editingBrigade, leader_name: e.target.value })}
+                className="excel-input w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+              <button type="button" onClick={() => setEditingBrigade(null)} className="excel-btn-secondary">Bekor qilish</button>
+              <button type="submit" disabled={updateBrigadeMut.isPending} className="excel-btn-primary">
+                {updateBrigadeMut.isPending ? "Saqlanmoqda..." : "Saqlash"}
               </button>
             </div>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setBrigadeEditErr("");
-                updateBrigadeMut.mutate(editingBrigade);
-              }}
-              className="p-4 space-y-3"
-            >
-              {brigadeEditErr && (
-                <div role="alert" className="px-3 py-2 rounded bg-red-50 border border-red-200 text-red-700 text-[12px]">
-                  {brigadeEditErr}
-                </div>
-              )}
-              <div>
-                <label htmlFor="eb-project" className="block text-[12px] font-semibold text-slate-700 mb-1">Loyiha</label>
-                <select
-                  id="eb-project"
-                  value={editingBrigade.project ? String(editingBrigade.project) : ""}
-                  onChange={(e) =>
-                    setEditingBrigade({
-                      ...editingBrigade,
-                      project: e.target.value ? Number(e.target.value) : null,
-                    })
-                  }
-                  className="excel-input w-full bg-white"
-                >
-                  <option value="">Barcha loyihalar (Umumiy)</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="eb-name" className="block text-[12px] font-semibold text-slate-700 mb-1">Brigada nomi *</label>
-                <input
-                  id="eb-name"
-                  required
-                  value={editingBrigade.name}
-                  onChange={(e) => setEditingBrigade({ ...editingBrigade, name: e.target.value })}
-                  className="excel-input w-full"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                  <label htmlFor="eb-spec" className="block text-[12px] font-semibold text-slate-700 mb-1">Yo&apos;nalishi</label>
-                  <input
-                    id="eb-spec"
-                    value={editingBrigade.specialty}
-                    onChange={(e) => setEditingBrigade({ ...editingBrigade, specialty: e.target.value })}
-                    className="excel-input w-full"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="eb-phone" className="block text-[12px] font-semibold text-slate-700 mb-1">Telefon</label>
-                  <NumericInput
-                    id="eb-phone"
-                    mode="phone"
-                    value={editingBrigade.phone}
-                    onValueChange={(v) => setEditingBrigade({ ...editingBrigade, phone: v })}
-                    className="excel-input w-full"
-                  />
-                </div>
-              </div>
-              <div>
-                <label htmlFor="eb-leader" className="block text-[12px] font-semibold text-slate-700 mb-1">Brigadir F.I.Sh</label>
-                <input
-                  id="eb-leader"
-                  value={editingBrigade.leader_name}
-                  onChange={(e) => setEditingBrigade({ ...editingBrigade, leader_name: e.target.value })}
-                  className="excel-input w-full"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
-                <button type="button" onClick={() => setEditingBrigade(null)} className="excel-btn-secondary">Bekor qilish</button>
-                <button type="submit" disabled={updateBrigadeMut.isPending} className="excel-btn-primary">
-                  {updateBrigadeMut.isPending ? "Saqlanmoqda..." : "Saqlash"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </FormaModal>
     </div>
   );
 }

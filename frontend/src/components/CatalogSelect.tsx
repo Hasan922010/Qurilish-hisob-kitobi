@@ -6,6 +6,7 @@ import { apiClient, extractErrorMessage } from "../api/client";
 import { useAuthStore } from "../store/useAuthStore";
 import { useUIStore } from "../store/useUIStore";
 import { todayISO } from "../utils/format";
+import { focusFirstFormField } from "./ListShell";
 import { NumericInput } from "./NumericInput";
 import { SearchableSelect, type SelectOption } from "./SearchableSelect";
 import type { Brigade, ConstructionProject, ExpenseType, Material, MaterialCategory, Paginated, Supplier } from "../types";
@@ -73,6 +74,9 @@ interface QuickCatalogModalProps {
   onCreated: (item: { id: number; name: string; code?: string }) => void;
 }
 
+const EMPTY_CATEGORIES: MaterialCategory[] = [];
+const EMPTY_PROJECTS: ConstructionProject[] = [];
+
 export function QuickCatalogModal({
   open,
   kind,
@@ -88,7 +92,7 @@ export function QuickCatalogModal({
   const selectedProjectId = useUIStore((s) => s.selectedProjectId);
   const meta = CATALOG_META[kind];
 
-  const { data: categories = [] } = useQuery<MaterialCategory[]>({
+  const { data: categories = EMPTY_CATEGORIES } = useQuery<MaterialCategory[]>({
     queryKey: ["categories"],
     queryFn: async () => (await apiClient.get("/warehouse/categories/")).data,
     enabled: open && kind === "material",
@@ -98,7 +102,7 @@ export function QuickCatalogModal({
     queryFn: async () => (await apiClient.get("/projects/", { params: { page_size: 500 } })).data,
     enabled: open && kind === "brigade",
   });
-  const projectsList = projectsData?.results ?? [];
+  const projectsList = projectsData?.results ?? EMPTY_PROJECTS;
 
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -123,9 +127,17 @@ export function QuickCatalogModal({
   }));
 
   const modalRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setErr("");
     setCodeEdited(false);
     const matchedCat =
@@ -155,18 +167,34 @@ export function QuickCatalogModal({
   }, [open, kind, initialName, defaultCategoryCode, categories, selectedProjectId]);
 
   useEffect(() => {
+    if (!open || kind !== "material" || categories.length === 0) return;
+    setForm((prev) => {
+      if (prev.category) return prev;
+      const matchedCat =
+        (defaultCategoryCode &&
+          categories.find((c) => c.code.toUpperCase() === defaultCategoryCode.toUpperCase())) ||
+        categories[0];
+      if (!matchedCat) return prev;
+      return {
+        ...prev,
+        category: String(matchedCat.id),
+        unit: matchedCat.unit_label || prev.unit,
+        secondary_unit: matchedCat.secondary_unit_label || prev.secondary_unit,
+      };
+    });
+  }, [open, kind, categories, defaultCategoryCode]);
+
+  useEffect(() => {
     if (!open) return;
     const timer = window.setTimeout(() => {
-      const el = modalRef.current?.querySelector<HTMLElement>(
-        "input:not([type=hidden]), select, textarea, button"
-      );
-      el?.focus();
+      const formEl = modalRef.current?.querySelector<HTMLElement>("form") ?? null;
+      focusFirstFormField(formEl);
     }, 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKey, true);
@@ -174,7 +202,7 @@ export function QuickCatalogModal({
       window.clearTimeout(timer);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

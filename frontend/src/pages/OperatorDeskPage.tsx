@@ -295,7 +295,8 @@ export function OperatorDeskPage() {
   const { data: brigades = [] } = useQuery<Brigade[]>({
     queryKey: ["brigades", brigadeProjectParam || null],
     queryFn: async () =>
-      (await apiClient.get("/finance/brigades/", { params: { project: brigadeProjectParam || undefined } })).data,
+      (await apiClient.get("/finance/brigades/", { params: { project: brigadeProjectParam } })).data,
+    enabled: Boolean(brigadeProjectParam),
   });
   const brigadeOptions = useMemo<SelectOption[]>(
     () =>
@@ -544,6 +545,19 @@ export function OperatorDeskPage() {
       setAllowanceRows((r) => r.map((row) => (!row.project || row.project === prevProj ? { ...row, project: preferredProjectId } : row)));
     }
   }, [preferredProjectId]);
+
+  const prevPayrollProjectRef = useRef(payrollDoc.project);
+  useEffect(() => {
+    if (payrollDoc.project === prevPayrollProjectRef.current) return;
+    prevPayrollProjectRef.current = payrollDoc.project;
+    if (isAnyOpened || skipDraftResetRef.current) return;
+    setPayrollRows((rows) => {
+      if (!rows.some((r) => r.brigade)) return rows;
+      const next = rows.map((r) => (r.brigade ? { ...r, brigade: "", worker_or_brigade_name: "" } : r));
+      if (hasDraft("sheet_payroll")) saveDraft("sheet_payroll", { header: payrollDoc, rows: next });
+      return next;
+    });
+  }, [payrollDoc.project]);
 
   const docMirrorRef = useRef<Record<string, { header: unknown; rows: unknown[] }>>({});
   const makeDocOps = <H extends object, R extends object>(

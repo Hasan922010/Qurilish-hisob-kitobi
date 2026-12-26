@@ -73,6 +73,10 @@ export function BrigadeEditModal({ value, idPrefix = "be", onChange, onClose }: 
           onSubmit={(e) => {
             e.preventDefault();
             setErr("");
+            if (!value.project) {
+              setErr("Brigada uchun loyihani tanlang.");
+              return;
+            }
             if (!value.name.trim()) {
               setErr("Brigada nomi majburiy.");
               return;
@@ -88,16 +92,17 @@ export function BrigadeEditModal({ value, idPrefix = "be", onChange, onClose }: 
           )}
           <div>
             <label htmlFor={`${idPrefix}-project`} className="block text-[12px] font-semibold text-slate-700 mb-1">
-              Loyiha
+              Loyiha *
             </label>
             <select
               id={`${idPrefix}-project`}
               name="project"
+              required
               value={value.project}
               onChange={(e) => onChange({ ...value, project: e.target.value })}
               className="excel-input w-full bg-white"
             >
-              <option value="">Barcha loyihalar (Umumiy)</option>
+              <option value="">Loyihani tanlang...</option>
               {projects.map((p) => (
                 <option key={p.id} value={String(p.id)}>
                   {p.name}

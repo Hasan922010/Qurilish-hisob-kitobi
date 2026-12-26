@@ -235,7 +235,7 @@ def build_akt_sverki_report(
     if brigade_id is not None:
         brig_qs = Brigade.objects.filter(pk=brigade_id, is_cancelled=False)
         if project_ids is not None:
-            brig_qs = brig_qs.filter(Q(project_id__in=project_ids) | Q(project__isnull=True))
+            brig_qs = brig_qs.filter(project_id__in=project_ids)
         brig = brig_qs.first()
         entity_label = f"Brigada: {brig.name}" if brig else f"Brigada #{brigade_id}"
         base_qs = _apply_scope(

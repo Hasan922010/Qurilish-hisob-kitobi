@@ -543,7 +543,11 @@ export function AdminPanelPage() {
   const resetBrigadeForm = () => {
     setEditingBrigadeId(null);
     setBrigadeForm({
-      project: selectedProjectId ? String(selectedProjectId) : "",
+      project: selectedProjectId
+        ? String(selectedProjectId)
+        : projects[0]
+        ? String(projects[0].id)
+        : "",
       name: "",
       specialty: "",
       leader_name: "",
@@ -555,8 +559,12 @@ export function AdminPanelPage() {
   const saveBrigade = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr("");
+    if (!brigadeForm.project) {
+      setErr("Brigada uchun loyihani tanlang.");
+      return;
+    }
     const payload = {
-      project: brigadeForm.project ? Number(brigadeForm.project) : null,
+      project: Number(brigadeForm.project),
       name: brigadeForm.name.trim(),
       specialty: brigadeForm.specialty.trim(),
       leader_name: brigadeForm.leader_name.trim(),
@@ -1870,16 +1878,17 @@ export function AdminPanelPage() {
               {modalAlert}
               <div className="md:col-span-2">
                 <label htmlFor="admin-brigade-project" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Loyiha
+                  Loyiha *
                 </label>
                 <select
                   id="admin-brigade-project"
                   name="brigade_project"
+                  required
                   value={brigadeForm.project}
                   onChange={(e) => setBrigadeForm({ ...brigadeForm, project: e.target.value })}
                   className="excel-input bg-white w-full"
                 >
-                  <option value="">Barcha loyihalar (Umumiy)</option>
+                  <option value="">Loyihani tanlang...</option>
                   {projects.map((p) => (
                     <option key={p.id} value={String(p.id)}>
                       {p.name}

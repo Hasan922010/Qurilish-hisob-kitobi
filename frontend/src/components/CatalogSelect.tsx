@@ -155,7 +155,11 @@ export function QuickCatalogModal({
       start_date: todayISO(),
       phone: "",
       contact_person: "",
-      project: selectedProjectId ? String(selectedProjectId) : "",
+      project: selectedProjectId
+        ? String(selectedProjectId)
+        : projectsList[0]
+        ? String(projectsList[0].id)
+        : "",
       leader_name: "",
       specialty: "",
       category: matchedCat ? String(matchedCat.id) : "",
@@ -183,6 +187,18 @@ export function QuickCatalogModal({
       };
     });
   }, [open, kind, categories, defaultCategoryCode]);
+
+  useEffect(() => {
+    if (!open || kind !== "brigade" || projectsList.length === 0) return;
+    setForm((prev) =>
+      prev.project
+        ? prev
+        : {
+            ...prev,
+            project: selectedProjectId ? String(selectedProjectId) : String(projectsList[0].id),
+          }
+    );
+  }, [open, kind, projectsList, selectedProjectId]);
 
   const prevFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -280,8 +296,9 @@ export function QuickCatalogModal({
         display_order: 50,
       };
     } else {
+      if (!form.project) return setErr("Brigada uchun loyihani tanlang.");
       payload = {
-        project: form.project ? Number(form.project) : null,
+        project: Number(form.project),
         name: form.name.trim(),
         leader_name: form.leader_name.trim(),
         specialty: form.specialty.trim(),
@@ -650,15 +667,16 @@ export function QuickCatalogModal({
             <>
               <div>
                 <label htmlFor={`${uid}-proj`} className="block text-[12px] font-semibold text-slate-700 mb-1">
-                  Loyiha
+                  Loyiha *
                 </label>
                 <select
                   id={`${uid}-proj`}
+                  required
                   value={form.project}
                   onChange={(e) => setForm((p) => ({ ...p, project: e.target.value }))}
                   className="excel-input w-full text-[13px] bg-white"
                 >
-                  <option value="">Barcha loyihalar (Umumiy)</option>
+                  <option value="">Loyihani tanlang...</option>
                   {projectsList.map((p) => (
                     <option key={p.id} value={String(p.id)}>
                       {p.name}

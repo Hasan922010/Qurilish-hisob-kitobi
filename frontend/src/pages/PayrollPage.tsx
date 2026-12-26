@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, Trash2, Users } from "lucide-react";
@@ -42,6 +42,18 @@ export function PayrollPage() {
   const [editingBrigade, setEditingBrigade] = useState<BrigadeEditValue | null>(null);
   const [deleteBrigadeTarget, setDeleteBrigadeTarget] = useState<{ id: number; name: string } | null>(null);
   const [payTarget, setPayTarget] = useState<BrigadePayTarget | null>(null);
+  const prevProjectRef = useRef(selectedProjectId);
+
+  useEffect(() => {
+    if (prevProjectRef.current === selectedProjectId) return;
+    prevProjectRef.current = selectedProjectId;
+    if (searchParams.has("brigade")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("brigade");
+      setSearchParams(next, { replace: true });
+    }
+    setBrigadeId("");
+  }, [selectedProjectId, searchParams, setSearchParams]);
 
   useEffect(() => {
     const qBr = searchParams.get("brigade") || "";

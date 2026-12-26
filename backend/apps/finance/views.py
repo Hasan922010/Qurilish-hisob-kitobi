@@ -161,16 +161,14 @@ class BrigadeViewSet(viewsets.ModelViewSet):
         user = getattr(self.request, "user", None)
         if getattr(user, "role", None) == "PROJECT_MANAGER":
             allowed_ids = list(user.assigned_projects.values_list("id", flat=True))
-            qs = qs.filter(Q(project_id__in=allowed_ids) | Q(project__isnull=True))
+            qs = qs.filter(project_id__in=allowed_ids)
         raw_project = self.request.query_params.get("project")
         if raw_project and raw_project != "all":
             try:
                 pid = int(raw_project)
             except (TypeError, ValueError):
                 return qs.none()
-            qs = qs.filter(
-                Q(project_id=pid) | Q(project__isnull=True) | Q(payrolls__project_id=pid, payrolls__is_cancelled=False)
-            ).distinct()
+            qs = qs.filter(project_id=pid)
         return qs
 
     def perform_create(self, serializer):
@@ -1097,17 +1095,18 @@ class GlobalSearchView(APIView):
                 }
             )
 
-        brigade_qs = Brigade.objects.filter(is_cancelled=False, name__icontains=q)
+        brigade_qs = Brigade.objects.filter(is_cancelled=False, name__icontains=q).select_related("project")
         if getattr(request.user, "role", None) == "PROJECT_MANAGER":
             allowed_ids = list(request.user.assigned_projects.values_list("id", flat=True))
-            brigade_qs = brigade_qs.filter(Q(project_id__in=allowed_ids) | Q(project__isnull=True))
+            brigade_qs = brigade_qs.filter(project_id__in=allowed_ids)
         for br in brigade_qs[:3]:
+            sub = f"{br.project.name} · {br.leader_name or 'Brigada'}" if br.project else (br.leader_name or "Brigada")
             items.append(
                 {
                     "kind": "brigade",
                     "id": br.id,
                     "title": br.name,
-                    "subtitle": br.leader_name or "Brigada",
+                    "subtitle": sub,
                     "route": "/payroll",
                 }
             )

@@ -92,11 +92,6 @@ export function OpeningBalancesPage() {
     queryKey: ["system-settings"],
     queryFn: async () => (await apiClient.get("/auth/settings/")).data,
   });
-  const { data: brigades = [] } = useQuery<Brigade[]>({
-    queryKey: ["brigades", selectedProjectId],
-    queryFn: async () =>
-      (await apiClient.get("/finance/brigades/", { params: { project: selectedProjectId || undefined } })).data,
-  });
 
   const projects = projectsData?.results ?? [];
   const matList = materials ?? [];
@@ -191,6 +186,14 @@ export function OpeningBalancesPage() {
     accrued_amount_uzs: "",
     date: todayISO(),
     notes: "",
+  });
+
+  const workerBrigadeProj = workerDebtForm.project || defaultProj;
+  const { data: brigades = [] } = useQuery<Brigade[]>({
+    queryKey: ["brigades", workerBrigadeProj || null],
+    queryFn: async () =>
+      (await apiClient.get("/finance/brigades/", { params: { project: workerBrigadeProj } })).data,
+    enabled: Boolean(workerBrigadeProj),
   });
 
   const resetCashForm = () => {
@@ -2416,7 +2419,13 @@ export function OpeningBalancesPage() {
                       ariaLabel="Loyiha"
                       variant="form"
                       value={workerDebtForm.project}
-                      onChange={(v) => setWorkerDebtForm({ ...workerDebtForm, project: v })}
+                      onChange={(v) =>
+                        setWorkerDebtForm((prev) => ({
+                          ...prev,
+                          project: v,
+                          ...(v !== prev.project ? { brigade: "", worker_or_brigade_name: "" } : {}),
+                        }))
+                      }
                       options={projectOptions}
                     />
                   </div>

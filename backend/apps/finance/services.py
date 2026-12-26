@@ -129,6 +129,9 @@ def create_supplier_payment(validated_data: dict, user) -> SupplierPayment:
 def create_worker_payroll(validated_data: dict, user) -> WorkerPayroll:
     validate_period_open(validated_data.get("date"))
     brigade = validated_data.get("brigade")
+    project = validated_data.get("project")
+    if brigade is not None and project is not None and brigade.project_id != project.id:
+        raise ValidationError({"brigade": "Tanlangan brigada boshqa loyihaga tegishli."})
     if brigade is not None and not (validated_data.get("worker_or_brigade_name") or "").strip():
         validated_data["worker_or_brigade_name"] = brigade.name
     currency = validated_data.get("currency", Currency.UZS)
@@ -665,6 +668,9 @@ def update_finance_record(obj, validated_data: dict, user, label: str = ""):
 
     elif isinstance(locked, WorkerPayroll):
         brigade = data.get("brigade", locked.brigade)
+        target_project = data.get("project", locked.project)
+        if brigade is not None and target_project is not None and brigade.project_id != target_project.id:
+            raise ValidationError({"brigade": "Tanlangan brigada boshqa loyihaga tegishli."})
         if brigade is not None and "brigade" in data and not data.get("worker_or_brigade_name"):
             data["worker_or_brigade_name"] = brigade.name
         currency = data.get("currency", locked.currency)
@@ -1508,9 +1514,7 @@ def get_brigade_summary_cards(
 
     brigades_qs = Brigade.objects.filter(is_cancelled=False).select_related("project").order_by("name", "id")
     if project_ids is not None:
-        brigades_qs = brigades_qs.filter(
-            Q(project_id__in=project_ids) | Q(project__isnull=True) | Q(id__in=linked_agg.keys())
-        ).distinct()
+        brigades_qs = brigades_qs.filter(project_id__in=project_ids)
 
     out: list[dict] = []
     for br in brigades_qs:

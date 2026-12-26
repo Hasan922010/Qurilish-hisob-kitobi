@@ -2146,16 +2146,16 @@ class FilterAndTotalsTests(TestCase):
         op = User.objects.create_user("br_op", password="password123", role=UserRole.OPERATOR)
         self.client.force_authenticate(user=op)
 
-        # Operator creates 2 brigades directly from catalog endpoint
+        # Operator creates 2 project-scoped brigades directly from catalog endpoint
         b1 = self.client.post(
             "/api/finance/brigades/",
-            {"name": "Usta Baxtiyor brigadasi", "specialty": "G'isht terish"},
+            {"project": self.proj_a.id, "name": "Usta Baxtiyor brigadasi", "specialty": "G'isht terish"},
             format="json",
         )
         self.assertEqual(b1.status_code, status.HTTP_201_CREATED)
         b2 = self.client.post(
             "/api/finance/brigades/",
-            {"name": "Monolit Jamoasi", "specialty": "Beton / Armatura"},
+            {"project": self.proj_a.id, "name": "Monolit Jamoasi", "specialty": "Beton / Armatura"},
             format="json",
         )
         self.assertEqual(b2.status_code, status.HTTP_201_CREATED)
@@ -2199,13 +2199,14 @@ class FilterAndTotalsTests(TestCase):
         self.assertEqual(c1["debt_uzs"], "6000000.00")
         self.assertEqual(c2["debt_uzs"], "0.00")
 
-        # Filtering /api/finance/payroll/?brigade=<id> isolates that brigade while keeping by_brigade cards
-        filtered = self.client.get("/api/finance/payroll/", {"brigade": b1.data["id"]})
+        # Filtering /api/finance/payroll/?project=...&brigade=<id> isolates that brigade while keeping project's cards
+        filtered = self.client.get(
+            "/api/finance/payroll/", {"project": self.proj_a.id, "brigade": b1.data["id"]}
+        )
         self.assertEqual(filtered.status_code, status.HTTP_200_OK)
         self.assertEqual(filtered.data["count"], 1)
         self.assertEqual(filtered.data["totals"]["debt_uzs"], "6000000.00")
-        # 10 seeded default brigades + 2 created in test = 12
-        self.assertEqual(len(filtered.data["by_brigade"]), 12)
+        self.assertEqual(len(filtered.data["by_brigade"]), 2)
 
         # Linked brigade cannot be deleted while active payroll exists
         self.assertEqual(
@@ -2851,9 +2852,9 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
 
         # 1. Payroll 2-row draft post + 3rd row sync must preserve per-row brigade IDs (not wipe via header defaults)
         self._auth(self.superadmin)
-        b1 = Brigade.objects.create(name="Suvoqchilar 1", specialty="Suvoq")
-        b2 = Brigade.objects.create(name="G'ishtchi 2", specialty="Terish")
-        b3 = Brigade.objects.create(name="Kafelchi 3", specialty="Kafel")
+        b1 = Brigade.objects.create(project=self.proj_a, name="Suvoqchilar 1", specialty="Suvoq")
+        b2 = Brigade.objects.create(project=self.proj_a, name="G'ishtchi 2", specialty="Terish")
+        b3 = Brigade.objects.create(project=self.proj_a, name="Kafelchi 3", specialty="Kafel")
 
         draft_res = self.client.post(
             "/api/warehouse/documents/",
@@ -3161,11 +3162,12 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
     def test_operator_can_rename_brigade_and_opening_expense_dashboard_flow(self):
         from apps.finance.models import Brigade, ExpenseType, WorkerPayroll
 
-        # 1. Migration 0010 seeds 10 editable brigades + OPENING_EXPENSE expense type
-        self.assertGreaterEqual(Brigade.objects.filter(is_cancelled=False).count(), 10)
+        # 1. OPENING_EXPENSE expense type exists; operator can rename project brigade and payroll syncs
         self.assertTrue(ExpenseType.objects.filter(code="OPENING_EXPENSE", is_cancelled=False).exists())
 
-        first_brigade = Brigade.objects.filter(is_cancelled=False).order_by("id").first()
+        first_brigade = Brigade.objects.create(
+            project=self.proj_a, name="1-Ustalar brigadasi", specialty="Usta 1"
+        )
         self._auth(self.operator)
         payroll_res = self.client.post(
             "/api/finance/payroll/",
@@ -3340,6 +3342,85 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(card_after["accrued_uzs"], "5000000.00")
         self.assertEqual(card_after["paid_uzs"], "5000000.00")
         self.assertEqual(card_after["debt_uzs"], "0.00")
+
+        # Creating brigade without project is rejected, and linking cross-project brigade on payroll is blocked
+        no_proj_br = self.client.post(
+            "/api/finance/brigades/",
+            {"name": "Umumiy brigada"},
+            format="json",
+        )
+        self.assertEqual(no_proj_br.status_code, status.HTTP_400_BAD_REQUEST)
+
+        cross_payroll = self.client.post(
+            "/api/finance/payroll/",
+            {
+                "project": proj_b.id,
+                "brigade": b_a.data["id"],
+                "work_description": "Boshqa loyihadan",
+                "accrued_amount_uzs": "100000.00",
+                "paid_amount_uzs": "0.00",
+                "currency": Currency.UZS,
+                "exchange_rate": "1.00",
+                "payment_method": PaymentMethod.CASH,
+                "date": "2026-12-26",
+            },
+            format="json",
+        )
+        self.assertEqual(cross_payroll.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # Brand-new project starts completely isolated: 0 brigades and 0 payroll accounting from existing projects
+        self._auth(self.superadmin)
+        new_proj = self.client.post(
+            "/api/projects/",
+            {"name": "Yangi Obyekt", "code": "NEW-3", "start_date": "2026-12-26", "status": "ACTIVE"},
+            format="json",
+        )
+        self.assertEqual(new_proj.status_code, status.HTTP_201_CREATED, new_proj.data)
+        new_pid = new_proj.data["id"]
+
+        br_new = self.client.get(f"/api/finance/brigades/?project={new_pid}")
+        self.assertEqual(br_new.status_code, status.HTTP_200_OK)
+        self.assertEqual(br_new.data, [])
+
+        pay_new = self.client.get(f"/api/finance/payroll/?project={new_pid}")
+        self.assertEqual(pay_new.status_code, status.HTTP_200_OK)
+        self.assertEqual(pay_new.data["results"], [])
+        self.assertEqual(pay_new.data["by_brigade"], [])
+        self.assertEqual(pay_new.data["totals"]["accrued_uzs"], "0.00")
+
+        dash_new = self.client.get(f"/api/finance/dashboard/?project={new_pid}")
+        self.assertEqual(dash_new.status_code, status.HTTP_200_OK)
+        self.assertEqual(dash_new.data["brigade_cards"], [])
+        self.assertEqual(dash_new.data["summary_totals"]["payroll_accrued_uzs"], "0.00")
+        self.assertEqual(dash_new.data["summary_totals"]["payroll_debt_uzs"], "0.00")
+
+        # Migration 0013 splits multi-project legacy brigades cleanly per project and archives empty templates
+        import importlib
+        from django.apps import apps as django_apps
+        from apps.finance.models import Brigade, WorkerPayroll
+
+        iso_mod = importlib.import_module("apps.finance.migrations.0013_isolate_brigades_per_project")
+        legacy_shared = Brigade.objects.create(project=None, name="Umumiy Brigada", specialty="Monolit")
+        legacy_tpl = Brigade.objects.create(project=None, name="99-Ustalar brigadasi", created_by=None)
+        WorkerPayroll.objects.create(
+            project=self.proj_a, brigade=legacy_shared, worker_or_brigade_name=legacy_shared.name,
+            accrued_amount_uzs=Decimal("1000000.00"), paid_amount_uzs=Decimal("0.00"), date=date(2026, 12, 26),
+        )
+        WorkerPayroll.objects.create(
+            project=proj_b, brigade=legacy_shared, worker_or_brigade_name=legacy_shared.name,
+            accrued_amount_uzs=Decimal("2000000.00"), paid_amount_uzs=Decimal("0.00"), date=date(2026, 12, 26),
+        )
+        iso_mod.isolate_brigades_per_project(django_apps, None)
+        legacy_shared.refresh_from_db()
+        legacy_tpl.refresh_from_db()
+        self.assertEqual(legacy_shared.project_id, self.proj_a.id)
+        self.assertTrue(legacy_tpl.is_cancelled)
+        cloned = Brigade.objects.filter(project=proj_b, name="Umumiy Brigada", is_cancelled=False).first()
+        self.assertIsNotNone(cloned)
+        self.assertEqual(
+            WorkerPayroll.objects.get(project=proj_b, worker_or_brigade_name="Umumiy Brigada").brigade_id,
+            cloned.id,
+        )
 
     def test_audit_security_and_financial_edge_cases(self):
         from apps.reports.accounting_reports import build_akt_sverki_report
@@ -3699,7 +3780,7 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
         self.assertEqual(ProjectExpense.objects.get(pk=own_exp.data["id"]).doc_group_id, own_grp)
 
         # 4. USD PAYROLL DocumentGroup unpost + re-post does not double-multiply by exchange_rate
-        brig = Brigade.objects.create(name="USD Brigada", created_by=other_op)
+        brig = Brigade.objects.create(project=self.proj_a, name="USD Brigada", created_by=other_op)
         pay_batch = self.client.post(
             "/api/finance/payroll/batch/",
             {
@@ -3747,7 +3828,7 @@ class AccountingAndOneCFeaturesAPITest(TestCase):
             self.assertEqual(bad_res.status_code, status.HTTP_400_BAD_REQUEST, f"{url} -> {bad_res.status_code}")
 
         # 6. BrigadePermission blocks operator from editing shared template used by another operator
-        shared_brig = Brigade.objects.filter(created_by__isnull=True, is_cancelled=False).first()
+        shared_brig = Brigade.objects.create(project=self.proj_a, name="Shablon brigada", created_by=None)
         self._auth(self.operator)
         self.client.post(
             "/api/finance/payroll/",

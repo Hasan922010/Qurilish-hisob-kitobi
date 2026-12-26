@@ -4,6 +4,7 @@ from django.db.models import Sum
 from django.db.models.functions import Coalesce
 from rest_framework import serializers
 from apps.base import PaymentMethod
+from apps.projects.models import ConstructionProject
 from apps.finance.models import (
     ApartmentAllowance,
     Brigade,
@@ -67,6 +68,12 @@ class SupplierPaymentSerializer(serializers.ModelSerializer):
 
 class BrigadeSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True, default="")
+    project = serializers.PrimaryKeyRelatedField(
+        queryset=ConstructionProject.objects.filter(is_cancelled=False),
+        required=True,
+        allow_null=False,
+        error_messages={"required": "Brigada uchun loyihani tanlang.", "null": "Brigada uchun loyihani tanlang."},
+    )
 
     class Meta:
         model = Brigade
@@ -132,6 +139,9 @@ class WorkerPayrollSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         brigade = attrs.get("brigade", getattr(self.instance, "brigade", None))
+        project = attrs.get("project", getattr(self.instance, "project", None))
+        if brigade is not None and project is not None and brigade.project_id != project.id:
+            raise serializers.ValidationError({"brigade": "Tanlangan brigada boshqa loyihaga tegishli."})
         name = (attrs.get("worker_or_brigade_name") or getattr(self.instance, "worker_or_brigade_name", "") or "").strip()
         if brigade is not None and (not name or "brigade" in attrs):
             attrs["worker_or_brigade_name"] = brigade.name

@@ -98,8 +98,8 @@ export function BrigadePayDebtModal({ target, brigades, onClose }: BrigadePayDeb
   const { data: scopedBrigades } = useQuery<Brigade[]>({
     queryKey: ["brigades", project || null],
     queryFn: async () =>
-      (await apiClient.get("/finance/brigades/", { params: { project: project || undefined } })).data,
-    enabled: open,
+      (await apiClient.get("/finance/brigades/", { params: { project } })).data,
+    enabled: open && Boolean(project),
   });
   const brigadeList = scopedBrigades ?? brigades;
 
@@ -197,7 +197,14 @@ export function BrigadePayDebtModal({ target, brigades, onClose }: BrigadePayDeb
               id="bpd-project"
               required
               value={project}
-              onChange={(e) => setProject(e.target.value)}
+              onChange={(e) => {
+                const nextProj = e.target.value;
+                setProject(nextProj);
+                if (nextProj !== project) {
+                  setBrigadeId("");
+                  setWorkerName("");
+                }
+              }}
               className="excel-input w-full bg-white"
             >
               <option value="">Loyihani tanlang...</option>

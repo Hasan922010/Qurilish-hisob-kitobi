@@ -25,6 +25,13 @@ export function ReportsPage() {
   const [previewReport, setPreviewReport] = useState<"osv" | "akt_sverki" | "kassa_kitobi" | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const resolvedYear = Number(year) || new Date().getFullYear();
+  const prevProjectRef = useRef(selectedProjectId);
+
+  useEffect(() => {
+    if (prevProjectRef.current === selectedProjectId) return;
+    prevProjectRef.current = selectedProjectId;
+    setBrigadeId("");
+  }, [selectedProjectId]);
 
   useEffect(() => {
     if (previewReport) {

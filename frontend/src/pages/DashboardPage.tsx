@@ -11,6 +11,7 @@ import {
   Landmark,
   Package,
   Pencil,
+  Plus,
   Receipt,
   RefreshCw,
   Sigma,
@@ -22,6 +23,7 @@ import {
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { BrigadeEditModal, type BrigadeEditValue } from "../components/BrigadeEditModal";
 import { BrigadeCardActions, BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
+import { QuickCatalogModal } from "../components/CatalogSelect";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { MaterialCardsGrid } from "../components/MaterialCardsGrid";
 import { useAuthStore } from "../store/useAuthStore";
@@ -59,6 +61,7 @@ export function DashboardPage() {
   const [period, setPeriod] = useState<PeriodValue>(() => buildPeriod("all"));
   const [editingBrigade, setEditingBrigade] = useState<BrigadeEditValue | null>(null);
   const [payTarget, setPayTarget] = useState<BrigadePayTarget | null>(null);
+  const [createBrigadeOpen, setCreateBrigadeOpen] = useState(false);
 
   const { data: brigades = [] } = useQuery<Brigade[]>({
     queryKey: ["brigades", selectedProjectId],
@@ -548,12 +551,24 @@ export function DashboardPage() {
       )}
 
       {/* Brigade Summary Cards */}
-      {(dashTab === "brigades" || dashTab === "all") && (data?.brigade_cards?.length ?? 0) > 0 && (
+      {(dashTab === "brigades" || dashTab === "all") && ((data?.brigade_cards?.length ?? 0) > 0 || canWrite) && (
         <section className="surface-card">
-          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center justify-between gap-2">
-            <h2 className="font-bold text-[13px] text-slate-900">
-              Brigadalar hisob-kitobi (UZS)
-            </h2>
+          <div className="px-3.5 py-2.5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h2 className="font-bold text-[13px] text-slate-900">
+                Brigadalar hisob-kitobi (UZS)
+              </h2>
+              {canWrite && (
+                <button
+                  type="button"
+                  onClick={() => setCreateBrigadeOpen(true)}
+                  className="inline-flex items-center gap-1 min-h-[26px] px-2 py-0.5 rounded text-[11.5px] font-semibold bg-[#107C41] text-white hover:bg-[#0B5C2F] transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Yangi brigada</span>
+                </button>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => navigate("/payroll")}
@@ -562,8 +577,13 @@ export function DashboardPage() {
               Barchasini ko&apos;rish →
             </button>
           </div>
-          <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {(data?.brigade_cards ?? []).map((b, idx) => {
+          {(data?.brigade_cards?.length ?? 0) === 0 ? (
+            <div className="p-4 text-[12px] text-slate-600 text-center">
+              Bu loyihada hali brigadalar yo&apos;q. &quot;Yangi brigada&quot; tugmasi orqali qo&apos;shing.
+            </div>
+          ) : (
+            <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(data?.brigade_cards ?? []).map((b, idx) => {
               const debt = Number(b.debt_uzs);
               const route =
                 b.brigade_id !== null
@@ -653,7 +673,8 @@ export function DashboardPage() {
                 </div>
               );
             })}
-          </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -764,11 +785,19 @@ export function DashboardPage() {
       />
 
       {canWrite && (
-        <BrigadePayDebtModal
-          target={payTarget}
-          brigades={brigades}
-          onClose={() => setPayTarget(null)}
-        />
+        <>
+          <BrigadePayDebtModal
+            target={payTarget}
+            brigades={brigades}
+            onClose={() => setPayTarget(null)}
+          />
+          <QuickCatalogModal
+            open={createBrigadeOpen}
+            kind="brigade"
+            onClose={() => setCreateBrigadeOpen(false)}
+            onCreated={() => {}}
+          />
+        </>
       )}
     </div>
   );

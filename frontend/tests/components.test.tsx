@@ -15,7 +15,8 @@ import { SearchableSelect } from "../src/components/SearchableSelect";
 import { SortableTh } from "../src/components/SortableTh";
 import { QuickCatalogModal } from "../src/components/CatalogSelect";
 import { MaterialCardsGrid } from "../src/components/MaterialCardsGrid";
-import { BrigadePayDebtModal } from "../src/components/BrigadePayDebtModal";
+import { BrigadeCardActions, BrigadePayDebtModal } from "../src/components/BrigadePayDebtModal";
+import { DashboardPage } from "../src/pages/DashboardPage";
 import { FoodPage } from "../src/pages/FoodPage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -440,5 +441,103 @@ test("focusFirstFormField button fallback and trapFocusOnTab keep Tab inside dia
     assert.equal(focused, "last");
   } finally {
     globalThis.document = origDoc;
+  }
+});
+
+test("DashboardPage renders Brigadalar hisob-kitobi, BrigadeCardActions, and project-required QuickCatalogModal", () => {
+  const origStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage?: Storage }).localStorage = {
+    getItem: (k: string) => (k === "qurilish_dash_tab_v1" ? "brigades" : null),
+    setItem: () => {},
+    removeItem: () => {},
+    clear: () => {},
+    key: () => null,
+    length: 0,
+  };
+  try {
+    const qc = new QueryClient();
+    qc.setQueryData(["dashboard", null, "", ""], {
+      cards: [],
+      brigade_cards: [
+        {
+          brigade_id: 7,
+          project: 5,
+          project_name: "O'KTAM",
+          name: "YURIS O'KTAM AKA",
+          leader_name: "",
+          specialty: "YURIS",
+          phone: "",
+          entries_count: 2,
+          accrued_uzs: "44000000.00",
+          paid_uzs: "5000000.00",
+          debt_uzs: "39000000.00",
+        },
+      ],
+      project_comparison: [],
+      recent_feed: [],
+      today_date: "2026-12-26",
+      today_expense_uzs: "0",
+      today_cash_expense_uzs: "0",
+      today_bank_expense_uzs: "0",
+      summary_totals: {
+        materials_count: 0,
+        materials_total_cost_uzs: "0",
+        materials_paid_uzs: "0",
+        materials_debt_uzs: "0",
+        food_products_count: 0,
+        food_total_cost_uzs: "0",
+        food_paid_uzs: "0",
+        food_debt_uzs: "0",
+        payroll_accrued_uzs: "0",
+        payroll_paid_uzs: "0",
+        payroll_debt_uzs: "0",
+        opening_expense_uzs: "0",
+        subsequent_expense_uzs: "0",
+        extra_expense_uzs: "0",
+        houses_count: 0,
+        houses_agreed_uzs: "0",
+        houses_paid_uzs: "0",
+        houses_debt_uzs: "0",
+        apartment_allowance_uzs: "0",
+        director_taken_uzs: "0",
+        director_returned_uzs: "0",
+        director_held_uzs: "0",
+        debtors_total_uzs: "0",
+        debtors_paid_uzs: "0",
+        debtors_remaining_uzs: "0",
+        total_debt_uzs: "0",
+      },
+    });
+    const dashHtml = renderToStaticMarkup(
+      <MemoryRouter>
+        <QueryClientProvider client={qc}>
+          <DashboardPage />
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+    assert.match(dashHtml, /Brigadalar hisob-kitobi \(UZS\)/);
+    assert.match(dashHtml, /YURIS O&#x27;KTAM AKA/);
+    assert.doesNotMatch(dashHtml, /Yangi brigada/);
+
+    const actionsHtml = renderToStaticMarkup(
+      <BrigadeCardActions
+        brigade={{ brigade_id: 7, project: 5, name: "YURIS O'KTAM AKA", debt_uzs: "39000000.00" }}
+        selectedProjectId={5}
+        onSelect={() => {}}
+      />
+    );
+    assert.match(actionsHtml, /Oylik hisoblash/);
+    assert.match(actionsHtml, /Qarzni to&#x27;lash/);
+
+    const modalHtml = renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <QuickCatalogModal open={true} kind="brigade" onClose={() => {}} onCreated={() => {}} />
+      </QueryClientProvider>
+    );
+    assert.match(modalHtml, /Yangi brigada qo&#x27;shish/);
+    assert.match(modalHtml, /Loyiha \*/);
+    assert.doesNotMatch(modalHtml, /Barcha loyihalar \(Umumiy\)/);
+  } finally {
+    (globalThis as { localStorage?: Storage }).localStorage = origStorage;
   }
 });

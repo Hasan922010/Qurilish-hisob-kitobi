@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Banknote, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, Trash2, Users } from "lucide-react";
+import { Ban, Download, FileText, FolderOpen, Pencil, Plus, RotateCcw, Search, Trash2, Users } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { BrigadeEditModal, type BrigadeEditValue } from "../components/BrigadeEditModal";
-import { BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
+import { BrigadeCardActions, BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
 import { CancelModal } from "../components/CancelModal";
 import { CatalogSelect, QuickCatalogModal } from "../components/CatalogSelect";
 import { ConfirmModal } from "../components/ConfirmModal";
@@ -455,25 +455,11 @@ export function PayrollPage() {
                     </div>
                   </div>
                   {canWrite && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPayTarget({
-                          brigade_id: b.brigade_id,
-                          project: b.project ?? selectedProjectId,
-                          name: b.name,
-                          debt_uzs: b.debt_uzs,
-                        })
-                      }
-                      className={`w-full inline-flex items-center justify-center gap-1.5 min-h-[28px] px-2.5 py-1 rounded text-[11.5px] font-semibold transition-colors ${
-                        debt > 0
-                          ? "bg-[#107C41] text-white hover:bg-[#0B5C2F]"
-                          : "border border-[#CBD5E1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      <Banknote className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Qarzni to&apos;lash</span>
-                    </button>
+                    <BrigadeCardActions
+                      brigade={b}
+                      selectedProjectId={selectedProjectId}
+                      onSelect={setPayTarget}
+                    />
                   )}
                 </div>
               );

@@ -3,7 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
-  Banknote,
   CalendarDays,
   Download,
   FileText,
@@ -22,7 +21,7 @@ import {
 } from "lucide-react";
 import { apiClient, downloadReport, extractErrorMessage } from "../api/client";
 import { BrigadeEditModal, type BrigadeEditValue } from "../components/BrigadeEditModal";
-import { BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
+import { BrigadeCardActions, BrigadePayDebtModal, type BrigadePayTarget } from "../components/BrigadePayDebtModal";
 import { DatePeriodPicker } from "../components/DatePeriodPicker";
 import { MaterialCardsGrid } from "../components/MaterialCardsGrid";
 import { useAuthStore } from "../store/useAuthStore";
@@ -645,25 +644,11 @@ export function DashboardPage() {
                     </div>
                   </button>
                   {canWrite && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPayTarget({
-                          brigade_id: b.brigade_id,
-                          project: b.project ?? selectedProjectId,
-                          name: b.name,
-                          debt_uzs: b.debt_uzs,
-                        })
-                      }
-                      className={`w-full inline-flex items-center justify-center gap-1.5 min-h-[28px] px-2.5 py-1 rounded text-[11.5px] font-semibold transition-colors ${
-                        debt > 0
-                          ? "bg-[#107C41] text-white hover:bg-[#0B5C2F]"
-                          : "border border-[#CBD5E1] bg-[#F8FAFC] text-slate-700 hover:bg-slate-100"
-                      }`}
-                    >
-                      <Banknote className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Qarzni to&apos;lash</span>
-                    </button>
+                    <BrigadeCardActions
+                      brigade={b}
+                      selectedProjectId={selectedProjectId}
+                      onSelect={setPayTarget}
+                    />
                   )}
                 </div>
               );

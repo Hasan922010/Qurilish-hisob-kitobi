@@ -267,6 +267,43 @@ test("BrigadePayDebtModal preselects clicked brigade and shows date, amount, and
   assert.match(html, /YURIS O&#x27;KTAM AKA/);
   assert.match(html, /To&#x27;lov sanasi/);
   assert.match(html, /To&#x27;lov summasi/);
+  assert.match(html, /To&#x27;lov usuli/);
+});
+
+test("BrigadePayDebtModal supports accrue mode with date and amount only (no payment method)", () => {
+  const qc = new QueryClient();
+  const html = renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <BrigadePayDebtModal
+        target={{
+          brigade_id: 7,
+          project: 5,
+          name: "YURIS O'KTAM AKA",
+          debt_uzs: "39000000.00",
+          mode: "accrue",
+        }}
+        brigades={[
+          {
+            id: 7,
+            project: 5,
+            project_name: "O'KTAM",
+            name: "YURIS O'KTAM AKA",
+            leader_name: "",
+            phone: "",
+            specialty: "YURIS",
+            notes: "",
+            created_at: "",
+          },
+        ]}
+        onClose={() => {}}
+      />
+    </QueryClientProvider>
+  );
+  assert.match(html, /Brigada oyligini hisoblash/);
+  assert.match(html, /YURIS O&#x27;KTAM AKA/);
+  assert.match(html, /Hisoblash sanasi/);
+  assert.match(html, /Hisoblanadigan summa/);
+  assert.doesNotMatch(html, /To&#x27;lov usuli/);
 });
 
 test("focusFirstFormField prioritizes data-autofocus and form inputs over header close buttons", () => {
